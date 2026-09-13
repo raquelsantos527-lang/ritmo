@@ -1,0 +1,18 @@
+{
+  "projects": {
+    "default": "ritmo-fb9fe"
+  },
+  "targets": {
+    "ritmo-fb9fe": {
+      "hosting": {
+        "meuritmo": [
+          "meuritmo"
+        ],
+        "ritmo": [
+          "ritmo-fb9fe"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}

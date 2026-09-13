@@ -1,0 +1,5486 @@
+const STORAGE_KEY = "ritmo-tasks-v2";
+const MIGRATION_KEY = "ritmo-board-migration-v1";
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+
+const makeId = () => globalThis.crypto?.randomUUID?.() || ("ritmo-" + Date.now() + "-" + Math.random().toString(16).slice(2));
+const toIsoDate = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).toISOString().slice(0, 10);
+const today = () => toIsoDate(new Date());
+const inDays = (amount) => {
+  const value = new Date();
+  value.setDate(value.getDate() + amount);
+  return toIsoDate(value);
+};
+const DEFAULT_BUCKETS = [
+  { name: "Amanhã", icon: "🌅" },
+  { name: "Depois de Amanhã", icon: "🗓️" },
+  { name: "Aguardando", icon: "⏳" },
+  { name: "Revisão", icon: "🔄" },
+  { name: "Mente e Corpo", icon: "🌿" },
+  { name: "Referências", icon: "🔖" },
+  { name: "Provas", icon: "🎯" },
+  { name: "Casa", icon: "🏠" },
+  { name: "Maisa", icon: "👤" },
+  { name: "Milena", icon: "👤" },
+  { name: "Feito!", icon: "✅", fixed: true }
+];
+
+const BUCKETS_STORAGE_KEY = "ritmo-custom-buckets-v2";
+
+// Corrige nomes que sofreram dupla codificação UTF-8 (ex: "Amanhã" -> "Amanhã")
+// e ícones inválidos/corrompidos, restaurando um valor padrão seguro.
+function fixDoubleEncoded(str) {
+  if (typeof str !== "string" || !str) return str;
+  try {
+    const reEncoded = decodeURIComponent(escape(str));
+    // Se o resultado contém apenas caracteres válidos de texto/emoji, usar o corrigido
+    if (reEncoded && reEncoded !== str && /^[\s\S]*$/.test(reEncoded)) {
+      return reEncoded;
+    }
+  } catch {}
+  return str;
+}
+
+function sanitizeBuckets(arr) {
+  if (!Array.isArray(arr)) return arr;
+  return arr
+    .map((b) => {
+      if (!b || typeof b !== "object") return b;
+      let name = typeof b.name === "string" ? fixDoubleEncoded(b.name) : b.name;
+      if (typeof name === "string") name = name.trim();
+      let icon = typeof b.icon === "string" ? b.icon : "";
+      // Ícones quebrados/enormes (resultado de bytes inválidos) viram um símbolo neutro
+      if (icon.length > 8 || /^[\uFFFD\uFFFE\uFFFF]/.test(icon) || !icon) {
+        icon = "📁";
+      }
+      return { ...b, name, icon };
+    })
+    .filter((b) => b && typeof b.name === "string" && b.name.length > 0);
+}
+
+let userBuckets = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(BUCKETS_STORAGE_KEY) || "null");
+    if (Array.isArray(stored) && stored.length > 0) return sanitizeBuckets(stored);
+  } catch {}
+  return sanitizeBuckets(structuredClone(DEFAULT_BUCKETS));
+})();
+
+let fsDb = null;
+let fbAuth = null;
+let authUser = null;
+let authMode = "login";
+const ADMIN_EMAILS = new Set(["raquelsantos527@gmail.com"]);
+const EMPTY_ACCOUNT_EMAILS = new Set(["pedrocorrea.jor@gmail.com"]);
+const AUTH_LOCAL_UID_KEY = "ritmo-active-user-v1";
+const LEGACY_STATE_KEY = "ritmo-legacy-local-backup-v1";
+let unsubscribeFirestore = [];
+let isSyncingFromCloud = false;
+let isSyncingFinanceFromCloud = false;
+let passwordReady = false;
+// "Hidratação" — true só depois que o primeiro snapshot/pull real da nuvem
+// chega (com dados OU confirmando que não há dados ainda). Enquanto false,
+// bloqueamos writes: sem isso, um save() disparado por interação do usuário
+// no instante entre o login e a chegada dos dados reais sobrescreveria a
+// nuvem com o estado local (vazio/desatualizado) antes da sincronização
+// completar — foi exatamente isso que apagou as tarefas de estudo.
+let stateHydrated = false;
+let financeHydrated = false;
+let healthHydrated = false;
+let studiesHydrated = false;
+
+// Documento de marcadores da conta (não guarda dados do usuário, só sinalizações
+// como "a limpeza inicial desta conta já foi feita"). Fica na nuvem para valer
+// para a conta inteira, e não por navegador.
+const ACCOUNT_FLAGS_ROW_ID = 9;
+
+// Assinatura do último conteúdo que NÓS gravamos em cada documento, usada para
+// reconhecer e ignorar o "eco" da própria escrita quando ele volta pelo listener
+// de tempo real (ver fsSet/fsWatch).
+const fsLastWritten = new Map();
+
+// Atualizações vindas de outro navegador não podem ser aplicadas enquanto a
+// pessoa digita (sobrescreveriam o que ela está escrevendo). Antes elas eram
+// simplesmente DESCARTADAS — ou seja, a alteração feita no outro aparelho se
+// perdia. Agora ficam agendadas e entram assim que o campo perde o foco.
+const deferredRemoteApplies = new Map();
+
+function isTypingNow() {
+  const active = document.activeElement;
+  return Boolean(active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName));
+}
+
+function retryRemoteApplyLater(key, apply) {
+  clearTimeout(deferredRemoteApplies.get(key));
+  deferredRemoteApplies.set(key, setTimeout(apply, 1200));
+}
+
+// Chamado ao sair ou ao trocar de conta: as travas de hidratação, o cache de eco
+// e as atualizações adiadas valem só para a sessão/conta atual. Mantê-los ao
+// trocar de conta permitiria gravar o estado local da conta anterior por cima
+// dos dados da nova.
+function resetSyncGuards() {
+  stateHydrated = false;
+  financeHydrated = false;
+  healthHydrated = false;
+  studiesHydrated = false;
+  fsLastWritten.clear();
+  deferredRemoteApplies.forEach((timer) => clearTimeout(timer));
+  deferredRemoteApplies.clear();
+}
+
+// Configuração do Firebase (Firestore). Carregado por firebase-config.js antes do app.js.
+// Usa o SDK modular (via import() em index.html, ver window.__fbReady) em vez do
+// bundle "compat", porque o banco deste projeto se chama "default" (não o
+// "(default)" clássico) — só o SDK modular permite escolher qual banco usar.
+// O "(default)" clássico exigiria plano pago (Blaze) para ser provisionado aqui.
+let fsReady = Promise.resolve();
+if (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.projectId) {
+  fsReady = (window.__fbReady || Promise.resolve()).then(() => {
+    try {
+      const fb = window.__fbModular;
+      if (!fb) return;
+      const initOptions = {
+        apiKey: window.FIREBASE_CONFIG.apiKey,
+        authDomain: window.FIREBASE_CONFIG.authDomain,
+        projectId: window.FIREBASE_CONFIG.projectId,
+        storageBucket: window.FIREBASE_CONFIG.storageBucket,
+        messagingSenderId: window.FIREBASE_CONFIG.messagingSenderId,
+        appId: window.FIREBASE_CONFIG.appId
+      };
+      if (!initOptions.apiKey) return;
+      const app = fb.getApps().length ? fb.getApp() : fb.initializeApp(initOptions);
+      // ignoreUndefinedProperties: o SDK modular (ao contrário do "compat" antigo)
+      // rejeita gravações com qualquer campo "undefined" em vez de simplesmente
+      // ignorá-lo — isso travava toda a sincronização silenciosamente.
+      fsDb = fb.initializeFirestore(app, { ignoreUndefinedProperties: true }, "default");
+      fbAuth = fb.getAuth(app);
+    } catch (e) {
+      console.error("Firebase init error:", e);
+    }
+  });
+}
+
+// URL das funções de IA. No plano Spark do Firebase não há Cloud Functions,
+// então a IA segue no Supabase (Edge Functions) — modo híbrido.
+function aiFunctionUrl(name) {
+  const cfg = window.FIREBASE_CONFIG || {};
+  const base = (cfg.ai && cfg.ai.url) || "";
+  return base.replace(/\/$/, "") + "/functions/v1/" + name;
+}
+
+function saveBuckets() {
+  localStorage.setItem(BUCKETS_STORAGE_KEY, JSON.stringify(userBuckets));
+  updateBucketOptions();
+  syncStateToCloud();
+}
+
+function getBucketOrder() {
+  return ["Hoje", "Esta Semana", ...userBuckets.map((b) => b.name)];
+}
+
+let currentView = "today";
+let currentBucket = null;
+let currentFilter = "all";
+let draftSteps = [];
+let calCurrentDate = new Date();
+let calSelectedDate = today();
+
+const FINANCE_STORAGE_KEY = "ritmo-finance-v1";
+const FINANCE_ROW_ID = 2;
+let financeActiveMonthIndex = 0;
+let financeState = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(FINANCE_STORAGE_KEY) || "null");
+    if (stored && Array.isArray(stored.months) && stored.months.length) return normalizeFinance(stored);
+  } catch {}
+  return defaultFinanceState();
+})();
+
+// ===== Saúde =====
+const HEALTH_STORAGE_KEY = "ritmo-health-v1";
+const HEALTH_ROW_ID = 3;
+const HEALTH_APP_SECRET = "ritmo-shoyu-2026-saude";
+function studiesIAEndpoint() {
+  return aiFunctionUrl("assistente-estudos");
+}
+const STUDIES_IA_ENDPOINT = studiesIAEndpoint();
+let healthJustEntered = false;
+// Precisa ser declarada aqui: renderFinance() lê esta variável, e ela só era
+// criada ao clicar em "Finanças" no menu. Quando renderFinance() rodava antes
+// disso (ex.: atualização vinda da nuvem), dava ReferenceError e a função
+// abortava no meio, deixando a aba sem atualizar.
+let financeJustEntered = false;
+let healthState = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(HEALTH_STORAGE_KEY) || "null");
+    if (stored) return normalizeHealth(stored);
+  } catch {}
+  return defaultHealthState();
+})();
+
+function defaultHealthState() {
+  return {
+    calMeta: 2100,
+    weightLog: [],
+    foods: [],
+    exercises: [],
+    chat: []
+  };
+}
+function normalizeHealth(raw) {
+  return {
+    calMeta: Number(raw.calMeta) || 2100,
+    weightLog: (Array.isArray(raw.weightLog) ? raw.weightLog : []).map((w) => ({ date: String(w.date || ""), kg: Number(w.kg) || 0 })).filter((w) => w.kg > 0),
+    foods: (Array.isArray(raw.foods) ? raw.foods : []).map((f) => ({ id: f.id || makeId(), date: String(f.date || ""), name: String(f.name || ""), kcal: Number(f.kcal) || 0, protein: Number(f.protein) || 0, carbs: Number(f.carbs) || 0, fat: Number(f.fat) || 0, time: String(f.time || "") })).filter((f) => f.name),
+    exercises: (Array.isArray(raw.exercises) ? raw.exercises : []).map((ex) => ({ id: ex.id || makeId(), date: String(ex.date || ""), name: String(ex.name || ""), minutes: Number(ex.minutes) || 0, kcal: Number(ex.kcal) || 0, time: String(ex.time || "") })).filter((ex) => ex.name),
+    chat: (Array.isArray(raw.chat) ? raw.chat : []).filter((m) => m && m.role && m.content),
+    pendingFood: (raw.pendingFood && raw.pendingFood.name) ? {
+      name: String(raw.pendingFood.name || ""),
+      kcal: Number(raw.pendingFood.kcal) || 0,
+      protein: Number(raw.pendingFood.protein) || 0,
+      carbs: Number(raw.pendingFood.carbs) || 0,
+      fat: Number(raw.pendingFood.fat) || 0
+    } : null
+  };
+}
+function saveHealth() {
+  try { localStorage.setItem(HEALTH_STORAGE_KEY, JSON.stringify(healthState)); }
+  catch (e) { console.warn("localStorage saúde cheio/quota:", e); }
+  syncHealthToCloud();
+}
+function syncHealthToCloud() {
+  if (!passwordReady || !fsDb || !healthHydrated) return;
+  fsSet(HEALTH_ROW_ID, healthState).catch((error) => console.warn("Health sync error:", error));
+}
+function pullHealthFromCloud() {
+  if (!fsDb) return;
+  fsPull(HEALTH_ROW_ID).then((data) => {
+    if (data) applyHealthRemote(data);
+    healthHydrated = true;
+  }).catch((error) => console.warn("Health pull error:", error));
+}
+function applyHealthRemote(data) {
+  healthHydrated = true;
+  if (!data) return;
+  if (isTypingNow()) { retryRemoteApplyLater("health", () => applyHealthRemote(data)); return; }
+  healthState = normalizeHealth(data);
+  localStorage.setItem(HEALTH_STORAGE_KEY, JSON.stringify(healthState));
+  if (currentView === "health") {
+    renderRitmoSaudeModule();
+  }
+}
+function listenToHealth() {
+  if (!fsDb) return;
+  return fsWatch(HEALTH_ROW_ID, (data) => {
+    if (data) applyHealthRemote(data);
+    else healthHydrated = true;
+  });
+}
+
+/* ============================= ESTUDOS ============================= */
+const STUDIES_STORAGE_KEY = "ritmo-studies-v1";
+const STUDIES_ROW_ID = 4;
+let studiesState = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STUDIES_STORAGE_KEY) || "null");
+    if (stored) return normalizeStudies(stored);
+  } catch {}
+  return defaultStudiesState();
+})();
+
+function defaultStudiesState() {
+  return {
+    subjects: [],
+    tasks: [],
+    pomodoro: {
+      mode: "work",
+      remaining: 25 * 60,
+      running: false
+    },
+    pomodoroLog: [],
+    notes: [],
+    editalAnalysis: null,
+    reviewTopics: []
+  };
+}
+
+const STUDY_STAGE_KEYS = ["conhecimento", "reconhecimento", "solidificacao"];
+
+function normalizeStageItems(arr) {
+  return (Array.isArray(arr) ? arr : [])
+    .map((it) => ({ text: String((it && it.text) || ""), done: Boolean(it && it.done) }))
+    .filter((it) => it.text);
+}
+
+function normalizeStudies(raw) {
+  return {
+    subjects: (Array.isArray(raw.subjects) ? raw.subjects : []).map((s) => ({
+      id: String((s && s.id) || makeId()),
+      name: String((s && s.name) || ""),
+      color: String((s && s.color) || "amber")
+    })).filter((s) => s.name),
+    tasks: (Array.isArray(raw.tasks) ? raw.tasks : []).map((t) => ({
+      id: String((t && t.id) || makeId()),
+      title: String((t && t.title) || ""),
+      subject: String((t && t.subject) || ""),
+      date: String((t && t.date) || ""),
+      done: Boolean(t && t.done),
+      createdAt: Number((t && t.createdAt) || 0),
+      stages: {
+        conhecimento: normalizeStageItems(t && t.stages && t.stages.conhecimento),
+        reconhecimento: normalizeStageItems(t && t.stages && t.stages.reconhecimento),
+        solidificacao: normalizeStageItems(t && t.stages && t.stages.solidificacao)
+      }
+    })).filter((t) => t.title),
+    pomodoro: {
+      mode: (raw.pomodoro && raw.pomodoro.mode) === "short" ? "short" : "work",
+      remaining: Number((raw.pomodoro && raw.pomodoro.remaining) || (raw.pomodoro && raw.pomodoro.mode === "short" ? 5 * 60 : 25 * 60)),
+      running: Boolean(raw.pomodoro && raw.pomodoro.running)
+    },
+    pomodoroLog: (Array.isArray(raw.pomodoroLog) ? raw.pomodoroLog : []).map((p) => ({
+      date: String((p && p.date) || ""),
+      minutes: Number((p && p.minutes) || 0)
+    })).filter((p) => p.date && p.minutes > 0),
+    notes: (Array.isArray(raw.notes) ? raw.notes : []).map((n) => ({
+      id: String((n && n.id) || makeId()),
+      subject: String((n && n.subject) || ""),
+      text: String((n && n.text) || ""),
+      updatedAt: Number((n && n.updatedAt) || 0)
+    })).filter((n) => n.text),
+    editalAnalysis: normalizeEditalAnalysis(raw.editalAnalysis),
+    reviewTopics: normalizeReviewTopics(raw.reviewTopics)
+  };
+}
+
+function normalizeReviewTopics(raw) {
+  return (Array.isArray(raw) ? raw : []).map((t) => ({
+    id: (t && t.id) || makeId(),
+    subject: String((t && t.subject) || "Geral").trim(),
+    title: String((t && t.title) || "").trim(),
+    studyDate: String((t && t.studyDate) || today()),
+    cycleModel: String((t && t.cycleModel) || "classic"),
+    customIntervals: Array.isArray(t && t.customIntervals) ? t.customIntervals : [1, 7, 15, 30, 60],
+    reviews: Array.isArray(t && t.reviews) ? t.reviews.map((r, i) => ({
+      stage: (r && r.stage) || ("R" + ((r && r.dayOffset) || (i + 1))),
+      dayOffset: Number(r && r.dayOffset) || 1,
+      dueDate: String((r && r.dueDate) || ""),
+      done: Boolean(r && r.done),
+      completedAt: (r && r.completedAt) || null,
+      score: String((r && r.score) || ""),
+      notes: String((r && r.notes) || "")
+    })) : [],
+    notes: String((t && t.notes) || ""),
+    difficulty: String((t && t.difficulty) || "medium"),
+    createdAt: (t && t.createdAt) || new Date().toISOString()
+  })).filter((t) => t.title);
+}
+
+function normalizeEditalAnalysis(raw) {
+  if (!raw || !Array.isArray(raw.topics)) return null;
+  return {
+    banca: raw.banca ? String(raw.banca) : null,
+    examName: raw.examName ? String(raw.examName) : null,
+    summary: String(raw.summary || ""),
+    analyzedAt: Number(raw.analyzedAt) || Date.now(),
+    topics: raw.topics.map((t) => ({
+      subject: String((t && t.subject) || ""),
+      title: String((t && t.title) || ""),
+      priority: ["alta", "media", "baixa"].includes(t && t.priority) ? t.priority : "media",
+      reason: String((t && t.reason) || "")
+    })).filter((t) => t.title && t.subject)
+  };
+}
+
+function studyStageTitle(key) {
+  return key === "conhecimento" ? "1. Conhecimento"
+    : key === "reconhecimento" ? "2. Reconhecimento"
+    : "3. Solidificação";
+}
+
+function studyStageIcon(key) {
+  return key === "conhecimento" ? "📘"
+    : key === "reconhecimento" ? "🔎"
+    : "🎯";
+}
+
+function studyStageProgress(t, key) {
+  const items = t.stages[key] || [];
+  return items.filter((i) => i.done).length + "/" + items.length;
+}
+
+function saveStudies() {
+  try { localStorage.setItem(STUDIES_STORAGE_KEY, JSON.stringify(studiesState)); }
+  catch (e) { console.warn("localStorage estudos cheio/quota:", e); }
+  syncStudiesToCloud();
+  // O cartão de progresso do topo também conta tarefas de Estudos.
+  if (passwordReady) updateProgress();
+}
+
+function syncStudiesToCloud() {
+  if (!passwordReady || !fsDb || !studiesHydrated) return;
+  fsSet(STUDIES_ROW_ID, studiesState).catch((error) => console.error("Studies sync error:", error));
+}
+
+function pullStudiesFromCloud() {
+  if (!fsDb) return;
+  fsPull(STUDIES_ROW_ID).then((data) => {
+    if (data) applyStudiesRemote(data);
+    studiesHydrated = true;
+  }).catch((error) => console.warn("Studies pull error:", error));
+}
+
+function applyStudiesRemote(data) {
+  studiesHydrated = true;
+  if (!data || !Array.isArray(data.tasks)) return;
+  if (isTypingNow()) { retryRemoteApplyLater("studies", () => applyStudiesRemote(data)); return; }
+  const incoming = normalizeStudies(data);
+  // soma assinatura simples: mantem apenas se o remoto for maior (simplificado p/ multi-device)
+  studiesState = incoming;
+  localStorage.setItem(STUDIES_STORAGE_KEY, JSON.stringify(studiesState));
+  if (currentView === "studies") renderStudies();
+  updateProgress();
+  renderCalendar();
+}
+
+function listenToStudies() {
+  if (!fsDb) return;
+  return fsWatch(STUDIES_ROW_ID, (data) => {
+    if (data) applyStudiesRemote(data);
+    else studiesHydrated = true;
+  });
+}
+
+function normalizeTask(raw) {
+  return {
+    id: raw.id || makeId(),
+    sourceId: raw.sourceId || "",
+    title: String(raw.title || "").trim(),
+    date: raw.date || raw.due || "",
+    time: raw.time || "",
+    priority: raw.priority || "medium",
+    reminder: raw.reminder || "none",
+    bucket: raw.bucket || raw.category || "Caixa de entrada",
+    repeat: raw.repeat || "none",
+    done: Boolean(raw.done),
+    notes: raw.notes || "",
+    steps: Array.isArray(raw.steps) ? raw.steps.filter(Boolean).map((step) => ({
+      id: step.id || makeId(),
+      title: String(step.title || "").trim(),
+      done: Boolean(step.done),
+      group: step.group || ""
+    })).filter((step) => step.title) : [],
+    lastBucket: raw.lastBucket || "",
+    order: Number.isFinite(Number(raw.order)) ? Number(raw.order) : undefined
+  };
+}
+
+function migrateBoardTasks() {
+  if (localStorage.getItem(MIGRATION_KEY) || !Array.isArray(window.RITMO_IMPORTED_TASKS)) return [];
+  const migrated = window.RITMO_IMPORTED_TASKS.map((source) => normalizeTask({
+    sourceId: source.sourceId,
+    title: source.title,
+    bucket: source.bucket,
+    date: source.due || "",
+    done: source.done,
+    notes: source.notes,
+    steps: source.steps,
+    priority: "medium"
+  }));
+  localStorage.setItem(MIGRATION_KEY, "done");
+  return migrated;
+}
+
+let tasks = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    return Array.isArray(stored) ? stored.map(normalizeTask) : [];
+  } catch {
+    return [];
+  }
+})();
+
+const migratedTasks = migrateBoardTasks();
+if (migratedTasks.length) {
+  const existingSources = new Set(tasks.map((task) => task.sourceId).filter(Boolean));
+  tasks = [...tasks.filter((task) => !task.demo), ...migratedTasks.filter((task) => !existingSources.has(task.sourceId))];
+}
+
+function save() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+  syncStateToCloud();
+}
+
+const DAY_ROLLOVER_KEY = "ritmo-last-day-rollover";
+
+function performRollover() {
+  const steps = [
+    ["Amanhã", "Hoje"],
+    ["Depois de Amanhã", "Amanhã"]
+  ];
+  let changed = false;
+
+  steps.forEach(([source, target]) => {
+    tasks.forEach((task) => {
+      if (!task.done && task.bucket === source) {
+        task.bucket = target;
+        changed = true;
+      }
+    });
+  });
+
+  if (changed) save();
+}
+
+function runDayRollover() {
+  const lastCheck = localStorage.getItem(DAY_ROLLOVER_KEY);
+  const now = today();
+  localStorage.setItem(DAY_ROLLOVER_KEY, now);
+  if (lastCheck === null) return; // primeira vez: não move nada, só registra o dia
+  if (lastCheck === now) return;  // já virou hoje: não repete
+  performRollover();
+  ensureCurrentMonth();
+}
+
+save();
+runDayRollover();
+
+/* ============================= ABA FINANCEIRA ============================= */
+function monthKeyOf(date) {
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0");
+}
+function monthLabelFor(key) {
+  const parts = key.split("-").map(Number);
+  const d = new Date(parts[0], parts[1] - 1, 1);
+  const label = d.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+function currentMonthKey() {
+  return monthKeyOf(new Date());
+}
+function latestFinanceMonthKey() {
+  return financeState.months.reduce((mx, m) => (String(m.key) > mx ? String(m.key) : mx), "");
+}
+function isMonthEditable(m) {
+  const latest = latestFinanceMonthKey();
+  return latest ? m.key === latest : true;
+}
+function parseMoney(text) {
+  if (text == null) return 0;
+  const digits = String(text).replace(/[^\d,.-]/g, "").replace(/\./g, "").replace(",", ".");
+  const v = parseFloat(digits);
+  return isNaN(v) ? 0 : Math.round(v * 100) / 100;
+}
+function formatMoney(value) {
+  const v = Number(value) || 0;
+  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+function moneyInputDisplay(value) {
+  if (value == null || value === 0) return "";
+  return formatMoney(value).replace("R$ ", "");
+}
+function sumEntries(entries) {
+  return (entries || []).reduce((acc, e) => acc + (Number(e.value) || 0), 0);
+}
+function normalizeFinance(raw) {
+  const months = Array.isArray(raw.months)
+    ? raw.months.map((m) => ({
+        key: m.key,
+        label: m.label || monthLabelFor(m.key),
+        income: Number(m.income) || 0,
+        fixed: (Array.isArray(m.fixed) ? m.fixed : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid) })),
+        variable: (Array.isArray(m.variable) ? m.variable : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid) })),
+        goals: (Array.isArray(m.goals) ? m.goals : []).filter(Boolean),
+        checklist: (Array.isArray(m.checklist) ? m.checklist : []).map((c) => ({ id: c.id || makeId(), title: String(c.title || ""), done: Boolean(c.done) })).filter((c) => c.title),
+        description: String(m.description || "")
+      }))
+    : [];
+  const inv = raw.investments || {};
+  const normalizeInvestment = (item, fallbackName = "") => ({
+    id: item?.id || makeId(),
+    name: String(item?.name || fallbackName),
+    enabled: item?.enabled !== false,
+    target: Number(item?.target) || 0,
+    saved: Number(item?.saved) || 0,
+    monthly: Number(item?.monthly) || 0,
+    institution: String(item?.institution || ""),
+    modality: String(item?.modality || ""),
+    profitability: String(item?.profitability || ""),
+    startDate: String(item?.startDate || ""),
+    liquidity: String(item?.liquidity || ""),
+    notes: String(item?.notes || "")
+  });
+  return {
+    months,
+    investments: {
+      emergency: normalizeInvestment(inv.emergency, "Reserva de emergência"),
+      challenge: normalizeInvestment(inv.challenge, "Desafio Itaú"),
+      reserves: (Array.isArray(inv.reserves) ? inv.reserves : []).map((r) => normalizeInvestment(r)),
+      goals: Array.isArray(inv.goals) ? inv.goals.filter(Boolean) : []
+    }
+  };
+}
+function defaultFinanceState() {
+  const state = {
+    months: [{
+      key: currentMonthKey(),
+      label: monthLabelFor(currentMonthKey()),
+      income: 0,
+      fixed: [],
+      variable: [],
+      goals: [],
+      checklist: [],
+      description: ""
+    }],
+    investments: {
+      emergency: { id: "emergency", name: "Reserva de emergência", enabled: true, target: 0, saved: 0, monthly: 0, institution: "", modality: "", profitability: "", startDate: "", liquidity: "", notes: "" },
+      challenge: { id: "challenge", name: "Desafio Itaú", enabled: true, target: 0, saved: 0, monthly: 0, institution: "", modality: "", profitability: "", startDate: "", liquidity: "", notes: "" },
+      reserves: [],
+      goals: []
+    }
+  };
+  return state;
+}
+function saveFinance() {
+  localStorage.setItem(FINANCE_STORAGE_KEY, JSON.stringify(financeState));
+  syncFinanceToCloud();
+}
+function syncFinanceToCloud() {
+  if (!passwordReady || !fsDb || !financeHydrated) return;
+  fsSet(FINANCE_ROW_ID, financeState).catch((error) => console.error("Finance sync error:", error));
+}
+function applyFinanceRemote(data) {
+  financeHydrated = true;
+  if (!data || !Array.isArray(data.months) || !data.months.length) return;
+  if (isTypingNow()) { retryRemoteApplyLater("finance", () => applyFinanceRemote(data)); return; }
+  const incoming = normalizeFinance(data);
+  isSyncingFinanceFromCloud = true;
+  try {
+    const byKey = new Map();
+    incoming.months.forEach((m) => byKey.set(m.key, m));
+    financeState.months.forEach((m) => {
+      if (!byKey.has(m.key)) {
+        const hasContent =
+          Number(m.income) > 0 ||
+          m.fixed.length > 0 ||
+          m.variable.length > 0 ||
+          (m.goals && m.goals.length > 0) ||
+          (m.checklist && m.checklist.length > 0) ||
+          (m.description && m.description.length > 0);
+        if (hasContent) byKey.set(m.key, m);
+      }
+    });
+    financeState = normalizeFinance({
+      months: [...byKey.values()],
+      investments: incoming.investments
+    });
+  } finally {
+    isSyncingFinanceFromCloud = false;
+  }
+localStorage.setItem(FINANCE_STORAGE_KEY, JSON.stringify(financeState));
+  // Redesenhar a aba recria a tabela inteira e a página encolhe por um instante,
+  // o que joga a rolagem para o topo. Guarda e devolve a posição para quem está
+  // no meio do preenchimento não perder o lugar.
+  const scrollBefore = window.scrollY;
+  renderFinance();
+  if (scrollBefore > 0) window.scrollTo({ top: scrollBefore });
+  updateFinanceNavCount();
+}
+
+// Sync finance when window gains focus (catches up if realtime missed)
+window.addEventListener("focus", () => {
+  if (passwordReady) syncFinanceToCloud();
+});
+// Also sync on visibility change (mobile tab switch)
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && passwordReady) syncFinanceToCloud();
+});
+
+function ensureCurrentMonth() {
+  const key = currentMonthKey();
+  if (financeState.months.some((m) => m.key === key)) return;
+  financeState.months.unshift({
+    key: key,
+    label: monthLabelFor(key),
+    income: 0,
+    fixed: [],
+    variable: [],
+    goals: [],
+    checklist: [],
+    description: ""
+  });
+  saveFinance();
+}
+function nextMonthKeyOf(key) {
+  const parts = key.split("-").map(Number);
+  return monthKeyOf(new Date(parts[0], parts[1], 1));
+}
+function addNextMonth() {
+  const maxKey = financeState.months.reduce((mx, m) => (String(m.key) > mx ? String(m.key) : mx), "");
+  const baseKey = maxKey || currentMonthKey();
+  let nextKey = nextMonthKeyOf(baseKey);
+  let guard = 0;
+  while (financeState.months.some((m) => m.key === nextKey) && guard < 60) {
+    nextKey = nextMonthKeyOf(nextKey);
+    guard++;
+  }
+  financeState.months.push({
+    key: nextKey,
+    label: monthLabelFor(nextKey),
+    income: 0,
+    fixed: [],
+    variable: [],
+    goals: [],
+    checklist: [],
+    description: ""
+  });
+  financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === nextKey);
+  saveFinance();
+  renderFinance();
+  showToast(monthLabelFor(nextKey) + " adicionado.");
+}
+
+let boardMonthKey = null;
+
+function boardMonth() {
+  return financeState.months.find((m) => m.key === boardMonthKey) || financeActiveMonth();
+}
+
+function openFinanceBoard() {
+  boardMonthKey = financeActiveMonth().key;
+  renderFinanceBoard();
+  $("#financeBoardBackdrop")?.classList.remove("hidden");
+}
+function closeFinanceBoard() {
+  $("#financeBoardBackdrop")?.classList.add("hidden");
+  boardMonthKey = null;
+}
+function renderFinanceBoard() {
+  const m = boardMonth();
+  if (!m) return;
+  const goals = m.goals || (m.goals = []);
+  const checklist = m.checklist || (m.checklist = []);
+  $("#boardModalTitle").textContent = "Quadro de " + m.label;
+
+  const goalsWrap = $("#boardGoalsList");
+  goalsWrap.innerHTML = "";
+  goals.forEach((g, i) => {
+    const row = document.createElement("div");
+    row.className = "board-item";
+    const input = document.createElement("input");
+    input.className = "board-text-input";
+    input.value = g;
+    input.addEventListener("input", () => { goals[i] = input.value; saveFinanceSoon(); });
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "board-del";
+    del.title = "Remover";
+    del.innerHTML = "&times;";
+    del.addEventListener("click", () => { goals.splice(i, 1); saveFinance(); renderFinanceBoard(); });
+    row.appendChild(input);
+    row.appendChild(del);
+    goalsWrap.appendChild(row);
+  });
+
+  const checkWrap = $("#boardCheckList");
+  checkWrap.innerHTML = "";
+  checklist.forEach((item, i) => {
+    const row = document.createElement("div");
+    row.className = "board-item" + (item.done ? " done" : "");
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.className = "board-check";
+    check.checked = item.done;
+    check.addEventListener("change", () => { item.done = check.checked; saveFinanceSoon(); });
+    const input = document.createElement("input");
+    input.className = "board-text-input";
+    input.value = item.title;
+    input.addEventListener("input", () => { item.title = input.value; saveFinanceSoon(); });
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "board-del";
+    del.title = "Remover";
+    del.innerHTML = "&times;";
+    del.addEventListener("click", () => { checklist.splice(i, 1); saveFinance(); renderFinanceBoard(); });
+    row.appendChild(check);
+    row.appendChild(input);
+    row.appendChild(del);
+    checkWrap.appendChild(row);
+  });
+
+  const desc = $("#boardDescText");
+  desc.value = m.description || "";
+  $("#boardDescMeta").textContent = (m.description || "").length + " caracteres";
+}
+function addBoardGoal() {
+  const m = boardMonth();
+  const inp = $("#boardGoalInput");
+  const val = inp.value.trim();
+  if (!val) return inp.focus();
+  (m.goals || (m.goals = [])).push(val);
+  inp.value = "";
+  saveFinance();
+  renderFinanceBoard();
+}
+function addBoardCheck() {
+  const m = boardMonth();
+  const inp = $("#boardCheckInput");
+  const val = inp.value.trim();
+  if (!val) return inp.focus();
+  (m.checklist || (m.checklist = [])).push({ id: makeId(), title: val, done: false });
+  inp.value = "";
+  saveFinance();
+  renderFinanceBoard();
+}
+function deleteFinanceMonth(key) {
+  const m = financeState.months.find((x) => x.key === key);
+  if (!m) return;
+  const count = m.fixed.length + m.variable.length;
+  let msg = "Excluir " + m.label + "?";
+  if (count > 0) msg = "Excluir " + m.label + " e todos os seus " + count + " gastos registrados?";
+  if (!confirm(msg)) return;
+  financeState.months = financeState.months.filter((x) => x.key !== key);
+  financeActiveMonthIndex = Math.max(0, financeActiveMonthIndex - 1);
+  if (boardMonthKey === key) closeFinanceBoard();
+  saveFinance();
+  renderFinance();
+  showToast(m.label + " excluído.");
+}
+
+function financeActiveMonth() {
+  ensureCurrentMonth();
+  const idx = Math.min(Math.max(0, financeActiveMonthIndex), financeState.months.length - 1);
+  return financeState.months[idx] || financeState.months[0];
+}
+function financeArchivedMonths() {
+  const latest = latestFinanceMonthKey();
+  return financeState.months.filter((m) => m.key !== latest);
+}
+function activeMonthTotals() {
+  const m = financeActiveMonth();
+  const fixed = sumEntries(m.fixed);
+  const variable = sumEntries(m.variable);
+  const total = fixed + variable;
+  return { fixed, variable, total, remain: (Number(m.income) || 0) - total };
+}
+function financeTotalCount() {
+  const m = financeActiveMonth();
+  return (m.fixed || []).length + (m.variable || []).length;
+}
+
+function financeNavCountEl() {
+  return $("#financeCount");
+}
+function updateFinanceNavCount() {
+  const el = financeNavCountEl();
+  if (el) {
+    el.textContent = financeTotalCount();
+    el.dataset.empty = String(financeTotalCount() === 0);
+  }
+}
+
+function renderFinance() {
+  if (!passwordReady) return;
+  if (currentView !== "finance") return;
+  const section = $("#financeSection");
+  if (!section) return;
+  section.classList.remove("hidden");
+  updateFinanceNavCount();
+
+  if (financeJustEntered) {
+    financeJustEntered = false;
+    financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === latestFinanceMonthKey());
+    if (financeActiveMonthIndex < 0) financeActiveMonthIndex = 0;
+    pullFinanceFromCloud();
+  }
+
+  const m = financeActiveMonth();
+  document.getElementById("financeMonthTitle").textContent = m.label;
+  document.getElementById("financeMonthSubtitle").textContent =
+    isMonthEditable(m) ? "Ritmo das suas finanças." : "Mês anterior — arquivado.";
+
+  renderMonthChips();
+  renderFinanceSummary();
+  renderFinanceRows("fixed");
+  renderFinanceRows("variable");
+  renderFinanceChart();
+  renderInvestments();
+  renderArchive();
+}
+
+// ==================== Saúde ====================
+function healthNavCountEl() {
+  return $("#healthCount");
+}
+function updateHealthNavCount() {
+  const el = healthNavCountEl();
+  if (el) {
+    const count = healthState.foods.length;
+    el.textContent = count;
+    el.dataset.empty = String(count === 0);
+  }
+}
+
+function renderHealth() {
+  if (!passwordReady) return;
+  if (currentView !== "health") return;
+  const section = $("#healthSection");
+  if (!section) return;
+  section.classList.remove("hidden");
+  updateHealthNavCount();
+
+  if (healthJustEntered) {
+    healthJustEntered = false;
+    pullHealthFromCloud();
+  }
+
+  renderRitmoSaudeModule();
+}
+
+function todayKey() {
+  const d = new Date();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return d.getFullYear() + "-" + mm + "-" + dd;
+}
+
+function renderWeight() {
+  const logs = healthState.weightLog.slice().sort((a, b) => a.date.localeCompare(b.date));
+  const nowEl = $("#weightNow");
+  const deltaEl = $("#weightDelta");
+  const clearBtn = $("#weightClearBtn");
+  if (clearBtn) clearBtn.hidden = !logs.length;
+  if (!logs.length) {
+    if (nowEl) nowEl.textContent = "— kg";
+    if (deltaEl) deltaEl.textContent = "Registre seu peso para acompanhar.";
+    return;
+  }
+  const last = logs[logs.length - 1];
+  if (nowEl) nowEl.textContent = String(last.kg).replace(".", ",") + " kg";
+  // Delta comparado com a última pesagem em um dia diferente (mudança recente)
+  let diff = 0;
+  for (let i = logs.length - 2; i >= 0; i--) {
+    if (logs[i].date !== last.date) { diff = last.kg - logs[i].kg; break; }
+  }
+  const deltaText = logs.length > 1 && diff !== 0
+    ? (diff < 0 ? "▼ " : "▲ ") + Math.abs(diff).toFixed(1).replace(".", ",") + " kg"
+    : (logs.length > 1 ? "± 0,0 kg" : "Primeira pesagem");
+  if (deltaEl) {
+    deltaEl.textContent = deltaText;
+    deltaEl.className = "health-delta " + (diff < 0 ? "down" : "up");
+  }
+
+  // Gráfico SVG — 1 ponto por dia, últimos 42 dias (6 semanas)
+  const chart = $("#weightChart");
+  const labelsEl = $("#weightChartLabels");
+  if (!chart) return;
+  const byDay = new Map();
+  logs.forEach((w) => { byDay.set(w.date, w.kg); });
+  const days = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-42);
+  const recent = days.map((d) => ({ date: d[0], kg: d[1] }));
+  if (recent.length < 1) return;
+  const W = 300, H = 100, pad = 8;
+  const kgs = recent.map((w) => w.kg);
+  const min = Math.min(...kgs) - 0.6;
+  const max = Math.max(...kgs) + 0.6;
+  const range = (max - min) || 1;
+  const pts = recent.map((w, i) => {
+    const x = pad + (i / (recent.length - 1 || 1)) * (W - pad * 2);
+    const y = H - pad - ((w.kg - min) / range) * (H - pad * 2);
+    return [x, y];
+  });
+  const line = pts.map((p) => p[0] + "," + p[1]).join(" ");
+  const area = line + " " + (W - pad) + "," + H + " " + pad + "," + H;
+  chart.innerHTML =
+    '<polyline points="' + line + '" fill="none" stroke="#4f46e5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<polyline points="' + area + '" fill="#eeecfd" stroke="none" opacity="0.6"/>';
+  if (recent.length) {
+    chart.innerHTML += '<circle cx="' + pts[pts.length - 1][0] + '" cy="' + pts[pts.length - 1][1] + '" r="4" fill="#4f46e5"/>';
+  }
+  if (labelsEl) {
+    labelsEl.innerHTML = "";
+    const step = Math.max(1, Math.floor(recent.length / 4));
+    recent.forEach((w, i) => {
+      if (i % step === 0 || i === recent.length - 1) {
+        const span = document.createElement("span");
+        span.textContent = formatShortDate(w.date);
+        labelsEl.appendChild(span);
+      }
+    });
+  }
+}
+
+function formatShortDate(dateStr) {
+  const d = new Date(dateStr + "T12:00:00");
+  if (isNaN(d)) return dateStr;
+  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(d).replace(".", "");
+}
+
+function foodsToday() {
+  const k = todayKey();
+  return healthState.foods.filter((f) => f.date === k);
+}
+function renderCalories() {
+  const metaInput = $("#calMetaInput");
+  if (metaInput && document.activeElement !== metaInput) metaInput.value = healthState.calMeta;
+  const today = foodsToday();
+  const kcal = today.reduce((sum, f) => sum + (f.kcal || 0), 0);
+  const protein = today.reduce((s, f) => s + (f.protein || 0), 0);
+  const carbs = today.reduce((s, f) => s + (f.carbs || 0), 0);
+  const fat = today.reduce((s, f) => s + (f.fat || 0), 0);
+  const burned = exercisesToday().reduce((sum, ex) => sum + (ex.kcal || 0), 0);
+  const meta = healthState.calMeta || 2100;
+  document.getElementById("calNow").textContent = kcal;
+  const remainingEl = document.getElementById("calRemaining");
+  if (remainingEl) remainingEl.textContent = (meta - kcal + burned) + " kcal";
+  const burnedEl = document.getElementById("calBurned");
+  if (burnedEl) burnedEl.textContent = burned > 0 ? ("🔥 " + burned + " kcal queimadas no treino") : "";
+  const ring = document.getElementById("calRing");
+  if (ring) {
+    const pct = meta > 0 ? Math.min(100, Math.round((kcal / meta) * 100)) : 0;
+    ring.style.background = "conic-gradient(#f4a35f 0 " + pct + "%, #fdf0e2 " + pct + "% 100%)";
+  }
+  const macros = macroTargets(meta);
+  document.getElementById("fillProtein").style.width = proteinPct(protein, macros.protein) + "%";
+  document.getElementById("valProtein").textContent = protein + "/" + macros.protein + "g";
+  document.getElementById("fillCarbs").style.width = proteinPct(carbs, macros.carbs) + "%";
+  document.getElementById("valCarbs").textContent = carbs + "/" + macros.carbs + "g";
+  document.getElementById("fillFat").style.width = proteinPct(fat, macros.fat) + "%";
+  document.getElementById("valFat").textContent = fat + "/" + macros.fat + "g";
+}
+function macroTargets(metaKcal) {
+  const kcal = metaKcal > 0 ? metaKcal : 2100;
+  // Divisão: proteína 30%, carboidrato 45%, gordura 25%
+  return {
+    protein: Math.round((kcal * 0.30) / 4),
+    carbs: Math.round((kcal * 0.45) / 4),
+    fat: Math.round((kcal * 0.25) / 9)
+  };
+}
+function proteinPct(v, target) {
+  return target > 0 ? Math.min(100, Math.round((v / target) * 100)) : 0;
+}
+function renderFoodLog() {
+  const wrap = document.getElementById("foodLog");
+  if (!wrap) return;
+  const today = foodsToday();
+  wrap.innerHTML = "";
+  if (!today.length) {
+    wrap.innerHTML = "<p class='food-empty'>Nenhuma refeição registrada hoje.</p>";
+    return;
+  }
+  today.forEach((f) => {
+    const row = document.createElement("div");
+    row.className = "food-item";
+    const info = document.createElement("div");
+    const name = document.createElement("span");
+    name.className = "food-name";
+    name.textContent = f.name;
+    const time = document.createElement("span");
+    time.className = "food-time";
+    time.textContent = f.time || "";
+    info.appendChild(name);
+    info.appendChild(time);
+    const right = document.createElement("div");
+    right.className = "food-right";
+    const kcal = document.createElement("span");
+    kcal.className = "food-kcal";
+    kcal.textContent = (f.kcal || 0) + " kcal";
+    right.appendChild(kcal);
+    const del = document.createElement("button");
+    del.className = "food-del";
+    del.textContent = "×";
+    del.title = "Remover refeição";
+    del.setAttribute("aria-label", "Remover " + f.name);
+    del.addEventListener("click", () => deleteFood(f.id, f.name));
+    right.appendChild(del);
+    row.appendChild(info);
+    row.appendChild(right);
+    wrap.appendChild(row);
+  });
+}
+
+function deleteFood(id, name) {
+  if (!confirm("Remover \"" + (name || "esta refeição") + "\" do log de hoje?")) return;
+  healthState.foods = healthState.foods.filter((f) => f.id !== id);
+  saveHealth();
+  renderFoodLog();
+  renderCalories();
+  updateHealthNavCount();
+  showToast("Refeição removida.");
+}
+
+// ==================== Exercícios ====================
+// MET (Equivalente Metabólico) de cada atividade — usado para estimar
+// kcal queimadas: kcal = MET * peso(kg) * horas.
+const EXERCISE_METS = {
+  "Caminhada": 3.5,
+  "Caminhada rápida": 4.5,
+  "Corrida": 8,
+  "Bicicleta": 7.5,
+  "Musculação": 5,
+  "Natação": 6,
+  "Yoga": 2.5,
+  "Dança": 4.5,
+  "HIIT": 8.5,
+  "Futebol": 7
+};
+
+function lastWeightKg() {
+  const logs = healthState.weightLog;
+  if (!logs.length) return 70;
+  return logs.slice().sort((a, b) => a.date.localeCompare(b.date))[logs.length - 1].kg || 70;
+}
+
+function estimateExerciseKcal(name, minutes) {
+  const met = EXERCISE_METS[name] || 5;
+  const hours = (Number(minutes) || 0) / 60;
+  return Math.round(met * lastWeightKg() * hours);
+}
+
+function exercisesToday() {
+  const k = todayKey();
+  return healthState.exercises.filter((ex) => ex.date === k);
+}
+
+function renderExerciseChips() {
+  const wrap = document.getElementById("exerciseChips");
+  if (!wrap || wrap.dataset.rendered) return;
+  wrap.innerHTML = "";
+  Object.keys(EXERCISE_METS).forEach((name) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "exercise-chip";
+    chip.textContent = name;
+    chip.addEventListener("click", () => {
+      const nameInput = document.getElementById("exerciseNameInput");
+      if (nameInput) nameInput.value = name;
+      wrap.querySelectorAll(".exercise-chip").forEach((c) => c.classList.remove("active"));
+      chip.classList.add("active");
+    });
+    wrap.appendChild(chip);
+  });
+  wrap.dataset.rendered = "true";
+}
+
+function renderExercises() {
+  renderExerciseChips();
+  const wrap = document.getElementById("exerciseLog");
+  if (!wrap) return;
+  const today = exercisesToday();
+  const totalMinutes = today.reduce((s, ex) => s + (ex.minutes || 0), 0);
+  const totalKcal = today.reduce((s, ex) => s + (ex.kcal || 0), 0);
+  const summaryEl = document.getElementById("exerciseSummary");
+  if (summaryEl) {
+    summaryEl.textContent = today.length
+      ? totalMinutes + " min · " + totalKcal + " kcal queimadas hoje"
+      : "Nenhum exercício registrado hoje.";
+  }
+  wrap.innerHTML = "";
+  if (!today.length) return;
+  today.forEach((ex) => {
+    const row = document.createElement("div");
+    row.className = "food-item";
+    const info = document.createElement("div");
+    const name = document.createElement("span");
+    name.className = "food-name";
+    name.textContent = ex.name;
+    const time = document.createElement("span");
+    time.className = "food-time";
+    time.textContent = (ex.time || "") + " · " + ex.minutes + " min";
+    info.appendChild(name);
+    info.appendChild(time);
+    const right = document.createElement("div");
+    right.className = "food-right";
+    const kcal = document.createElement("span");
+    kcal.className = "food-kcal";
+    kcal.textContent = (ex.kcal || 0) + " kcal";
+    right.appendChild(kcal);
+    const del = document.createElement("button");
+    del.className = "food-del";
+    del.textContent = "×";
+    del.title = "Remover exercício";
+    del.setAttribute("aria-label", "Remover " + ex.name);
+    del.addEventListener("click", () => deleteExercise(ex.id, ex.name));
+    right.appendChild(del);
+    row.appendChild(info);
+    row.appendChild(right);
+    wrap.appendChild(row);
+  });
+}
+
+function addExercise() {
+  const nameInput = document.getElementById("exerciseNameInput");
+  const minutesInput = document.getElementById("exerciseMinutesInput");
+  const name = (nameInput && nameInput.value.trim()) || "";
+  const minutes = parseInt(minutesInput && minutesInput.value, 10);
+  if (!name || !minutes || minutes <= 0) {
+    showToast("Informe a atividade e a duração em minutos.");
+    return;
+  }
+  const kcal = estimateExerciseKcal(name, minutes);
+  healthState.exercises.push({
+    id: makeId(), date: todayKey(), name, minutes, kcal,
+    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+  });
+  if (nameInput) nameInput.value = "";
+  if (minutesInput) minutesInput.value = "";
+  const wrap = document.getElementById("exerciseChips");
+  if (wrap) wrap.querySelectorAll(".exercise-chip").forEach((c) => c.classList.remove("active"));
+  saveHealth();
+  renderExercises();
+  renderCalories();
+  showToast(name + " · " + minutes + " min · " + kcal + " kcal queimadas");
+}
+
+function deleteExercise(id, name) {
+  if (!confirm("Remover \"" + (name || "este exercício") + "\" do log de hoje?")) return;
+  healthState.exercises = healthState.exercises.filter((ex) => ex.id !== id);
+  saveHealth();
+  renderExercises();
+  renderCalories();
+  showToast("Exercício removido.");
+}
+function renderChat() {
+  const body = document.getElementById("chatBody");
+  if (!body) return;
+  body.innerHTML = "";
+  if (!healthState.chat.length) {
+    const placeholder = document.createElement("div");
+    placeholder.className = "msg ai";
+    placeholder.innerHTML = "Olá! Eu sou o assistente de alimentação do Ritmo. Registre suas refeições e me pergunte o que quiser — posso estimar calorias, sugerir refeições e analisar seu dia.";
+    body.appendChild(placeholder);
+    return;
+  }
+  healthState.chat.forEach((m) => {
+    const div = document.createElement("div");
+    div.className = "msg " + (m.role === "user" ? "user" : "ai");
+    if (m.image) {
+      const img = document.createElement("img");
+      img.src = m.image;
+      img.className = "chat-msg-img";
+      img.alt = "foto de refeição";
+      div.appendChild(img);
+    }
+    div.appendChild(document.createTextNode(m.content));
+    body.appendChild(div);
+  });
+
+  if (healthState.pendingFood) {
+    const pf = healthState.pendingFood;
+    const card = document.createElement("div");
+    card.className = "msg ai pending-food";
+    const title = document.createElement("div");
+    title.className = "pf-title";
+    title.appendChild(document.createTextNode(pf.name));
+    const detail = document.createElement("div");
+    detail.className = "pf-detail";
+    detail.appendChild(document.createTextNode(
+      "≈ " + (pf.kcal || 0) + " kcal · P " + (pf.protein || 0) + " · C " + (pf.carbs || 0) + " · G " + (pf.fat || 0)
+    ));
+    const q = document.createElement("div");
+    q.className = "pf-question";
+    q.appendChild(document.createTextNode("Adicionar ao log de hoje?"));
+    const actions = document.createElement("div");
+    actions.className = "pf-actions";
+    const okBtn = document.createElement("button");
+    okBtn.className = "pf-confirm";
+    okBtn.textContent = "Sim, adicionar";
+    okBtn.addEventListener("click", () => confirmPendingFood());
+    const noBtn = document.createElement("button");
+    noBtn.className = "pf-decline";
+    noBtn.textContent = "Não";
+    noBtn.addEventListener("click", () => declinePendingFood());
+    actions.appendChild(okBtn);
+    actions.appendChild(noBtn);
+    card.appendChild(title);
+    card.appendChild(detail);
+    card.appendChild(q);
+    card.appendChild(actions);
+    body.appendChild(card);
+  }
+
+  body.scrollTop = body.scrollHeight;
+}
+
+function confirmPendingFood() {
+  const pf = healthState.pendingFood;
+  if (!pf) return;
+  healthState.foods.push({
+    id: makeId(),
+    date: todayKey(),
+    name: pf.name,
+    kcal: pf.kcal,
+    protein: pf.protein,
+    carbs: pf.carbs,
+    fat: pf.fat,
+    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+  });
+  healthState.chat.push({
+    role: "assistant",
+    content: "Registrado: " + pf.name + " (~" + (pf.kcal || 0) + " kcal). Bom apetite! 🍽"
+  });
+  healthState.pendingFood = null;
+  saveHealth();
+  renderFoodLog();
+  renderCalories();
+  updateHealthNavCount();
+  renderChat();
+}
+
+function declinePendingFood() {
+  healthState.pendingFood = null;
+  healthState.chat.push({ role: "assistant", content: "Ok, não vou registrar dessa vez." });
+  saveHealth();
+  renderChat();
+}
+
+function addWeight() {
+  const input = $("#weightInput");
+  const kg = parseFloat(input.value);
+  if (!kg || kg <= 0) return;
+  const k = todayKey();
+  const idx = healthState.weightLog.findIndex((w) => w.date === k);
+  if (idx >= 0) healthState.weightLog[idx] = { date: k, kg };
+  else healthState.weightLog.push({ date: k, kg });
+  input.value = "";
+  saveHealth();
+  renderWeight();
+  showToast("Peso de hoje: " + String(kg).replace(".", ",") + " kg");
+}
+
+function deleteWeight() {
+  const k = todayKey();
+  const idx = healthState.weightLog.findIndex((w) => w.date === k);
+  if (idx < 0) return;
+  if (!confirm("Remover o peso registrado hoje?")) return;
+  healthState.weightLog.splice(idx, 1);
+  saveHealth();
+  renderWeight();
+  showToast("Peso removido.");
+}
+function parsePastedFood(text) {
+  const source = String(text || "").trim();
+  const number = "([0-9]+(?:[.,][0-9]+)?)";
+  const value = (pattern) => {
+    const match = source.match(pattern);
+    return match ? Math.round(Number(match[1].replace(",", ".")) || 0) : 0;
+  };
+  const kcal = value(new RegExp(number + "\\s*kcal", "i"));
+  const protein = value(new RegExp("(?:prote[ií]nas?|p)\\s*[:=-]?\\s*" + number + "\\s*g", "i"));
+  const carbs = value(new RegExp("(?:carboidratos?|carbs?|c)\\s*[:=-]?\\s*" + number + "\\s*g", "i"));
+  const fat = value(new RegExp("(?:gorduras?|lip[ií]deos?|g)\\s*[:=-]?\\s*" + number + "\\s*g", "i"));
+  const named = source.match(/(?:nome|refei[cç][aã]o)\s*[:=-]\s*([^\n|]+)/i);
+  const firstLine = source.split(/\r?\n|\|/)[0].trim();
+  const name = (named ? named[1] : firstLine)
+    .replace(/\s*[—-]?\s*"?\d+[\d.,]*\s*kcal.*$/i, "")
+    .trim()
+    .replace(/^[-*]\s*/, "") || "Refeição";
+  return kcal > 0 ? { name, kcal, protein, carbs, fat } : null;
+}
+
+function addFoodToLog(food) {
+  healthState.foods.push({
+    id: makeId(), date: todayKey(), name: food.name, kcal: food.kcal,
+    protein: food.protein, carbs: food.carbs, fat: food.fat,
+    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+  });
+  saveHealth();
+  renderFoodLog();
+  renderCalories();
+  updateHealthNavCount();
+  showToast(food.name + " · " + food.kcal + " kcal");
+}
+
+function addFood() {
+  const food = parsePastedFood($("#foodInput")?.value || "");
+  if (!food) return showToast("Cole os dados com as calorias em kcal.");
+  addFoodToLog(food);
+}
+function fileToDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+// Redimensiona a imagem para caber em maxDim px e retorna { thumbDataUrl }.
+// Usa a própria imagem como "cheia" e gera um thumbnail pequeno para
+// armazenar/visualizar, evitando estourar o localStorage e o Supabase.
+function downscaleImage(file, maxDim) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      let w = img.width;
+      let h = img.height;
+      const scale = Math.min(1, maxDim / Math.max(w, h));
+      w = Math.max(1, Math.round(w * scale));
+      h = Math.max(1, Math.round(h * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      let thumbDataUrl;
+      try {
+        thumbDataUrl = canvas.toDataURL("image/jpeg", 0.7);
+      } catch (e) {
+        thumbDataUrl = null;
+      }
+      resolve({ thumbDataUrl, width: img.width, height: img.height });
+    };
+    img.onerror = () => reject(new Error("Não foi possível ler a imagem"));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function chatSend() {
+  const input = $("#chatInput");
+  const text = input ? input.value.trim() : "";
+  if (!text) return;
+  healthState.chat.push({ role: "user", content: text });
+  const food = parsePastedFood(text);
+  if (food) {
+    addFoodToLog(food);
+    healthState.chat.push({ role: "assistant", content: "Registrado no log de hoje: " + food.name + " · " + food.kcal + " kcal." });
+    input.value = "";
+  } else {
+    healthState.chat.push({ role: "assistant", content: "Não encontrei as calorias. Cole os dados no formato: nome · 500 kcal · Proteínas: 30 g · Carboidratos: 40 g · Gorduras: 15 g." });
+  }
+  saveHealth();
+  renderChat();
+}
+function initHealthEvents() {
+  const saveW = $("#weightSaveBtn");
+  if (saveW) saveW.addEventListener("click", addWeight);
+  const wInput = $("#weightInput");
+  if (wInput) wInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addWeight(); });
+  const wClear = $("#weightClearBtn");
+  if (wClear) wClear.addEventListener("click", deleteWeight);
+  const send = $("#chatSendBtn");
+  if (send) send.addEventListener("click", chatSend);
+  const chat = $("#chatInput");
+  if (chat) chat.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); chatSend(); } });
+  const metaInput = $("#calMetaInput");
+  if (metaInput) metaInput.addEventListener("change", () => {
+    const v = parseInt(metaInput.value, 10);
+    if (v > 0) { healthState.calMeta = v; saveHealth(); renderCalories(); }
+  });
+  const foodAddBtn = $("#foodAddBtn");
+  if (foodAddBtn) foodAddBtn.addEventListener("click", addFood);
+  const foodInput = $("#foodInput");
+  if (foodInput) foodInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addFood(); });
+
+  const addExerciseBtn = $("#exerciseAddBtn");
+  if (addExerciseBtn) addExerciseBtn.addEventListener("click", addExercise);
+  const exMinutesInput = $("#exerciseMinutesInput");
+  if (exMinutesInput) exMinutesInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addExercise(); });
+}
+initHealthEvents();
+
+// ==================== Scanner de refeição (Gemini via Edge Function) ====================
+const HEALTH_IA_ENDPOINT = aiFunctionUrl("assistente-saude");
+// Mantidos apenas para o bloco legado abaixo, que não é usado pelo layout atual.
+const OLLAMA_URL = "";
+const OLLAMA_MODEL = "";
+let foodScannerImage = null;
+let foodScannerStream = null;
+
+function setFoodScannerStatus(message, isError = false) {
+  const status = $("#foodScannerStatus");
+  if (!status) return;
+  status.textContent = message;
+  status.classList.toggle("error", isError);
+}
+
+function stopFoodScannerCamera() {
+  if (foodScannerStream) {
+    foodScannerStream.getTracks().forEach((track) => track.stop());
+    foodScannerStream = null;
+  }
+  const video = $("#foodCameraVideo");
+  const actions = $("#foodCameraActions");
+  if (video) video.hidden = true;
+  if (actions) actions.classList.add("hidden");
+}
+
+function setFoodScannerImage(dataUrl) {
+  foodScannerImage = dataUrl;
+  const preview = $("#foodImagePreview");
+  const video = $("#foodCameraVideo");
+  const placeholder = $("#foodScannerPlaceholder");
+  const analyze = $("#foodAnalyzeBtn");
+  if (preview) {
+    preview.src = dataUrl;
+    preview.hidden = false;
+  }
+  if (video) video.hidden = true;
+  if (placeholder) placeholder.hidden = true;
+  if (analyze) analyze.disabled = false;
+  $("#foodScannerResult")?.classList.add("hidden");
+  setFoodScannerStatus("Imagem pronta para análise.");
+}
+
+function renderFoodScannerResult(result) {
+  const macros = result.macronutrientes || {};
+  $("#foodResultName").textContent = result.refeicao || "Refeição analisada";
+  $("#foodResultCalories").textContent = Number(result.calorias_totais || 0).toLocaleString("pt-BR");
+  $("#foodResultProtein").textContent = (macros.proteina || 0) + "g";
+  $("#foodResultCarbs").textContent = (macros.carboidratos || 0) + "g";
+  $("#foodResultFat").textContent = (macros.gorduras || 0) + "g";
+
+  const items = $("#foodResultItems");
+  items.replaceChildren();
+  (Array.isArray(result.itens) ? result.itens : []).forEach((item) => {
+    const row = document.createElement("div");
+    row.className = "food-result-item";
+    const info = document.createElement("span");
+    const name = document.createElement("b");
+    name.textContent = item.nome || "Item";
+    const amount = document.createElement("small");
+    amount.textContent = item.quantidade || "";
+    info.appendChild(name);
+    info.appendChild(amount);
+    const calories = document.createElement("strong");
+    calories.textContent = (item.calorias || 0) + " kcal";
+    row.appendChild(info);
+    row.appendChild(calories);
+    items.appendChild(row);
+  });
+
+  $("#foodResultTip").textContent = result.dica_saudavel || "Os valores são estimativas e podem variar conforme a porção e o preparo.";
+  $("#foodScannerResult").classList.remove("hidden");
+}
+
+function addAnalyzedFood(result) {
+  const macros = result.macronutrientes || {};
+  const name = String(result.refeicao || "Refeição analisada");
+  healthState.foods.push({
+    id: makeId(),
+    date: todayKey(),
+    name,
+    kcal: Math.round(Number(result.calorias_totais) || 0),
+    protein: Math.round(Number(macros.proteina) || 0),
+    carbs: Math.round(Number(macros.carboidratos) || 0),
+    fat: Math.round(Number(macros.gorduras) || 0),
+    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+  });
+  saveHealth();
+  renderFoodLog();
+  renderCalories();
+  updateHealthNavCount();
+  showToast(name + " adicionada ao diário.");
+}
+
+async function analyzeFoodWithOllama() {
+  if (!foodScannerImage) return;
+  const button = $("#foodAnalyzeBtn");
+  if (button) button.disabled = true;
+  setFoodScannerStatus("Ollama está analisando a refeição...");
+  $("#foodScannerResult")?.classList.add("hidden");
+
+  try {
+    const response = await fetch(OLLAMA_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: OLLAMA_MODEL,
+        stream: false,
+        format: "json",
+        messages: [{
+          role: "user",
+          content: "Analise esta imagem de comida. Identifique os alimentos, estime as porções, calorias e macronutrientes. Responda somente com JSON válido neste formato: {\"refeicao\":\"Nome\",\"calorias_totais\":500,\"macronutrientes\":{\"proteina\":30,\"carboidratos\":55,\"gorduras\":18},\"itens\":[{\"nome\":\"Arroz\",\"calorias\":200,\"quantidade\":\"150 g\"}],\"dica_saudavel\":\"Dica curta\"}. Use números inteiros. Os valores são estimativas.",
+          images: [foodScannerImage.split(",")[1]]
+        }]
+      })
+    });
+
+    if (!response.ok) throw new Error("Falha na comunicação com o Ollama.");
+    const data = await response.json();
+    const content = data.message?.content;
+    if (!content) throw new Error("O Ollama não retornou dados.");
+    const result = JSON.parse(content.replace(/^```json\s*|\s*```$/g, "").trim());
+    renderFoodScannerResult(result);
+    addAnalyzedFood(result);
+    setFoodScannerStatus("Análise concluída e adicionada ao seu diário.");
+  } catch (error) {
+    console.error("Food scanner error:", error);
+    setFoodScannerStatus("Não foi possível acessar o Ollama. Confirme se ele está aberto e se qwen2.5vl:7b foi instalado.", true);
+  } finally {
+    if (button) button.disabled = !foodScannerImage;
+  }
+}
+
+function initFoodScannerEvents() {
+  const backdrop = $("#foodScannerBackdrop");
+  const open = $("#openFoodScannerBtn");
+  const close = () => {
+    stopFoodScannerCamera();
+    backdrop?.classList.add("hidden");
+  };
+  if (!backdrop || !open) return;
+
+  open.addEventListener("click", () => {
+    backdrop.classList.remove("hidden");
+    setFoodScannerStatus("Escolha uma foto da refeição para começar.");
+  });
+  $("#closeFoodScannerBtn")?.addEventListener("click", close);
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === event.currentTarget) close();
+  });
+  $("#foodUploadBtn")?.addEventListener("click", () => $("#foodImageInput")?.click());
+  $("#foodImageInput")?.addEventListener("change", (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    fileToDataUrl(file).then(setFoodScannerImage).catch(() => setFoodScannerStatus("Não foi possível ler esta imagem.", true));
+  });
+  $("#foodCameraBtn")?.addEventListener("click", async () => {
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Câmera indisponível");
+      foodScannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      const video = $("#foodCameraVideo");
+      video.srcObject = foodScannerStream;
+      video.hidden = false;
+      $("#foodImagePreview").hidden = true;
+      $("#foodScannerPlaceholder").hidden = true;
+      $("#foodCameraActions").classList.remove("hidden");
+      $("#foodAnalyzeBtn").disabled = true;
+      setFoodScannerStatus("Aponte para a refeição e capture a foto.");
+    } catch (error) {
+      setFoodScannerStatus("Não foi possível acessar a câmera. Use o upload ou verifique a permissão.", true);
+    }
+  });
+  $("#foodCaptureBtn")?.addEventListener("click", () => {
+    const video = $("#foodCameraVideo");
+    if (!video.videoWidth) return;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    setFoodScannerImage(canvas.toDataURL("image/jpeg", 0.8));
+    stopFoodScannerCamera();
+  });
+  $("#foodStopCameraBtn")?.addEventListener("click", stopFoodScannerCamera);
+  $("#foodAnalyzeBtn")?.addEventListener("click", analyzeFoodWithOllama);
+}
+initFoodScannerEvents();
+
+// ==================== Layout Ritmo Saúde ====================
+let ritmoHealthTab = "scanner";
+let ritmoFoodImage = null;
+let ritmoFoodResult = null;
+let ritmoCameraStream = null;
+let ritmoFoodBusy = false;
+let ritmoExerciseBusy = false;
+
+function ritmoEntryIsToday(entry) {
+  if (!entry || !entry.date) return false;
+  return entry.date === todayKey() || new Date(entry.date).toDateString() === new Date().toDateString();
+}
+
+function ritmoEntryDate(entry) {
+  if (entry.date && entry.date.length === 10) return new Date(entry.date + "T" + (entry.time || "00:00"));
+  const parsed = new Date(entry.date || "");
+  return Number.isNaN(parsed.getTime()) ? new Date(0) : parsed;
+}
+
+function setRitmoFoodError(message = "") {
+  const box = $("#ritmoFoodError");
+  const text = $("#ritmoFoodErrorText");
+  if (!box || !text) return;
+  text.textContent = message;
+  box.classList.toggle("hidden", !message);
+}
+
+function stopRitmoCamera() {
+  if (ritmoCameraStream) {
+    ritmoCameraStream.getTracks().forEach((track) => track.stop());
+    ritmoCameraStream = null;
+  }
+  $("#ritmoCameraView")?.classList.add("hidden");
+  if (!ritmoFoodImage) $("#ritmoScannerStart")?.classList.remove("hidden");
+}
+
+function setRitmoFoodImage(dataUrl) {
+  ritmoFoodImage = dataUrl;
+  ritmoFoodResult = null;
+  const preview = $("#ritmoFoodPreview");
+  if (preview) preview.src = dataUrl;
+  $("#ritmoScannerStart")?.classList.add("hidden");
+  $("#ritmoCameraView")?.classList.add("hidden");
+  $("#ritmoFoodPreviewPanel")?.classList.remove("hidden");
+  $("#ritmoFoodResult")?.classList.add("hidden");
+  setRitmoFoodError();
+}
+
+function resetRitmoFood() {
+  stopRitmoCamera();
+  ritmoFoodImage = null;
+  ritmoFoodResult = null;
+  $("#ritmoFoodPreviewPanel")?.classList.add("hidden");
+  $("#ritmoFoodResult")?.classList.add("hidden");
+  $("#ritmoScannerStart")?.classList.remove("hidden");
+  const input = $("#ritmoFoodInput");
+  if (input) input.value = "";
+  setRitmoFoodError();
+}
+
+function renderRitmoFoodResult(result) {
+  const macros = result.macronutrientes || {};
+  $("#ritmoResultImage").src = ritmoFoodImage || "";
+  $("#ritmoResultMeal").textContent = result.refeicao || "Refeição analisada";
+  $("#ritmoResultCalories").textContent = Number(result.calorias_totais || 0).toLocaleString("pt-BR");
+  $("#ritmoResultProtein").textContent = (macros.proteina || 0) + "g";
+  $("#ritmoResultCarbs").textContent = (macros.carboidratos || 0) + "g";
+  $("#ritmoResultFat").textContent = (macros.gorduras || 0) + "g";
+
+  const items = $("#ritmoResultItems");
+  items.replaceChildren();
+  (Array.isArray(result.itens) ? result.itens : []).forEach((item) => {
+    const row = document.createElement("div");
+    row.className = "ritmo-result-item";
+    const info = document.createElement("span");
+    const name = document.createElement("b");
+    name.textContent = item.nome || "Item";
+    const amount = document.createElement("small");
+    amount.textContent = item.quantidade || "";
+    info.appendChild(name);
+    info.appendChild(amount);
+    const calories = document.createElement("strong");
+    calories.textContent = (item.calorias || 0) + " kcal";
+    row.appendChild(info);
+    row.appendChild(calories);
+    items.appendChild(row);
+  });
+
+  const tip = $("#ritmoResultTip");
+  tip.querySelector("p").textContent = result.dica_saudavel || "Os valores são estimativas e podem variar conforme a porção e o preparo.";
+  tip.classList.remove("hidden");
+  $("#ritmoFoodPreviewPanel")?.classList.add("hidden");
+  $("#ritmoFoodResult")?.classList.remove("hidden");
+}
+
+function addRitmoFood(result) {
+  const macros = result.macronutrientes || {};
+  healthState.foods.unshift({
+    id: makeId(),
+    date: todayKey(),
+    name: String(result.refeicao || "Refeição analisada"),
+    kcal: Math.round(Number(result.calorias_totais) || 0),
+    protein: Math.round(Number(macros.proteina) || 0),
+    carbs: Math.round(Number(macros.carboidratos) || 0),
+    fat: Math.round(Number(macros.gorduras) || 0),
+    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+  });
+  saveHealth();
+  updateHealthNavCount();
+}
+
+function addRitmoExercise(result) {
+  healthState.exercises.unshift({
+    id: makeId(),
+    date: todayKey(),
+    name: String(result.nome || "Atividade"),
+    minutes: Math.round(Number(result.duracao_minutos) || 0),
+    kcal: Math.round(Number(result.calorias_gastas) || 0),
+    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+  });
+  saveHealth();
+  updateHealthNavCount();
+}
+
+async function askRitmoGemini(prompt, image, mode) {
+  const body = {
+    mode,
+    messages: [{ role: "user", content: prompt }]
+  };
+  if (image) {
+    body.image = {
+      mimeType: image.match(/^data:(.*?);base64,/)?.[1] || "image/jpeg",
+      data: image.split(",")[1]
+    };
+  }
+  const response = await fetch(HEALTH_IA_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-app-secret": HEALTH_APP_SECRET },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({}));
+    throw new Error(detail.detail || detail.error || "Gemini não respondeu.");
+  }
+  const data = await response.json();
+  return data;
+}
+
+async function analyzeRitmoFood() {
+  if (!ritmoFoodImage || ritmoFoodBusy) return;
+  ritmoFoodBusy = true;
+  const button = $("#ritmoAnalyzeFoodBtn");
+  const loading = $("#ritmoFoodLoading");
+  if (button) button.disabled = true;
+  loading?.classList.remove("hidden");
+  setRitmoFoodError();
+  try {
+    const response = await askRitmoGemini("Analise detalhadamente esta imagem de comida e estime porções, calorias e macronutrientes.", ritmoFoodImage, "photo_detailed");
+    const meal = response.meal;
+    if (!meal) throw new Error("O Gemini não identificou uma refeição.");
+    const result = {
+      refeicao: meal.name || "Refeição analisada",
+      calorias_totais: meal.kcal || 0,
+      macronutrientes: { proteina: meal.protein || 0, carboidratos: meal.carbs || 0, gorduras: meal.fat || 0 },
+      itens: (Array.isArray(meal.items) ? meal.items : []).map((item) => ({ nome: item.name, calorias: item.kcal, quantidade: item.quantity })),
+      dica_saudavel: meal.tip || response.reply || "Os valores são estimativas."
+    };
+    ritmoFoodResult = result;
+    renderRitmoFoodResult(result);
+    addRitmoFood(result);
+    showToast("Refeição adicionada ao diário.");
+  } catch (error) {
+    console.error("Ritmo Saúde food scanner:", error);
+    setRitmoFoodError("Não foi possível analisar a imagem com o Gemini. Tente novamente em alguns instantes.");
+  } finally {
+    ritmoFoodBusy = false;
+    if (button) button.disabled = false;
+    loading?.classList.add("hidden");
+  }
+}
+
+async function analyzeRitmoExercise() {
+  const input = $("#ritmoExerciseInput");
+  const text = input?.value.trim();
+  if (!text || ritmoExerciseBusy) return;
+  ritmoExerciseBusy = true;
+  const button = $("#ritmoAnalyzeExerciseBtn");
+  const buttonText = $("#ritmoExerciseButtonText");
+  const error = $("#ritmoExerciseError");
+  button.disabled = true;
+  buttonText.textContent = "Calculando gasto...";
+  error.classList.add("hidden");
+  try {
+    const response = await askRitmoGemini(`Estime o gasto calórico desta atividade física para um adulto médio de 70 kg: "${text}".`, null, "exercise");
+    if (!response.exercise) throw new Error("O Gemini não conseguiu estimar a atividade.");
+    const result = {
+      nome: response.exercise.name || "Atividade",
+      duracao_minutos: response.exercise.minutes || 0,
+      calorias_gastas: response.exercise.kcal || 0
+    };
+    addRitmoExercise(result);
+    input.value = "";
+    renderRitmoSaudeModule();
+    showToast("Exercício registrado.");
+  } catch (err) {
+    console.error("Ritmo Saúde exercise:", err);
+    error.textContent = "Não foi possível estimar o exercício com o Gemini. Tente novamente.";
+    error.classList.remove("hidden");
+  } finally {
+    ritmoExerciseBusy = false;
+    button.disabled = false;
+    buttonText.textContent = "Registrar Exercício";
+  }
+}
+
+function renderRitmoExercises() {
+  const list = $("#ritmoTodayExercisesList");
+  const wrap = $("#ritmoTodayExercises");
+  if (!list || !wrap) return;
+  const todayExercises = healthState.exercises.filter(ritmoEntryIsToday);
+  list.replaceChildren();
+  wrap.classList.toggle("hidden", !todayExercises.length);
+  todayExercises.forEach((exercise) => {
+    const row = document.createElement("div");
+    row.className = "ritmo-exercise-row";
+    row.innerHTML = '<div class="ritmo-exercise-row-info"><span class="ritmo-exercise-row-icon">◆</span><div><b></b><small></small></div></div><div class="ritmo-exercise-kcal"><span></span><small>kcal</small></div>';
+    row.querySelector("b").textContent = exercise.name;
+    row.querySelector("small").textContent = (exercise.minutes || 0) + " min";
+    row.querySelector(".ritmo-exercise-kcal span").textContent = "-" + (exercise.kcal || 0);
+    list.appendChild(row);
+  });
+}
+
+function renderRitmoLog() {
+  const foods = healthState.foods.filter(ritmoEntryIsToday);
+  const exercises = healthState.exercises.filter(ritmoEntryIsToday);
+  const foodCalories = foods.reduce((sum, item) => sum + (item.kcal || 0), 0);
+  const exerciseCalories = exercises.reduce((sum, item) => sum + (item.kcal || 0), 0);
+  const protein = foods.reduce((sum, item) => sum + (item.protein || 0), 0);
+  const carbs = foods.reduce((sum, item) => sum + (item.carbs || 0), 0);
+  const fat = foods.reduce((sum, item) => sum + (item.fat || 0), 0);
+  $("#ritmoBalanceCalories").textContent = foodCalories - exerciseCalories;
+  $("#ritmoLogFoodCalories").textContent = foodCalories + " kcal";
+  $("#ritmoLogExerciseCalories").textContent = exerciseCalories + " kcal";
+  $("#ritmoLogProtein").textContent = protein + "g";
+  $("#ritmoLogCarbs").textContent = carbs + "g";
+  $("#ritmoLogFat").textContent = fat + "g";
+
+  const log = $("#ritmoCombinedLog");
+  const clear = $("#ritmoClearHistoryBtn");
+  const entries = [
+    ...healthState.foods.map((item) => ({ ...item, type: "food", value: item.kcal })),
+    ...healthState.exercises.map((item) => ({ ...item, type: "exercise", value: item.kcal }))
+  ].sort((a, b) => ritmoEntryDate(b) - ritmoEntryDate(a));
+  log.replaceChildren();
+  clear.classList.toggle("hidden", !entries.length);
+  if (!entries.length) {
+    const empty = document.createElement("div");
+    empty.className = "ritmo-log-empty";
+    empty.innerHTML = "<strong>▤</strong><span>Nenhum registro ainda.<br>Suas refeições e treinos aparecerão aqui.</span>";
+    log.appendChild(empty);
+    return;
+  }
+  entries.forEach((entry) => {
+    const row = document.createElement("div");
+    row.className = "ritmo-history-row";
+    row.innerHTML = '<div class="ritmo-history-info"><span class="ritmo-history-icon"></span><div class="ritmo-history-name"><b></b><small></small></div></div><div class="ritmo-history-value"><span></span><small>kcal</small></div>';
+    const isFood = entry.type === "food";
+    const date = ritmoEntryDate(entry);
+    const icon = row.querySelector(".ritmo-history-icon");
+    icon.classList.add(isFood ? "food" : "exercise");
+    icon.textContent = isFood ? "🍴" : "◆";
+    row.querySelector(".ritmo-history-name b").textContent = entry.name;
+    row.querySelector(".ritmo-history-name small").textContent = (ritmoEntryIsToday(entry) ? "Hoje" : date.toLocaleDateString("pt-BR")) + " às " + (entry.time || date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
+    row.querySelector(".ritmo-history-value").classList.add(isFood ? "food" : "exercise");
+    row.querySelector(".ritmo-history-value span").textContent = (isFood ? "+" : "-") + (entry.value || 0);
+    log.appendChild(row);
+  });
+}
+
+function renderRitmoSaudeModule() {
+  const section = $("#healthSection");
+  if (!section) return;
+  ["scanner", "exercise", "log"].forEach((tab) => {
+    $("#ritmo" + (tab === "scanner" ? "Scanner" : tab === "exercise" ? "Exercise" : "Log") + "Panel")?.classList.toggle("hidden", ritmoHealthTab !== tab);
+    const button = document.querySelector(`[data-ritmo-health-tab="${tab}"]`);
+    button?.classList.toggle("active", ritmoHealthTab === tab);
+  });
+  renderRitmoExercises();
+  renderRitmoLog();
+  if (ritmoFoodResult) renderRitmoFoodResult(ritmoFoodResult);
+}
+
+function initRitmoSaudeEvents() {
+  document.querySelectorAll("[data-ritmo-health-tab]").forEach((button) => {
+    button.addEventListener("click", () => {
+      ritmoHealthTab = button.dataset.ritmoHealthTab;
+      renderRitmoSaudeModule();
+    });
+  });
+  $("#ritmoStartCameraBtn")?.addEventListener("click", async () => {
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Câmera indisponível");
+      ritmoCameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      $("#ritmoCameraVideo").srcObject = ritmoCameraStream;
+      $("#ritmoScannerStart").classList.add("hidden");
+      $("#ritmoCameraView").classList.remove("hidden");
+      setRitmoFoodError();
+    } catch (error) {
+      setRitmoFoodError("Não foi possível acessar a câmera. Verifique a permissão ou carregue uma imagem da galeria.");
+    }
+  });
+  $("#ritmoStopCameraBtn")?.addEventListener("click", stopRitmoCamera);
+  $("#ritmoCaptureFoodBtn")?.addEventListener("click", () => {
+    const video = $("#ritmoCameraVideo");
+    const canvas = $("#ritmoFoodCanvas");
+    if (!video.videoWidth) return;
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    setRitmoFoodImage(canvas.toDataURL("image/jpeg", 0.8));
+    stopRitmoCamera();
+  });
+  $("#ritmoUploadFoodBtn")?.addEventListener("click", () => $("#ritmoFoodInput")?.click());
+  $("#ritmoFoodInput")?.addEventListener("change", (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    fileToDataUrl(file).then(setRitmoFoodImage).catch(() => setRitmoFoodError("Não foi possível ler essa imagem."));
+  });
+  $("#ritmoResetFoodBtn")?.addEventListener("click", resetRitmoFood);
+  $("#ritmoResetResultBtn")?.addEventListener("click", resetRitmoFood);
+  $("#ritmoNewFoodBtn")?.addEventListener("click", resetRitmoFood);
+  $("#ritmoAnalyzeFoodBtn")?.addEventListener("click", analyzeRitmoFood);
+  $("#ritmoAnalyzeExerciseBtn")?.addEventListener("click", analyzeRitmoExercise);
+  $("#ritmoClearHistoryBtn")?.addEventListener("click", () => {
+    healthState.foods = [];
+    healthState.exercises = [];
+    saveHealth();
+    renderRitmoSaudeModule();
+    showToast("Histórico limpo.");
+  });
+}
+initRitmoSaudeEvents();
+
+/* ============================= ESTUDOS ============================= */
+let studiesTaskFilter = "all";
+let studiesSubjectFilter = null;
+let studiesTab = "tasks";
+let pomoInterval = null;
+
+function studiesCountBadge() {
+  return studiesState.tasks.filter((t) => !t.done).length;
+}
+
+function updateStudiesNavCount() {
+  const el = $("#studiesCount");
+  if (el) el.textContent = studiesCountBadge();
+}
+
+function studiesSubjectName(id) {
+  const s = studiesState.subjects.find((x) => x.id === id);
+  return s ? s.name : "";
+}
+
+function studiesTodaysTasks() {
+  const k = today();
+  return studiesState.tasks.filter((t) => t.date === k);
+}
+
+function renderStudiesSubjects() {
+  const row = $("#studiesSubjectsRow");
+  const select = $("#studiesTaskSubject");
+  if (!row) return;
+  row.innerHTML = "";
+  if (select) select.innerHTML = "";
+
+  studiesState.subjects.forEach((sub) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "study-subject-chip" + (studiesSubjectFilter === sub.id ? " active" : "");
+    chip.dataset.subjectId = sub.id;
+    chip.innerHTML = `<span class="studies-r sm">r</span> <span class="study-sub-name">${sub.name}</span>`;
+    chip.addEventListener("click", () => {
+      studiesSubjectFilter = studiesSubjectFilter === sub.id ? null : sub.id;
+      renderStudies();
+    });
+    const del = document.createElement("span");
+    del.className = "study-subject-del";
+    del.textContent = "×";
+    del.title = "Excluir matéria";
+    del.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!confirm("Excluir a matéria \"" + sub.name + "\" e suas tarefas?")) return;
+      studiesState.subjects = studiesState.subjects.filter((x) => x.id !== sub.id);
+      studiesState.tasks = studiesState.tasks.map((t) => t.subject === sub.id ? { ...t, subject: "" } : t);
+      if (studiesSubjectFilter === sub.id) studiesSubjectFilter = null;
+      saveStudies();
+      renderStudies();
+    });
+    chip.appendChild(del);
+    row.appendChild(chip);
+
+    if (select) {
+      const opt = document.createElement("option");
+      opt.value = sub.id;
+      opt.textContent = sub.name;
+      select.appendChild(opt);
+    }
+  });
+
+  if (select && studiesState.subjects.length === 0) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "Sem matéria (opcional)";
+    select.appendChild(opt);
+  }
+}
+
+function renderStudies() {
+  if (currentView !== "studies") return;
+  updateStudiesNavCount();
+  $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === studiesTab));
+  $("#studiesPanelTasks").classList.toggle("hidden", studiesTab !== "tasks");
+  $("#studiesPanelReviews").classList.toggle("hidden", studiesTab !== "reviews");
+  $("#studiesPanelPomodoro").classList.toggle("hidden", studiesTab !== "pomodoro");
+  $("#studiesPanelStats").classList.toggle("hidden", studiesTab !== "stats");
+  $("#studiesPanelNotes").classList.toggle("hidden", studiesTab !== "notes");
+  $("#studiesPanelEdital").classList.toggle("hidden", studiesTab !== "edital");
+  if (studiesTab === "reviews") { renderReviewTopicsTab(); return; }
+  if (studiesTab === "pomodoro") { renderPomodoro(); return; }
+  if (studiesTab === "stats") { renderStudyStats(); return; }
+  if (studiesTab === "notes") { renderStudyNotes(); return; }
+  if (studiesTab === "edital") { renderEditalPanel(); return; }
+  renderStudiesSubjects();
+  $("#studiesSubtitle").textContent = studiesSubjectFilter
+    ? "Filtrando por: " + studiesSubjectName(studiesSubjectFilter)
+    : "Planeje sua rotina com as etapas Conhecimento, Reconhecimento e Solidificação.";
+
+  let list = [...studiesState.tasks];
+  if (studiesSubjectFilter) list = list.filter((t) => t.subject === studiesSubjectFilter);
+  if (studiesTaskFilter === "pending") list = list.filter((t) => !t.done);
+  if (studiesTaskFilter === "done") list = list.filter((t) => t.done);
+  list.sort((a, b) => (a.done === b.done ? (a.createdAt || 0) - (b.createdAt || 0) : a.done ? 1 : -1));
+
+  const container = $("#studiesTaskList");
+  const empty = $("#studiesEmptyState");
+  if (!container) return;
+  container.innerHTML = "";
+  if (list.length === 0) {
+    empty.classList.remove("hidden");
+  } else {
+    empty.classList.add("hidden");
+  }
+  $("#studiesListTitle").textContent = studiesSubjectFilter
+    ? "Tarefas de " + studiesSubjectName(studiesSubjectFilter)
+    : studiesTaskFilter === "done" ? "Tarefas concluídas" : "Tarefas de estudo";
+
+  list.forEach((t) => {
+    const item = document.createElement("div");
+    item.className = "task-item study-task" + (t.done ? " done" : "");
+    item.dataset.studytaskid = t.id;
+
+    const totalItems = STUDY_STAGE_KEYS.reduce((acc, k) => acc + (t.stages[k] || []).length, 0);
+    const doneItems = STUDY_STAGE_KEYS.reduce((acc, k) => acc + (t.stages[k] || []).filter((i) => i.done).length, 0);
+    const allDone = totalItems > 0 && doneItems === totalItems;
+
+    const top = document.createElement("div");
+    top.className = "study-task-top";
+    const check = document.createElement("button");
+    check.className = "check-button";
+    check.setAttribute("aria-label", t.done ? "Reabrir tarefa de estudo" : "Concluir tarefa de estudo");
+    check.innerHTML = t.done ? "✓" : "";
+    check.addEventListener("click", () => {
+      t.done = !t.done;
+      saveStudies();
+      renderStudies();
+      renderCalendar();
+    });
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "study-task-title-wrap";
+    const title = document.createElement("h4");
+    title.className = "task-name";
+    title.textContent = t.title;
+    titleWrap.appendChild(title);
+    if (t.subject) {
+      const subB = document.createElement("span");
+      subB.className = "study-subject-badge";
+      subB.textContent = "r " + studiesSubjectName(t.subject);
+      titleWrap.appendChild(subB);
+    }
+    if (t.date) {
+      const dateB = document.createElement("span");
+      dateB.className = "study-date-badge";
+      dateB.textContent = "📅 " + formatDate(t.date);
+      titleWrap.appendChild(dateB);
+    }
+    const more = document.createElement("button");
+    more.className = "more-button";
+    more.textContent = "⋯";
+    more.addEventListener("click", () => openStudiesModal(t));
+    top.appendChild(check);
+    top.appendChild(titleWrap);
+    top.appendChild(more);
+    item.appendChild(top);
+
+    const stagesWrap = document.createElement("div");
+    stagesWrap.className = "study-stages-view";
+    STUDY_STAGE_KEYS.forEach((k) => {
+      const items = t.stages[k] || [];
+      if (!items.length) return;
+      const block = document.createElement("div");
+      block.className = "study-stage-view-block";
+      const head = document.createElement("div");
+      head.className = "study-stage-view-head";
+      const lbl = document.createElement("span");
+      lbl.className = "study-stage-view-label";
+      lbl.innerHTML = studyStageIcon(k) + " " + studyStageTitle(k) + " <small>(" + studyStageProgress(t, k) + ")</small>";
+      const done = document.createElement("span");
+      done.className = "study-stage-view-done";
+      done.textContent = doneItems === totalItems && totalItems > 0 && items.every((i) => i.done) ? "✓" : "";
+      head.appendChild(lbl);
+      head.appendChild(done);
+      block.appendChild(head);
+      items.forEach((it, idx) => {
+        const row = document.createElement("label");
+        row.className = "study-stage-item-row";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = it.done;
+        cb.addEventListener("change", () => {
+          it.done = cb.checked;
+          saveStudies();
+          renderStudies();
+          renderCalendar();
+        });
+        const txt = document.createElement("span");
+        txt.textContent = it.text;
+        txt.classList.toggle("struck", it.done);
+        row.appendChild(cb);
+        row.appendChild(txt);
+        block.appendChild(row);
+      });
+      stagesWrap.appendChild(block);
+    });
+    item.appendChild(stagesWrap);
+
+    if (allDone && !t.done) {
+      const autoNote = document.createElement("div");
+      autoNote.className = "study-all-done";
+      autoNote.textContent = "Todas as etapas concluídas ✓";
+      item.appendChild(autoNote);
+    }
+
+    container.appendChild(item);
+  });
+}
+
+function openStudiesModal(task) {
+  const backdrop = $("#studiesModalBackdrop");
+  if (!backdrop) return;
+  $("#studiesModalTitle").textContent = task ? "Editar tarefa de estudo" : "Nova tarefa de estudo";
+  $("#studiesTaskId").value = task ? task.id : "";
+  $("#studiesTaskTitle").value = task ? task.title : "";
+  $("#studiesTaskDate").value = task ? task.date || "" : "";
+  renderStudiesSubjects();
+  const subSelect = $("#studiesTaskSubject");
+  if (subSelect && task && task.subject) subSelect.value = task.subject;
+
+  document.querySelectorAll(".studies-stage-block").forEach((block) => {
+    const stage = block.dataset.stage;
+    const container = block.querySelector(".studies-stage-items");
+    container.innerHTML = "";
+    const items = task ? (task.stages[stage] || []) : [];
+    items.forEach((it) => appendStudyStageItem(container, it.text, it.done));
+    if (container.children.length === 0) appendStudyStageItem(container, "", false);
+  });
+
+  backdrop.classList.remove("hidden");
+}
+
+function appendStudyStageItem(container, text, done) {
+  const row = document.createElement("div");
+  row.className = "study-stage-modal-item";
+  row.innerHTML = `
+    <input type="checkbox" class="study-stage-cb" ${done ? "checked" : ""} title="Marcar como concluído" />
+    <input type="text" class="study-stage-txt" maxlength="120" placeholder="Item da etapa..." value="${(text || "").replace(/"/g, "&quot;")}" />
+    <button type="button" class="study-stage-remove" title="Remover item">×</button>
+  `;
+  row.querySelector(".study-stage-remove").addEventListener("click", () => row.remove());
+  container.appendChild(row);
+}
+
+function collectStudiesModalData() {
+  const stages = {};
+  document.querySelectorAll(".studies-stage-block").forEach((block) => {
+    const stage = block.dataset.stage;
+    const items = [];
+    block.querySelectorAll(".study-stage-modal-item").forEach((r) => {
+      const txt = r.querySelector(".study-stage-txt").value.trim();
+      if (txt) items.push({ text: txt, done: r.querySelector(".study-stage-cb").checked });
+    });
+    stages[stage] = items;
+  });
+  return stages;
+}
+
+function submitStudiesTask(e) {
+  e.preventDefault();
+  const id = $("#studiesTaskId").value;
+  const title = $("#studiesTaskTitle").value.trim();
+  if (!title) return;
+  const subject = $("#studiesTaskSubject").value || "";
+  const date = $("#studiesTaskDate").value || "";
+  const stages = collectStudiesModalData();
+  const hasAnyItems = STUDY_STAGE_KEYS.some((k) => stages[k].length > 0);
+
+  if (id) {
+    const t = studiesState.tasks.find((x) => x.id === id);
+    if (t) {
+      t.title = title;
+      t.subject = subject;
+      t.date = date;
+      t.stages = stages;
+    }
+  } else {
+    studiesState.tasks.push({
+      id: makeId(),
+      title,
+      subject,
+      date,
+      done: false,
+      createdAt: Date.now(),
+      stages
+    });
+  }
+  closeStudiesModal();
+  saveStudies();
+  renderStudies();
+  renderCalendar();
+}
+
+function closeStudiesModal() {
+  const backdrop = $("#studiesModalBackdrop");
+  if (backdrop) backdrop.classList.add("hidden");
+}
+
+function addStudiesSubject() {
+  const name = prompt("Nome da nova matéria:");
+  if (!name || !name.trim()) return;
+  studiesState.subjects.push({ id: makeId(), name: name.trim(), color: "amber" });
+  saveStudies();
+  renderStudies();
+  renderStudiesSubjects();
+}
+
+function addQuickStudyTask() {
+  const input = $("#studiesQuickInput");
+  const title = input.value.trim();
+  if (!title) return;
+  studiesState.tasks.push({
+    id: makeId(),
+    title,
+    subject: studiesSubjectFilter || "",
+    date: "",
+    done: false,
+    createdAt: Date.now(),
+    stages: {
+      conhecimento: [{ text: "Assistir videoaula / leitura", done: false }],
+      reconhecimento: [{ text: "Fazer resumo ou flashcards", done: false }],
+      solidificacao: [{ text: "Resolver questões", done: false }]
+    }
+  });
+  input.value = "";
+  saveStudies();
+  renderStudies();
+  renderCalendar();
+}
+
+function setStudiesTab(tab) {
+  studiesTab = tab;
+  if (tab === "pomodoro" && !studiesState.pomodoro.remaining) {
+    studiesState.pomodoro.remaining = studiesState.pomodoro.mode === "short" ? 5 * 60 : 25 * 60;
+  }
+  saveStudies();
+  renderStudies();
+}
+
+function pomoLiveTotal() {
+  const max = studiesState.pomodoro.mode === "short" ? 5 * 60 : 25 * 60;
+  return studiesState.pomodoro.remaining || max;
+}
+
+function renderPomodoro() {
+  updatePomoButtons();
+  updatePomoDisplay();
+}
+
+function pomoModeMax() {
+  return studiesState.pomodoro.mode === "short" ? 5 * 60 : 25 * 60;
+}
+
+function updatePomoButtons() {
+  $$("#studiesPanelPomodoro .pomo-mode").forEach((b) => {
+    b.classList.toggle("active", b.dataset.pomoMode === studiesState.pomodoro.mode);
+  });
+  const btn = $("#pomoToggleBtn");
+  if (btn) {
+    if (studiesState.pomodoro.running) {
+      btn.innerHTML = "Pausar";
+    } else {
+      btn.innerHTML = studiesState.pomodoro.remaining > 0 && studiesState.pomodoro.remaining < pomoModeMax() ? "Retomar" : "Iniciar Ciclo";
+    }
+  }
+  $("#pomoStatusLabel").textContent = studiesState.pomodoro.running
+    ? (studiesState.pomodoro.mode === "short" ? "Pausa curta em andamento…" : "Foco total ativado")
+    : "Pronto para iniciar";
+}
+
+function setPomoMode(mode) {
+  stopPomo();
+  studiesState.pomodoro.mode = mode;
+  studiesState.pomodoro.remaining = mode === "short" ? 5 * 60 : 25 * 60;
+  saveStudies();
+  renderStudies();
+}
+
+function stopPomo() {
+  if (pomoInterval) { clearInterval(pomoInterval); pomoInterval = null; }
+  studiesState.pomodoro.running = false;
+}
+
+function togglePomo() {
+  if (studiesState.pomodoro.running) {
+    stopPomo();
+  } else {
+    if (!studiesState.pomodoro.remaining) {
+      studiesState.pomodoro.remaining = pomoModeMax();
+    }
+    studiesState.pomodoro.running = true;
+    pomoInterval = setInterval(() => {
+      studiesState.pomodoro.remaining = (studiesState.pomodoro.remaining || 0) - 1;
+      if (studiesState.pomodoro.remaining <= 0) {
+        const wasShort = studiesState.pomodoro.mode === "short";
+        stopPomo();
+        if (!wasShort) logPomodoroSession(25);
+        studiesState.pomodoro.mode = wasShort ? "work" : "short";
+        studiesState.pomodoro.remaining = pomoModeMax();
+        saveStudies();
+        if (!wasShort && "Notification" in window && Notification.permission === "granted") {
+          new Notification("Ritmo Pomodoro", { body: "Ciclo de foco concluído! Pausa de 5 min." });
+        }
+        if (studiesTab === "stats") renderStudyStats();
+      }
+      updatePomoDisplay();
+    }, 1000);
+  }
+  saveStudies();
+  renderStudies();
+}
+
+function resetPomo() {
+  stopPomo();
+  studiesState.pomodoro.remaining = pomoModeMax();
+  saveStudies();
+  renderStudies();
+}
+
+function updatePomoDisplay() {
+  const ring = $("#pomoRing");
+  const total = pomoModeMax();
+  const rem = Math.max(0, studiesState.pomodoro.remaining || 0);
+  if (ring) {
+    const frac = total > 0 ? rem / total : 0;
+    ring.style.background = `conic-gradient(#f59e0b 0% ${frac * 100}%, #f1e6c8 ${frac * 100}% 100%)`;
+  }
+  const el = $("#pomoTimerDisplay");
+  if (el) {
+    const m = Math.floor(rem / 60);
+    const s = rem % 60;
+    el.textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+  }
+}
+
+function logPomodoroSession(minutes) {
+  studiesState.pomodoroLog.push({ date: todayKey(), minutes });
+}
+
+// ==================== Estudos · Estatísticas ====================
+function last7Days() {
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    days.push(d.getFullYear() + "-" + mm + "-" + dd);
+  }
+  return days;
+}
+
+function pomodorosOn(dateKey) {
+  return studiesState.pomodoroLog.filter((p) => p.date === dateKey);
+}
+
+function studyStreak() {
+  let streak = 0;
+  const d = new Date();
+  for (;;) {
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    const key = d.getFullYear() + "-" + mm + "-" + dd;
+    if (pomodorosOn(key).length > 0) {
+      streak++;
+      d.setDate(d.getDate() - 1);
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+function studySubjectStats() {
+  return studiesState.subjects.map((sub) => {
+    const tasks = studiesState.tasks.filter((t) => t.subject === sub.id);
+    const done = tasks.filter((t) => t.done).length;
+    let stageItems = 0, stageDone = 0;
+    tasks.forEach((t) => {
+      STUDY_STAGE_KEYS.forEach((k) => {
+        const items = t.stages[k] || [];
+        stageItems += items.length;
+        stageDone += items.filter((i) => i.done).length;
+      });
+    });
+    return {
+      id: sub.id, name: sub.name,
+      tasksDone: done, tasksTotal: tasks.length,
+      pct: stageItems > 0 ? Math.round((stageDone / stageItems) * 100) : 0
+    };
+  });
+}
+
+function renderStudyStats() {
+  const today = pomodorosOn(todayKey());
+  const week = last7Days().flatMap((d) => pomodorosOn(d));
+  const todayMin = today.reduce((s, p) => s + p.minutes, 0);
+  const weekMin = week.reduce((s, p) => s + p.minutes, 0);
+
+  const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  setText("statPomosToday", String(today.length));
+  setText("statMinutesToday", todayMin + " min focados hoje");
+  setText("statPomosWeek", String(week.length));
+  setText("statMinutesWeek", weekMin + " min focados na semana");
+  setText("statStreak", String(studyStreak()));
+  setText("statStreakLabel", studyStreak() === 1 ? "dia seguido" : "dias seguidos");
+
+  const allTasks = studiesState.tasks;
+  const doneTasks = allTasks.filter((t) => t.done).length;
+  setText("statTasksDone", doneTasks + "/" + allTasks.length + " tarefas concluídas");
+
+  const chart = document.getElementById("statWeekChart");
+  if (chart) {
+    chart.innerHTML = "";
+    const days = last7Days();
+    const maxCount = Math.max(1, ...days.map((d) => pomodorosOn(d).length));
+    days.forEach((d) => {
+      const count = pomodorosOn(d).length;
+      const col = document.createElement("div");
+      col.className = "stat-bar-col";
+      const bar = document.createElement("div");
+      bar.className = "stat-bar";
+      bar.style.height = (count > 0 ? Math.max(8, (count / maxCount) * 60) : 2) + "px";
+      const label = document.createElement("span");
+      label.textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "narrow" }).format(new Date(d + "T12:00:00"));
+      col.appendChild(bar);
+      col.appendChild(label);
+      chart.appendChild(col);
+    });
+  }
+
+  const subjectsWrap = document.getElementById("statSubjects");
+  if (subjectsWrap) {
+    subjectsWrap.innerHTML = "";
+    const stats = studySubjectStats();
+    if (!stats.length) {
+      subjectsWrap.innerHTML = "<p class='food-empty'>Adicione matérias na aba Tarefas para ver o progresso por matéria.</p>";
+    } else {
+      stats.forEach((s) => {
+        const row = document.createElement("div");
+        row.className = "stat-subject-row";
+        row.innerHTML =
+          "<span class='stat-subject-name'>" + escapeHtml(s.name) + "</span>" +
+          "<div class='track'><div class='fill' style='width:" + s.pct + "%;background:#d97706;'></div></div>" +
+          "<span class='stat-subject-val'>" + s.tasksDone + "/" + s.tasksTotal + "</span>";
+        subjectsWrap.appendChild(row);
+      });
+    }
+  }
+}
+
+// ==================== Estudos · Notas ====================
+function renderStudyNotesSubjectSelect() {
+  const select = document.getElementById("noteSubjectSelect");
+  if (!select) return;
+  const current = select.value;
+  select.innerHTML = "<option value=''>Geral</option>" + studiesState.subjects.map((s) => "<option value='" + s.id + "'>" + escapeHtml(s.name) + "</option>").join("");
+  if ([...select.options].some((o) => o.value === current)) select.value = current;
+}
+
+function renderStudyNotes() {
+  renderStudyNotesSubjectSelect();
+  const list = document.getElementById("notesList");
+  if (!list) return;
+  list.innerHTML = "";
+  const notes = studiesState.notes.slice().sort((a, b) => b.updatedAt - a.updatedAt);
+  if (!notes.length) {
+    list.innerHTML = "<p class='food-empty'>Nenhuma anotação ainda. Escreva acima e clique em Salvar.</p>";
+    return;
+  }
+  notes.forEach((n) => {
+    const card = document.createElement("div");
+    card.className = "note-card";
+    const head = document.createElement("div");
+    head.className = "note-card-head";
+    const subj = document.createElement("span");
+    subj.className = "note-subject-tag";
+    subj.textContent = n.subject ? studiesSubjectName(n.subject) : "Geral";
+    const date = document.createElement("span");
+    date.className = "note-date";
+    date.textContent = n.updatedAt ? new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(n.updatedAt)) : "";
+    head.appendChild(subj);
+    head.appendChild(date);
+    const del = document.createElement("button");
+    del.className = "food-del";
+    del.textContent = "×";
+    del.title = "Remover anotação";
+    del.addEventListener("click", () => deleteStudyNote(n.id));
+    head.appendChild(del);
+    const text = document.createElement("p");
+    text.className = "note-text";
+    text.textContent = n.text;
+    card.appendChild(head);
+    card.appendChild(text);
+    list.appendChild(card);
+  });
+}
+
+function saveStudyNote() {
+  const textEl = document.getElementById("noteTextInput");
+  const subjectEl = document.getElementById("noteSubjectSelect");
+  const text = (textEl && textEl.value.trim()) || "";
+  if (!text) return;
+  studiesState.notes.push({ id: makeId(), subject: (subjectEl && subjectEl.value) || "", text, updatedAt: Date.now() });
+  if (textEl) textEl.value = "";
+  saveStudies();
+  renderStudyNotes();
+  showToast("Anotação salva.");
+}
+
+function deleteStudyNote(id) {
+  if (!confirm("Remover esta anotação?")) return;
+  studiesState.notes = studiesState.notes.filter((n) => n.id !== id);
+  saveStudies();
+  renderStudyNotes();
+}
+
+// ==================== Estudos · Edital (IA) ====================
+// Arquivos anexados (ainda não enviados) e seleção de tópicos da última análise.
+let editalFiles = [];
+let editalSelectedTopics = new Set();
+
+function editalPriorityLabel(p) {
+  return p === "alta" ? "Alta" : p === "baixa" ? "Baixa" : "Média";
+}
+
+function renderEditalFileChips() {
+  const wrap = document.getElementById("editalFileChips");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  editalFiles.forEach((f, idx) => {
+    const chip = document.createElement("span");
+    chip.className = "edital-file-chip";
+    const label = document.createElement("span");
+    label.textContent = "📄 " + f.name;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "×";
+    del.title = "Remover arquivo";
+    del.addEventListener("click", () => {
+      editalFiles.splice(idx, 1);
+      renderEditalFileChips();
+    });
+    chip.appendChild(label);
+    chip.appendChild(del);
+    wrap.appendChild(chip);
+  });
+}
+
+function fileToText(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = reject;
+    reader.readAsText(file);
+  });
+}
+
+async function onEditalFilesSelected() {
+  const input = document.getElementById("editalFileInput");
+  const files = input && input.files ? Array.from(input.files) : [];
+  for (const file of files) {
+    try {
+      if ((file.type || "").includes("pdf")) {
+        showToast("PDF não é mais suportado. Anexe uma imagem ou .txt, ou cole o texto do edital.");
+        continue;
+      }
+      const isText = (file.type || "").startsWith("text/") || /\.txt$/i.test(file.name);
+      if (isText) {
+        const text = await fileToText(file);
+        editalFiles.push({ name: file.name, kind: "text", text });
+      } else {
+        const dataUrl = await fileToDataUrl(file);
+        const base64 = String(dataUrl).split(",")[1] || "";
+        editalFiles.push({ name: file.name, kind: "binary", mimeType: file.type || "application/octet-stream", base64 });
+      }
+    } catch (e) {
+      console.warn("Erro ao ler arquivo do edital:", e);
+    }
+  }
+  if (input) input.value = "";
+  renderEditalFileChips();
+}
+
+function renderEditalPanel() {
+  renderEditalFileChips();
+  const analysis = studiesState.editalAnalysis;
+  const resultWrap = document.getElementById("editalResult");
+  const topicsWrap = document.getElementById("editalTopics");
+  const actionsWrap = document.getElementById("editalTopicsActions");
+  if (!resultWrap || !topicsWrap) return;
+  if (!analysis) {
+    resultWrap.innerHTML = "";
+    resultWrap.classList.add("hidden");
+    topicsWrap.innerHTML = "";
+    if (actionsWrap) actionsWrap.classList.add("hidden");
+    return;
+  }
+  resultWrap.classList.remove("hidden");
+  resultWrap.innerHTML = "";
+
+  const head = document.createElement("div");
+  head.className = "edital-head";
+  head.innerHTML =
+    "<h3>" + escapeHtml(analysis.examName || "Análise do edital") + "</h3>" +
+    (analysis.banca ? "<span class='health-badge'>" + escapeHtml(analysis.banca) + "</span>" : "");
+  resultWrap.appendChild(head);
+
+  if (analysis.summary) {
+    const summary = document.createElement("p");
+    summary.className = "edital-summary";
+    summary.textContent = analysis.summary;
+    resultWrap.appendChild(summary);
+  }
+
+  if (actionsWrap) actionsWrap.classList.toggle("hidden", analysis.topics.length === 0);
+
+  topicsWrap.innerHTML = "";
+  analysis.topics.forEach((t, idx) => {
+    const row = document.createElement("label");
+    row.className = "edital-topic-row priority-" + t.priority;
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "edital-topic-check";
+    checkbox.checked = editalSelectedTopics.has(idx);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) editalSelectedTopics.add(idx);
+      else editalSelectedTopics.delete(idx);
+    });
+    const body = document.createElement("div");
+    body.className = "edital-topic-body";
+    body.innerHTML =
+      "<div class='edital-topic-top'>" +
+      "<span class='edital-topic-title'>" + escapeHtml(t.title) + "</span>" +
+      "<span class='edital-priority-badge priority-" + t.priority + "'>" + editalPriorityLabel(t.priority) + "</span>" +
+      "</div>" +
+      "<div class='edital-topic-meta'><span class='note-subject-tag'>" + escapeHtml(t.subject) + "</span>" +
+      (t.reason ? " " + escapeHtml(t.reason) : "") + "</div>";
+    row.appendChild(checkbox);
+    row.appendChild(body);
+    topicsWrap.appendChild(row);
+  });
+}
+
+async function analyzeEdital() {
+  const textInput = document.getElementById("editalTextInput");
+  const concursoInput = document.getElementById("editalConcursoInput");
+  const bancaInput = document.getElementById("editalBancaInput");
+  const pastedText = textInput ? textInput.value.trim() : "";
+  const concurso = concursoInput ? concursoInput.value.trim() : "";
+  const banca = bancaInput ? bancaInput.value.trim() : "";
+  const textFiles = editalFiles.filter((f) => f.kind === "text");
+  const binaryFiles = editalFiles.filter((f) => f.kind === "binary");
+  const contextLines = [
+    concurso ? "Concurso/cargo informado pelo usuário: " + concurso : "",
+    banca ? "Banca organizadora informada pelo usuário: " + banca : ""
+  ].filter(Boolean).join("\n");
+  const mergedText = [contextLines, pastedText, ...textFiles.map((f) => "[" + f.name + "]\n" + f.text)].filter(Boolean).join("\n\n");
+  if (!mergedText && !binaryFiles.length) { showToast("Informe ao menos o concurso/banca, cole o texto ou anexe um arquivo."); return; }
+  const btn = document.getElementById("editalAnalyzeBtn");
+  const loading = document.getElementById("editalLoading");
+  if (btn) btn.disabled = true;
+  if (loading) loading.classList.remove("hidden");
+  document.getElementById("editalResult")?.classList.add("hidden");
+  document.getElementById("editalTopicsActions")?.classList.add("hidden");
+  try {
+    const res = await fetch(STUDIES_IA_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-app-secret": HEALTH_APP_SECRET },
+      body: JSON.stringify({
+        prompt: mergedText,
+        files: binaryFiles.map((f) => ({ mimeType: f.mimeType, data: f.base64 }))
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error((data.error || "Erro ao analisar o edital.") + (data.detail ? " — " + data.detail : ""));
+    const normalized = normalizeEditalAnalysis({ ...data, analyzedAt: Date.now() });
+    if (!normalized) throw new Error("A função de IA respondeu em um formato antigo/inesperado. Rode 'supabase functions deploy assistente-estudos' para atualizar o servidor e tente de novo.");
+    studiesState.editalAnalysis = normalized;
+    editalSelectedTopics = new Set(studiesState.editalAnalysis.topics.map((_, i) => i));
+    saveStudies();
+    renderEditalPanel();
+    showToast(studiesState.editalAnalysis.topics.length + " tópicos encontrados.");
+  } catch (err) {
+    console.error(err);
+    showToast(err.message || "Erro ao analisar o edital.");
+  } finally {
+    if (btn) btn.disabled = false;
+    if (loading) loading.classList.add("hidden");
+  }
+}
+
+function toggleSelectAllEditalTopics() {
+  const analysis = studiesState.editalAnalysis;
+  if (!analysis) return;
+  if (editalSelectedTopics.size === analysis.topics.length) {
+    editalSelectedTopics.clear();
+  } else {
+    editalSelectedTopics = new Set(analysis.topics.map((_, i) => i));
+  }
+  renderEditalPanel();
+}
+
+function ensureStudySubject(name) {
+  const existing = studiesState.subjects.find((s) => s.name.toLowerCase() === name.toLowerCase());
+  if (existing) return existing.id;
+  const sub = { id: makeId(), name, color: "amber" };
+  studiesState.subjects.push(sub);
+  return sub.id;
+}
+
+function addSelectedEditalTopics() {
+  const analysis = studiesState.editalAnalysis;
+  if (!analysis || !editalSelectedTopics.size) { showToast("Selecione ao menos um tópico."); return; }
+  let added = 0;
+  analysis.topics.forEach((t, idx) => {
+    if (!editalSelectedTopics.has(idx)) return;
+    const subjectId = ensureStudySubject(t.subject);
+    studiesState.tasks.push({
+      id: makeId(), title: t.title, subject: subjectId, date: "", done: false,
+      createdAt: Date.now(),
+      stages: { conhecimento: [], reconhecimento: [], solidificacao: [] }
+    });
+    added++;
+  });
+  const addedCount = added;
+  editalSelectedTopics.clear();
+  studiesSubjectFilter = null;
+  setStudiesTab("tasks");
+  showToast(addedCount + " tópico(s) viraram tarefas. Abra cada uma para escolher o dia.");
+}
+
+// ==================== Estudos · Revisão Espaçada ====================
+let reviewActiveFilter = "today";
+let currentEditingReviewTopicId = null;
+let currentCompleteReviewTopicId = null;
+let currentCompleteReviewStageIndex = null;
+
+function generateReviewSchedule(startDateStr, intervals) {
+  const parts = startDateStr.split("-").map(Number);
+  return intervals.map((offset) => {
+    const d = new Date(parts[0], parts[1] - 1, parts[2] + offset);
+    return {
+      stage: "R" + offset,
+      dayOffset: offset,
+      dueDate: toIsoDate(d),
+      done: false,
+      completedAt: null,
+      score: "",
+      notes: ""
+    };
+  });
+}
+
+function getReviewStats() {
+  const todayStr = today();
+  let todayCount = 0, overdueCount = 0, weekCount = 0;
+  let totalTopics = studiesState.reviewTopics.length;
+  let completedTopics = 0;
+
+  studiesState.reviewTopics.forEach((t) => {
+    let allDone = t.reviews.length > 0;
+    t.reviews.forEach((r) => {
+      if (!r.done) {
+        allDone = false;
+        if (r.dueDate === todayStr) todayCount++;
+        else if (r.dueDate < todayStr) overdueCount++;
+        else if (r.dueDate > todayStr && r.dueDate <= inDays(7)) weekCount++;
+      }
+    });
+    if (allDone && t.reviews.length > 0) completedTopics++;
+  });
+
+  return { todayCount, overdueCount, weekCount, totalTopics, completedTopics };
+}
+
+function updateReviewTabBadge() {
+  const badge = $("#reviewsTabBadge");
+  if (!badge) return;
+  const stats = getReviewStats();
+  const pending = stats.todayCount + stats.overdueCount;
+  badge.textContent = pending;
+  badge.classList.toggle("hidden", pending === 0);
+}
+
+function renderReviewTopicsTab() {
+  updateReviewTabBadge();
+  const stats = getReviewStats();
+
+  const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  setText("reviewStatToday", stats.todayCount);
+  setText("reviewStatTodaySub", stats.todayCount === 0 ? "Nenhuma pendente" : (stats.todayCount === 1 ? "1 revisão hoje" : stats.todayCount + " revisões hoje"));
+  setText("reviewStatOverdue", stats.overdueCount);
+  setText("reviewStatOverdueSub", stats.overdueCount === 0 ? "Tudo em dia 🎉" : (stats.overdueCount === 1 ? "1 revisão atrasada" : stats.overdueCount + " atrasadas"));
+  setText("reviewStatWeek", stats.weekCount);
+  setText("reviewStatTopics", stats.totalTopics + " tópicos cadastrados");
+
+  $$("#reviewFilterWrap .filter").forEach((btn) => btn.classList.toggle("active", btn.dataset.reviewFilter === reviewActiveFilter));
+
+  const contentArea = $("#reviewContentArea");
+  if (!contentArea) return;
+  contentArea.innerHTML = "";
+  const todayStr = today();
+
+  if (reviewActiveFilter === "all" || reviewActiveFilter === "completed") {
+    let topicsList = studiesState.reviewTopics.slice();
+    if (reviewActiveFilter === "completed") {
+      topicsList = topicsList.filter((t) => t.reviews.length > 0 && t.reviews.every((r) => r.done));
+    }
+    if (!topicsList.length) {
+      contentArea.innerHTML = "<div class='empty-state'><span>📚</span><h3>Nenhum tópico aqui</h3><p>Cadastre um tópico de estudo para começar o ciclo de revisão espaçada.</p></div>";
+      return;
+    }
+    topicsList.forEach((topic) => {
+      const doneCount = topic.reviews.filter((r) => r.done).length;
+      const card = document.createElement("div");
+      card.className = "review-action-card";
+      card.innerHTML =
+        "<div class='review-action-left'>" +
+        "<span class='review-stage-tag'>" + doneCount + "/" + topic.reviews.length + "</span>" +
+        "<div class='review-info-main'>" +
+        "<span class='review-subject-pill'>" + escapeHtml(topic.subject) + "</span>" +
+        "<h4 class='review-topic-title'>" + escapeHtml(topic.title) + "</h4>" +
+        "<div class='review-meta-line'><span>📅 Estudado em " + formatDate(topic.studyDate) + "</span></div>" +
+        "</div></div>" +
+        "<div class='review-action-right'>" +
+        "<button type='button' class='secondary-button edit-review-topic-btn'>Editar</button>" +
+        "<button type='button' class='secondary-button delete-review-topic-btn'>Excluir</button>" +
+        "</div>";
+      card.querySelector(".edit-review-topic-btn").addEventListener("click", () => openReviewTopicModal(topic));
+      card.querySelector(".delete-review-topic-btn").addEventListener("click", () => deleteReviewTopic(topic.id));
+      contentArea.appendChild(card);
+    });
+    return;
+  }
+
+  const list = [];
+  studiesState.reviewTopics.forEach((topic) => {
+    topic.reviews.forEach((review, stageIndex) => {
+      if (review.done) return;
+      if (reviewActiveFilter === "today" && review.dueDate === todayStr) {
+        list.push({ topic, review, stageIndex, isOverdue: false });
+      } else if (reviewActiveFilter === "overdue" && review.dueDate < todayStr) {
+        list.push({ topic, review, stageIndex, isOverdue: true });
+      } else if (reviewActiveFilter === "week" && review.dueDate >= todayStr && review.dueDate <= inDays(7)) {
+        list.push({ topic, review, stageIndex, isOverdue: false });
+      }
+    });
+  });
+  list.sort((a, b) => a.review.dueDate.localeCompare(b.review.dueDate));
+
+  if (!list.length) {
+    const emptyMsg = reviewActiveFilter === "today" ? "🎉 Nenhuma revisão agendada para hoje!"
+      : reviewActiveFilter === "overdue" ? "✨ Nenhuma revisão atrasada. Tudo em dia!"
+      : "📅 Nenhuma revisão prevista para os próximos 7 dias.";
+    contentArea.innerHTML = "<div class='empty-state'><span>📚</span><h3>" + emptyMsg + "</h3><p>Cadastre tópicos de estudo para acompanhar seu ciclo de repetição espaçada.</p></div>";
+    return;
+  }
+
+  list.forEach(({ topic, review, stageIndex, isOverdue }) => {
+    const card = document.createElement("div");
+    card.className = "review-action-card " + (isOverdue ? "is-overdue" : "is-today");
+    card.innerHTML =
+      "<div class='review-action-left'>" +
+      "<span class='review-stage-tag" + (isOverdue ? " overdue" : "") + "'>" + escapeHtml(review.stage) + " (" + review.dayOffset + "d)</span>" +
+      "<div class='review-info-main'>" +
+      "<span class='review-subject-pill'>" + escapeHtml(topic.subject) + "</span>" +
+      "<h4 class='review-topic-title'>" + escapeHtml(topic.title) + "</h4>" +
+      "<div class='review-meta-line'><span>📅 Previsto: <strong>" + formatDate(review.dueDate) + "</strong></span>" +
+      (topic.notes ? "<span> · 📝 " + escapeHtml(topic.notes.slice(0, 50)) + (topic.notes.length > 50 ? "..." : "") + "</span>" : "") +
+      "</div></div></div>" +
+      "<div class='review-action-right'>" +
+      "<button type='button' class='google-cal-btn small cal-review-btn' title='Agendar revisão no Google Agenda'>" +
+      "<svg viewBox='0 0 24 24' width='14' height='14'><path fill='#4285F4' d='M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z'/></svg>" +
+      "<span>Google Agenda</span></button>" +
+      "<button type='button' class='primary-button complete-review-btn'>✓ Revisar</button>" +
+      "</div>";
+    card.querySelector(".cal-review-btn").addEventListener("click", () => openGoogleCalendarForReview(topic.id, stageIndex));
+    card.querySelector(".complete-review-btn").addEventListener("click", () => openCompleteReviewModal(topic.id, stageIndex));
+    contentArea.appendChild(card);
+  });
+}
+
+function openGoogleCalendarForReview(topicId, stageIndex) {
+  const topic = studiesState.reviewTopics.find((t) => t.id === topicId);
+  if (!topic || !topic.reviews[stageIndex]) return;
+  const review = topic.reviews[stageIndex];
+  const title = `Revisão ${review.stage} — ${topic.subject}: ${topic.title}`;
+  const notes = `Revisão espaçada ${review.stage} (${review.dayOffset} dias) do tópico: ${topic.title}\nDisciplina: ${topic.subject}\nNotas: ${topic.notes || "Sem anotações"}`;
+  const url = generateGoogleCalendarUrl({ title, date: review.dueDate, time: "09:00", reminder: "30", notes });
+  window.open(url, "_blank");
+}
+
+function openReviewTopicModal(topic) {
+  currentEditingReviewTopicId = topic ? topic.id : null;
+  $("#reviewTopicModalTitle").textContent = topic ? "Editar tópico de estudo" : "Novo tópico de estudo";
+  $("#reviewSubjectInput").value = topic ? topic.subject : "";
+  $("#reviewTitleInput").value = topic ? topic.title : "";
+  $("#reviewStudyDateInput").value = topic ? topic.studyDate : today();
+  $("#reviewCycleModelInput").value = topic ? topic.cycleModel : "classic";
+  $("#reviewCustomDaysInput").value = topic ? topic.customIntervals.join(", ") : "";
+  $("#reviewCustomDaysRow").classList.toggle("hidden", (topic ? topic.cycleModel : "classic") !== "custom");
+  $("#reviewDifficultyInput").value = topic ? topic.difficulty : "medium";
+  $("#reviewNotesInput").value = topic ? topic.notes : "";
+  $("#deleteReviewTopicBtn").classList.toggle("hidden", !topic);
+  $("#reviewTopicModalBackdrop").classList.remove("hidden");
+}
+
+function closeReviewTopicModal() {
+  $("#reviewTopicModalBackdrop").classList.add("hidden");
+  currentEditingReviewTopicId = null;
+}
+
+function submitReviewTopic(event) {
+  event.preventDefault();
+  const subject = $("#reviewSubjectInput").value.trim() || "Geral";
+  const title = $("#reviewTitleInput").value.trim();
+  if (!title) return;
+  const studyDate = $("#reviewStudyDateInput").value || today();
+  const cycleModel = $("#reviewCycleModelInput").value;
+  const difficulty = $("#reviewDifficultyInput").value;
+  const notes = $("#reviewNotesInput").value.trim();
+
+  let intervals = [1, 7, 15, 30, 60];
+  if (cycleModel === "short") intervals = [1, 3, 7, 15];
+  else if (cycleModel === "24-7-30") intervals = [1, 7, 30];
+  else if (cycleModel === "custom") {
+    const parsed = $("#reviewCustomDaysInput").value.split(/[,;\s]+/).map(Number).filter((n) => Number.isFinite(n) && n > 0);
+    if (parsed.length > 0) intervals = [...new Set(parsed)].sort((a, b) => a - b);
+  }
+
+  const id = currentEditingReviewTopicId;
+  if (id) {
+    const topic = studiesState.reviewTopics.find((t) => t.id === id);
+    if (topic) {
+      topic.subject = subject;
+      topic.title = title;
+      topic.difficulty = difficulty;
+      topic.notes = notes;
+      const dateChanged = topic.studyDate !== studyDate;
+      const cycleChanged = topic.cycleModel !== cycleModel || JSON.stringify(topic.customIntervals) !== JSON.stringify(intervals);
+      topic.studyDate = studyDate;
+      topic.cycleModel = cycleModel;
+      topic.customIntervals = intervals;
+      if (dateChanged || cycleChanged) {
+        const doneOffsets = new Map();
+        topic.reviews.forEach((r) => { if (r.done) doneOffsets.set(r.dayOffset, r); });
+        topic.reviews = intervals.map((offset) => {
+          if (doneOffsets.has(offset)) return doneOffsets.get(offset);
+          const parts = studyDate.split("-").map(Number);
+          const d = new Date(parts[0], parts[1] - 1, parts[2] + offset);
+          return { stage: "R" + offset, dayOffset: offset, dueDate: toIsoDate(d), done: false, completedAt: null, score: "", notes: "" };
+        });
+      }
+    }
+  } else {
+    studiesState.reviewTopics.unshift({
+      id: makeId(), subject, title, studyDate, difficulty, cycleModel,
+      customIntervals: intervals,
+      reviews: generateReviewSchedule(studyDate, intervals),
+      notes, createdAt: new Date().toISOString()
+    });
+  }
+
+  saveStudies();
+  closeReviewTopicModal();
+  renderReviewTopicsTab();
+  showToast("Tópico de estudo salvo!");
+}
+
+function deleteReviewTopic(id) {
+  const topicId = id || currentEditingReviewTopicId;
+  if (!topicId) return;
+  const topic = studiesState.reviewTopics.find((t) => t.id === topicId);
+  if (!confirm(`Excluir o tópico "${topic?.title || ""}"?`)) return;
+  studiesState.reviewTopics = studiesState.reviewTopics.filter((t) => t.id !== topicId);
+  saveStudies();
+  closeReviewTopicModal();
+  renderReviewTopicsTab();
+  showToast("Tópico excluído.");
+}
+
+function openCompleteReviewModal(topicId, stageIndex) {
+  const topic = studiesState.reviewTopics.find((t) => t.id === topicId);
+  if (!topic || !topic.reviews[stageIndex]) return;
+  currentCompleteReviewTopicId = topicId;
+  currentCompleteReviewStageIndex = stageIndex;
+  $("#completeReviewTitle").textContent = topic.title + " — " + topic.reviews[stageIndex].stage;
+  $("#completeReviewScoreInput").value = "";
+  $("#completeReviewNotesInput").value = "";
+  $("#completeReviewModalBackdrop").classList.remove("hidden");
+}
+
+function closeCompleteReviewModal() {
+  $("#completeReviewModalBackdrop").classList.add("hidden");
+  currentCompleteReviewTopicId = null;
+  currentCompleteReviewStageIndex = null;
+}
+
+function submitCompleteReview(event) {
+  event.preventDefault();
+  const topic = studiesState.reviewTopics.find((t) => t.id === currentCompleteReviewTopicId);
+  if (!topic || currentCompleteReviewStageIndex === null || !topic.reviews[currentCompleteReviewStageIndex]) return;
+  const review = topic.reviews[currentCompleteReviewStageIndex];
+  review.done = true;
+  review.completedAt = new Date().toISOString();
+  review.score = $("#completeReviewScoreInput").value.trim();
+  review.notes = $("#completeReviewNotesInput").value.trim();
+  saveStudies();
+  closeCompleteReviewModal();
+  renderReviewTopicsTab();
+  showToast("Revisão concluída! 🎉");
+}
+
+function initStudiesEvents() {
+  $("#addStudiesSubjectBtn")?.addEventListener("click", addStudiesSubject);
+  $("#studiesQuickAddBtn")?.addEventListener("click", addQuickStudyTask);
+  $("#studiesQuickInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") addQuickStudyTask(); });
+  $("#closeStudiesModalBtn")?.addEventListener("click", closeStudiesModal);
+  $("#cancelStudiesModalBtn")?.addEventListener("click", closeStudiesModal);
+  $("#studiesModalBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudiesModal(); });
+  $("#studiesTaskForm")?.addEventListener("submit", submitStudiesTask);
+  $$(".add-study-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const block = btn.closest(".studies-stage-block");
+      const container = block.querySelector(".studies-stage-items");
+      appendStudyStageItem(container, "", false);
+    });
+  });
+  $$(".filter.studies-filter") // not used; studies filters use data-studies-filter
+    .forEach(() => {});
+  $("#studiesFilterWrap")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-studies-filter]");
+    if (!btn) return;
+    studiesTaskFilter = btn.dataset.studiesFilter;
+    $$("#studiesFilterWrap .filter").forEach((f) => f.classList.toggle("active", f === btn));
+    renderStudies();
+  });
+
+  $("#studiesTabs")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-studies-tab]");
+    if (btn) setStudiesTab(btn.dataset.studiesTab);
+  });
+
+  // Pomodoro
+  $("#studiesPanelPomodoro")?.addEventListener("click", (e) => {
+    const modeBtn = e.target.closest("[data-pomo-mode]");
+    if (modeBtn) { setPomoMode(modeBtn.dataset.pomoMode); return; }
+    if (e.target.closest("#pomoToggleBtn")) { togglePomo(); }
+    if (e.target.closest("#pomoResetBtn")) { resetPomo(); }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden" && studiesState && studiesState.pomodoro) {
+      saveStudies();
+    }
+  });
+
+  // Notas
+  $("#noteSaveBtn")?.addEventListener("click", saveStudyNote);
+
+  // Edital (IA)
+  $("#editalAttachBtn")?.addEventListener("click", () => $("#editalFileInput")?.click());
+  $("#editalFileInput")?.addEventListener("change", onEditalFilesSelected);
+  $("#editalAnalyzeBtn")?.addEventListener("click", analyzeEdital);
+  $("#editalSelectAllBtn")?.addEventListener("click", toggleSelectAllEditalTopics);
+  $("#editalAddTopicsBtn")?.addEventListener("click", addSelectedEditalTopics);
+
+  // Revisão espaçada
+  $("#reviewFilterWrap")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-review-filter]");
+    if (!btn) return;
+    reviewActiveFilter = btn.dataset.reviewFilter;
+    renderReviewTopicsTab();
+  });
+  $("#newReviewTopicBtn")?.addEventListener("click", () => openReviewTopicModal());
+  $("#closeReviewTopicModalBtn")?.addEventListener("click", closeReviewTopicModal);
+  $("#cancelReviewTopicModalBtn")?.addEventListener("click", closeReviewTopicModal);
+  $("#reviewTopicModalBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeReviewTopicModal(); });
+  $("#reviewTopicForm")?.addEventListener("submit", submitReviewTopic);
+  $("#deleteReviewTopicBtn")?.addEventListener("click", () => deleteReviewTopic());
+  $("#reviewCycleModelInput")?.addEventListener("change", (e) => {
+    $("#reviewCustomDaysRow").classList.toggle("hidden", e.target.value !== "custom");
+  });
+  $("#closeCompleteReviewModalBtn")?.addEventListener("click", closeCompleteReviewModal);
+  $("#cancelCompleteReviewModalBtn")?.addEventListener("click", closeCompleteReviewModal);
+  $("#completeReviewModalBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeCompleteReviewModal(); });
+  $("#completeReviewForm")?.addEventListener("submit", submitCompleteReview);
+}
+initStudiesEvents();
+function renderFinanceSummary() {
+  const m = financeActiveMonth();
+  const t = activeMonthTotals();
+  const incomeInput = document.getElementById("finIncomeInput");
+  if (incomeInput && document.activeElement !== incomeInput) {
+    incomeInput.value = moneyInputDisplay(m.income);
+  }
+  document.getElementById("finFixedTotal").textContent = formatMoney(t.fixed);
+  document.getElementById("finVariableTotal").textContent = formatMoney(t.variable);
+  document.getElementById("finTotal").textContent = formatMoney(t.total);
+  const remainEl = document.getElementById("finRemain");
+  remainEl.textContent = formatMoney(t.remain);
+  remainEl.classList.toggle("negative", t.remain < 0);
+}
+function renderMonthChips() {
+  const wrap = document.getElementById("monthChips");
+  const chips = [...financeState.months].sort((a, b) => b.key.localeCompare(a.key));
+  wrap.innerHTML = "";
+  const latest = latestFinanceMonthKey();
+  chips.forEach((m) => {
+    const chip = document.createElement("div");
+    chip.className = "month-chip" + (m.key === latest ? " active" : "");
+    const label = document.createElement("button");
+    label.type = "button";
+    label.className = "month-chip-label";
+    label.textContent = m.label;
+    label.addEventListener("click", () => {
+      if (m.key === latest) return;
+      const idx = financeState.months.findIndex((x) => x.key === m.key);
+      if (idx >= 0) {
+        financeActiveMonthIndex = idx;
+        renderFinance();
+      }
+    });
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "month-chip-del";
+    del.title = "Excluir " + m.label;
+    del.innerHTML = "&times;";
+    del.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      deleteFinanceMonth(m.key);
+    });
+    chip.appendChild(label);
+    chip.appendChild(del);
+    wrap.appendChild(chip);
+  });
+  for (const chip of wrap.children) {
+    if (chip.classList.contains("active")) {
+      chip.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+    }
+  }
+}
+function renderFinanceRows(kind) {
+  const m = financeActiveMonth();
+  const entries = m[kind];
+  const tbody = document.getElementById(kind === "fixed" ? "fixedRows" : "variableRows");
+  tbody.innerHTML = "";
+  if (!entries.length) {
+    const tr = document.createElement("tr");
+    tr.className = "fin-empty";
+    tr.innerHTML = "<td colspan='4'>Nenhum gasto adicionado neste mês.</td>";
+    tbody.appendChild(tr);
+    return;
+  }
+  entries.forEach((entry) => {
+    const tr = document.createElement("tr");
+    tr.dataset.id = entry.id;
+    tr.dataset.kind = kind;
+    tr.classList.toggle("paid", entry.paid);
+
+    const nameTd = document.createElement("td");
+    if (isMonthEditable(m)) {
+      nameTd.innerHTML = "<input class='fin-name-input' value='" + escapeHtml(entry.name) + "' placeholder='Descrição' />";
+    } else {
+      nameTd.textContent = entry.name || "—";
+    }
+
+    const valueTd = document.createElement("td");
+    if (isMonthEditable(m)) {
+      valueTd.innerHTML = "<input class='fin-money-input' inputmode='decimal' value='" + moneyInputDisplay(entry.value) + "' placeholder='0,00' />";
+    } else {
+      valueTd.textContent = formatMoney(entry.value);
+    }
+
+    const paidTd = document.createElement("td");
+    if (isMonthEditable(m)) {
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.className = "fin-paid-check";
+      check.checked = entry.paid;
+      check.addEventListener("change", () => {
+        entry.paid = check.checked;
+        tr.classList.toggle("paid", entry.paid);
+        saveFinance();
+        renderFinanceSummary();
+        updateFinanceNavCount();
+      });
+      paidTd.appendChild(check);
+    } else {
+      paidTd.textContent = entry.paid ? "Pago ✓" : "—";
+      paidTd.style.color = entry.paid ? "#1f9d55" : "#c15d5d";
+    }
+
+    const delTd = document.createElement("td");
+    if (isMonthEditable(m)) {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "fin-del-btn";
+      del.title = "Excluir";
+      del.innerHTML = "&times;";
+      del.addEventListener("click", () => {
+        m[kind] = m[kind].filter((e) => e.id !== entry.id);
+        saveFinance();
+        renderFinance();
+      });
+      delTd.appendChild(del);
+    }
+
+    if (isMonthEditable(m)) {
+      const inputs = [nameTd.querySelector("input"), valueTd.querySelector("input")];
+      inputs[0].addEventListener("input", () => { entry.name = inputs[0].value; saveFinanceSoon(); });
+      inputs[1].addEventListener("input", () => { entry.value = parseMoney(inputs[1].value); saveFinanceSoon(); });
+      inputs[1].addEventListener("blur", () => { inputs[1].value = moneyInputDisplay(entry.value); renderFinanceSummary(); });
+    }
+
+    tr.appendChild(nameTd);
+    tr.appendChild(valueTd);
+    tr.appendChild(paidTd);
+    tr.appendChild(delTd);
+    tbody.appendChild(tr);
+  });
+}
+let financeSaveTimer = null;
+function saveFinanceSoon() {
+  clearTimeout(financeSaveTimer);
+  financeSaveTimer = setTimeout(() => {
+    saveFinance();
+    renderFinanceSummary();
+    updateFinanceNavCount();
+  }, 250);
+}
+function addFinanceEntry(kind) {
+  const m = financeActiveMonth();
+  if (!isMonthEditable(m)) return;
+  m[kind].push({ id: makeId(), name: "", value: 0, paid: false });
+  saveFinance();
+  renderFinanceRows(kind);
+  const input = document.querySelector("#" + (kind === "fixed" ? "fixedRows" : "variableRows") + " tr:last-child input");
+  if (input) input.focus();
+}
+function renderFinanceChart() {
+  const m = financeActiveMonth();
+  const t = activeMonthTotals();
+  const segments = [
+    { label: "Fixos", value: t.fixed, color: "#059669" },
+    { label: "Variáveis", value: t.variable, color: "#34d399" }
+  ];
+  const max = Math.max(t.fixed, t.variable, 1);
+  const bars = document.getElementById("finBarChart");
+  bars.innerHTML = "";
+  segments.forEach((seg) => {
+    const barCol = document.createElement("div");
+    barCol.className = "bar-col";
+    const barTrack = document.createElement("div");
+    barTrack.className = "bar-track";
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    bar.style.height = Math.max(4, Math.round((seg.value / max) * 100)) + "%";
+    bar.style.background = seg.color;
+    const val = document.createElement("span");
+    val.className = "bar-value";
+    val.textContent = formatMoney(seg.value);
+    const lab = document.createElement("span");
+    lab.className = "bar-label";
+    lab.textContent = seg.label;
+    barTrack.appendChild(bar);
+    barCol.appendChild(val);
+    barCol.appendChild(barTrack);
+    barCol.appendChild(lab);
+    bars.appendChild(barCol);
+  });
+
+  const legend = document.getElementById("chartLegend");
+  legend.innerHTML = "";
+  segments.forEach((seg) => {
+    const dot = document.createElement("span");
+    dot.className = "legend-item";
+    dot.innerHTML = "<i style='background:" + seg.color + "'></i> " + seg.label + " " + formatMoney(seg.value);
+    legend.appendChild(dot);
+  });
+
+  const donut = document.getElementById("finDonut");
+  const total = t.total || 1;
+  const fixedPct = (t.fixed / total) * 100;
+  const variablePct = (t.variable / total) * 100;
+  donut.style.background =
+    "conic-gradient(#059669 0 " + fixedPct + "%, #34d399 " + fixedPct + "% " + (fixedPct + variablePct) + "%)";
+  document.getElementById("donutTotalLabel").textContent = formatMoney(t.total).replace(/^R\$\s*/, "");
+}
+function numberField(value, cls, cb) {
+  const input = document.createElement("input");
+  input.type = "number";
+  input.inputMode = "decimal";
+  input.className = "invest-num " + cls;
+  input.value = value || "";
+  input.placeholder = "0";
+  // Só atualiza o estado e salva (com debounce). NÃO redesenha o cartão aqui:
+  // redesenhar durante a digitação destruía o próprio campo em foco, fazendo
+  // os números "sumirem" a cada tecla.
+  input.addEventListener("input", () => { cb(parseFloat(input.value) || 0); saveFinanceSoon(); });
+  input.addEventListener("blur", () => saveFinanceSoon());
+  return input;
+}
+
+let activeInvestmentDetails = null;
+
+function openInvestmentDetails(title, src, onDelete) {
+  activeInvestmentDetails = { title, src, onDelete };
+  $("#investmentDetailsTitle").textContent = "Detalhes · " + title;
+  $("#investmentInstitutionInput").value = src.institution || "";
+  $("#investmentModalityInput").value = src.modality || "";
+  $("#investmentProfitabilityInput").value = src.profitability || "";
+  $("#investmentStartDateInput").value = src.startDate || "";
+  $("#investmentLiquidityInput").value = src.liquidity || "";
+  $("#investmentNotesInput").value = src.notes || "";
+  $("#investmentDetailsBackdrop").classList.remove("hidden");
+}
+
+function closeInvestmentDetails() {
+  $("#investmentDetailsBackdrop").classList.add("hidden");
+  activeInvestmentDetails = null;
+}
+
+function saveInvestmentDetails(event) {
+  event.preventDefault();
+  if (!activeInvestmentDetails) return;
+  const src = activeInvestmentDetails.src;
+  src.institution = $("#investmentInstitutionInput").value.trim();
+  src.modality = $("#investmentModalityInput").value;
+  src.profitability = $("#investmentProfitabilityInput").value.trim();
+  src.startDate = $("#investmentStartDateInput").value;
+  src.liquidity = $("#investmentLiquidityInput").value.trim();
+  src.notes = $("#investmentNotesInput").value.trim();
+  saveFinance();
+  closeInvestmentDetails();
+  renderInvestments();
+  showToast("Detalhes do investimento salvos.");
+}
+
+function deleteActiveInvestment() {
+  if (!activeInvestmentDetails) return;
+  if (!confirm("Excluir este investimento?")) return;
+  activeInvestmentDetails.onDelete();
+  saveFinance();
+  closeInvestmentDetails();
+  renderInvestments();
+  renderFinanceSummary();
+}
+
+function renderInvestments() {
+  const grid = document.getElementById("investGrid");
+  const inv = financeState.investments;
+  grid.innerHTML = "";
+
+  // `src` é o próprio objeto do estado (inv.emergency, inv.challenge ou uma
+  // reserva), então os campos escrevem direto nele e a barra de progresso é
+  // atualizada no lugar — sem redesenhar o cartão a cada tecla.
+  const makeCard = (title, src, onDelete) => {
+    const card = document.createElement("div");
+    card.className = "invest-card";
+    card.dataset.clickable = "true";
+    card.title = "Clique para ver os detalhes";
+    card.addEventListener("click", (event) => {
+      if (event.target.closest("input, button")) return;
+      openInvestmentDetails(title, src, onDelete);
+    });
+    const head = document.createElement("div");
+    head.className = "invest-head";
+    const titleEl = document.createElement("strong");
+    titleEl.textContent = title;
+    head.appendChild(titleEl);
+    if (onDelete) {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "invest-del";
+      del.title = "Excluir investimento";
+      del.innerHTML = "&times;";
+      del.addEventListener("click", () => { onDelete(); saveFinance(); renderInvestments(); });
+      head.appendChild(del);
+    }
+    card.appendChild(head);
+
+    const track = document.createElement("div");
+    track.className = "invest-track";
+    const fill = document.createElement("div");
+    fill.className = "invest-fill";
+    track.appendChild(fill);
+    const pct = document.createElement("small");
+    pct.className = "invest-pct";
+
+    const updateProgress = () => {
+      const progress = src.target > 0 ? Math.min(100, Math.round((src.saved / src.target) * 100)) : 0;
+      fill.style.width = progress + "%";
+      pct.textContent = progress + "%";
+    };
+
+    const field = (label, key) => {
+      const wrap = document.createElement("div");
+      wrap.className = "invest-row";
+      const span = document.createElement("span");
+      span.textContent = label;
+      wrap.appendChild(span);
+      wrap.appendChild(numberField(src[key], "", (v) => { src[key] = v; updateProgress(); }));
+      card.appendChild(wrap);
+    };
+    field("Guardado", "saved");
+    field("Meta", "target");
+    field("Por mês", "monthly");
+
+    card.appendChild(track);
+    card.appendChild(pct);
+    updateProgress();
+    return card;
+  };
+
+  if (inv.emergency.enabled !== false) {
+    grid.appendChild(makeCard("Reserva de emergência", inv.emergency, () => { inv.emergency.enabled = false; }));
+  }
+  if (inv.challenge.enabled !== false) {
+    grid.appendChild(makeCard("Desafio Itaú", inv.challenge, () => { inv.challenge.enabled = false; }));
+  }
+
+  inv.reserves = inv.reserves || [];
+  inv.reserves.forEach((r) => {
+    grid.appendChild(makeCard(
+      r.name || "Reserva", r,
+      () => { inv.reserves = inv.reserves.filter((x) => x.id !== r.id); }
+    ));
+  });
+
+  const addBtn = document.createElement("button");
+  addBtn.type = "button";
+  addBtn.className = "invest-add";
+  addBtn.textContent = "＋ Novo investimento";
+  addBtn.addEventListener("click", () => {
+    const name = prompt("Nome do investimento (ex: Viagem, CDB, Ações):") || "";
+    if (!name.trim()) return;
+    const investment = { id: makeId(), name: name.trim(), enabled: true, target: 0, saved: 0, monthly: 0, institution: "", modality: "", profitability: "", startDate: "", liquidity: "", notes: "" };
+    inv.reserves.push(investment);
+    saveFinance();
+    renderInvestments();
+    openInvestmentDetails(name.trim(), investment, () => { inv.reserves = inv.reserves.filter((item) => item.id !== investment.id); });
+  });
+  grid.appendChild(addBtn);
+
+  const goalCard = document.createElement("div");
+  goalCard.className = "invest-card goals";
+  const goalHead = document.createElement("div");
+  goalHead.className = "invest-head";
+  const gTitle = document.createElement("strong");
+  gTitle.textContent = "Metas de 0 a 12 meses";
+  goalHead.appendChild(gTitle);
+  goalCard.appendChild(goalHead);
+
+  const goalList = document.createElement("ul");
+  inv.goals = inv.goals || [];
+  inv.goals.forEach((g, i) => {
+    const li = document.createElement("li");
+    li.className = "goal-item";
+    const input = document.createElement("input");
+    input.className = "board-text-input";
+    input.value = g;
+    input.addEventListener("input", () => { inv.goals[i] = input.value; saveFinanceSoon(); });
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "board-del";
+    del.innerHTML = "&times;";
+    del.addEventListener("click", () => { inv.goals.splice(i, 1); saveFinance(); renderInvestments(); });
+    li.appendChild(input);
+    li.appendChild(del);
+    goalList.appendChild(li);
+  });
+  goalCard.appendChild(goalList);
+
+  const addGoal = document.createElement("button");
+  addGoal.type = "button";
+  addGoal.className = "invest-add small";
+  addGoal.textContent = "＋ Meta";
+  addGoal.addEventListener("click", () => {
+    inv.goals.push("");
+    saveFinance();
+    renderInvestments();
+  });
+  goalCard.appendChild(addGoal);
+  grid.appendChild(goalCard);
+}
+function renderArchive() {
+  const archived = financeArchivedMonths();
+  const list = document.getElementById("archiveList");
+  list.innerHTML = "";
+  if (!archived.length) {
+    list.innerHTML = "<p class='archive-empty'>Ainda não há meses arquivados. Eles aparecem aqui quando você iniciar um novo mês.</p>";
+    return;
+  }
+  const sorted = [...archived].sort((a, b) => b.key.localeCompare(a.key));
+  sorted.forEach((m) => {
+    const fixed = sumEntries(m.fixed);
+    const variable = sumEntries(m.variable);
+    const item = document.createElement("div");
+    item.className = "archive-item";
+    const main = document.createElement("button");
+    main.type = "button";
+    main.className = "archive-main";
+    main.innerHTML =
+      "<span class='archive-month'>" + escapeHtml(m.label) + "</span>" +
+      "<span class='archive-nums'>Fixos " + formatMoney(fixed) + " · Variáveis " + formatMoney(variable) + "</span>" +
+      "<span class='archive-total'>" + formatMoney(fixed + variable) + "</span>";
+    main.addEventListener("click", () => {
+      const idx = financeState.months.findIndex((x) => x.key === m.key);
+      if (idx >= 0) { financeActiveMonthIndex = idx; renderFinance(); }
+    });
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "archive-del";
+    del.title = "Excluir " + m.label;
+    del.innerHTML = "&times;";
+    del.addEventListener("click", () => deleteFinanceMonth(m.key));
+    item.appendChild(main);
+    item.appendChild(del);
+    list.appendChild(item);
+  });
+}
+/* ========================= FIM ABA FINANCEIRA ========================= */
+
+function formatFullDate(isoStr) {
+  if (!isoStr) return "";
+  const parts = isoStr.split("-").map(Number);
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "long" }).format(d);
+}
+
+function formatDate(value) {
+  if (!value) return "";
+  if (value === today()) return "Hoje";
+  if (value === inDays(1)) return "Amanhã";
+  return new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short" }).format(new Date(value + "T12:00:00"));
+}
+
+function formatRepeat(value) {
+  return ({ daily: "Repete diariamente", weekly: "Repete semanalmente", monthly: "Repete mensalmente" })[value] || "";
+}
+
+// Quando a tarefa tem uma data explícita (ex.: agendada pelo calendário),
+// a data manda — mesmo que o campo "bucket" ainda diga "Hoje" por padrão.
+function isTodayTask(task) {
+  if (task.done) return false;
+  if (task.date) return task.date === today();
+  return task.bucket === "Hoje";
+}
+
+function isThisWeekTask(task) {
+  if (task.done) return false;
+  const endOfWeek = inDays(6);
+  if (task.date) return task.date >= today() && task.date <= endOfWeek;
+  return ["Hoje", "Amanhã", "Depois de Amanhã", "Esta Semana"].includes(task.bucket);
+}
+
+function sortTasks(items) {
+  const order = getBucketOrder();
+  return items.sort((a, b) => {
+    const doneSort = Number(a.done) - Number(b.done);
+    if (doneSort) return doneSort;
+    const aBucket = order.indexOf(a.bucket);
+    const bBucket = order.indexOf(b.bucket);
+    const bucketSort = (aBucket < 0 ? 90 : aBucket) - (bBucket < 0 ? 90 : bBucket);
+    if (bucketSort) return bucketSort;
+    if (a.bucket === b.bucket) {
+      const oa = Number.isFinite(a.order) ? a.order : Infinity;
+      const ob = Number.isFinite(b.order) ? b.order : Infinity;
+      if (oa !== ob) return oa - ob;
+    }
+    return (a.date || "9999-12-31").localeCompare(b.date || "9999-12-31");
+  });
+}
+
+function isBucketTask(task, bucket) {
+  if (bucket === "Feito!") return task.done || task.bucket === "Feito!";
+  return task.bucket === bucket;
+}
+
+function viewTasks() {
+  let list = [...tasks];
+  if (currentView === "today") list = list.filter((task) => isTodayTask(task) || (currentFilter === "done" && task.done && (task.lastBucket === "Hoje" || task.bucket === "Hoje")));
+  else if (currentView === "week") list = list.filter((task) => isThisWeekTask(task) || (currentFilter === "done" && task.done));
+  else if (currentView === "calendar") list = list.filter((task) => task.date === calSelectedDate);
+  else if (currentView === "bucket" && currentBucket) list = list.filter((task) => isBucketTask(task, currentBucket));
+  
+  if (currentFilter === "high") list = list.filter((task) => task.priority === "high" && !task.done);
+  if (currentFilter === "done") list = list.filter((task) => task.done);
+  return sortTasks(list);
+}
+
+function updateLabels() {
+  const labels = {
+    today: ["Seu foco de hoje", "Hoje", "O que merece sua atenção agora."],
+    all: ["Seu painel completo", "Todas as tarefas", "Veja tudo o que está em andamento e já foi concluído."],
+    week: ["Olhando para a semana", "Próximos 7 dias", "Antecipe compromissos e mantenha o ritmo."],
+    calendar: ["Seu calendário", "Tarefas de " + (calSelectedDate === today() ? "Hoje" : formatFullDate(calSelectedDate)), "Clique em um dia do calendário para ver ou planejar tarefas."],
+    finance: ["Suas finanças", "Finanças", "Controle seus gastos e acompanhe seus aportes."],
+    studies: ["Seus estudos", "Estudos", "Planeje com as etapas de Conhecimento, Reconhecimento e Solidificação."],
+    health: ["Sua saúde", "Saúde", "Acompanhe peso, alimentação, exercícios e metas."]
+  };
+
+  const deleteListBtn = $("#deleteListBtn");
+
+  if (currentView === "bucket" && currentBucket) {
+    const bucketDescriptions = {
+      "Amanhã": "Tarefas planejadas para o próximo dia.",
+      "Depois de Amanhã": "Tarefas planejadas para depois de amanhã.",
+      "Aguardando": "Tarefas em espera de retorno, terceiros ou prazos futuros.",
+      "Revisão": "Conteúdos, materiais e itens para revisar.",
+      "Mente e Corpo": "Saúde, bem-estar, exercícios e autocuidado.",
+      "Referências": "Materiais de consulta, links e recomendações.",
+      "Provas": "Cronograma, estudos e editais de provas e concursos.",
+      "Casa": "Organização doméstica e tarefas do dia a dia.",
+      "Maisa": "Anotações e tarefas relacionadas a Maisa.",
+      "Milena": "Anotações e tarefas relacionadas a Milena.",
+      "Feito!": "Histórico de tudo que já foi concluído com sucesso."
+    };
+    $("#pageTitle").textContent = currentBucket;
+    $("#listTitle").textContent = currentBucket;
+    $("#listSubtitle").textContent = bucketDescriptions[currentBucket] || `Tarefas da lista ${currentBucket}.`;
+    
+    if (deleteListBtn) {
+      deleteListBtn.classList.toggle("hidden", currentBucket === "Feito!");
+    }
+  } else {
+    const [title, listTitle, subtitle] = labels[currentView] || labels.today;
+    $("#pageTitle").textContent = title;
+    $("#listTitle").textContent = listTitle;
+    $("#listSubtitle").textContent = subtitle;
+    
+    if (deleteListBtn) {
+      deleteListBtn.classList.add("hidden");
+    }
+  }
+}
+
+function updateProgress() {
+  let planned, completedCount, total, percent, encouragementText;
+
+if (currentView === "today") {
+    planned = tasks.filter(isTodayTask);
+    const completedToday = tasks.filter((task) => task.done && (
+      task.date === today() || task.lastBucket === "Hoje" || task.bucket === "Hoje"
+    ));
+    const todaySt = studiesState.tasks.filter((t) => t.date === today());
+    const plannedSt = todaySt.filter((t) => !t.done);
+    const doneSt = todaySt.filter((t) => t.done);
+    total = planned.length + completedToday.length + plannedSt.length;
+    completedCount = completedToday.length + doneSt.length;
+    percent = total ? Math.round((completedCount / total) * 100) : 0;
+    encouragementText = percent === 100 && total
+      ? "Dia concluído! Aproveite essa sensação e cuide do seu descanso."
+      : percent >= 50 ? "Você já ganhou embalo. Continue com a próxima ação."
+      : "Escolha uma tarefa importante e comece com poucos minutos.";
+  } else if (currentView === "week") {
+    planned = tasks.filter(isThisWeekTask);
+    const completedWeek = tasks.filter((task) => task.done);
+    total = planned.length + completedWeek.length;
+    completedCount = completedWeek.length;
+    percent = total ? Math.round((completedCount / total) * 100) : 0;
+    encouragementText = "Acompanhando o ritmo da sua semana.";
+  } else if (currentView === "calendar") {
+    const dayTasks = tasks.filter((t) => t.date === calSelectedDate);
+    const dayDone = dayTasks.filter((t) => t.done).length;
+    total = dayTasks.length;
+    completedCount = dayDone;
+    percent = total ? Math.round((completedCount / total) * 100) : 0;
+    encouragementText = total ? `Progresso do dia selecionado: ${completedCount}/${total} tarefas.` : "Nenhuma tarefa agendada para este dia.";
+  } else if (currentView === "bucket" && currentBucket) {
+    if (currentBucket === "Feito!") {
+      const doneTotal = tasks.filter((t) => t.done || t.bucket === "Feito!").length;
+      total = doneTotal;
+      completedCount = doneTotal;
+      percent = 100;
+      encouragementText = "Todas as suas conquistas concluídas registradas aqui.";
+    } else {
+      const bucketTasks = tasks.filter((t) => t.bucket === currentBucket || t.lastBucket === currentBucket);
+      const pendingInBucket = bucketTasks.filter((t) => !t.done);
+      const doneInBucket = bucketTasks.filter((t) => t.done);
+      total = pendingInBucket.length + doneInBucket.length;
+      completedCount = doneInBucket.length;
+      percent = total ? Math.round((completedCount / total) * 100) : 0;
+      encouragementText = `Foco na lista ${currentBucket}.`;
+    }
+} else {
+    const pendingAll = tasks.filter((t) => !t.done);
+    const doneAll = tasks.filter((t) => t.done);
+    const allSt = studiesState.tasks;
+    total = pendingAll.length + doneAll.length + allSt.length;
+    completedCount = doneAll.length + allSt.filter((t) => t.done).length;
+    percent = total ? Math.round((completedCount / total) * 100) : 0;
+    encouragementText = "Visão geral de todas as suas tarefas e projetos.";
+  }
+
+  $("#plannedToday").textContent = total;
+  $("#completedToday").textContent = completedCount;
+  $("#progressPercent").textContent = percent + "%";
+  $("#progressRing").style.setProperty("--progress", percent);
+  $("#encouragement").textContent = encouragementText;
+
+const todayStudies = studiesState.tasks.filter((t) => !t.done && t.date === today()).length;
+  const weekEnd = inDays(6);
+  const weekStudies = studiesState.tasks.filter((t) => !t.done && t.date && t.date >= today() && t.date <= weekEnd).length;
+  const allStudies = studiesState.tasks.filter((t) => !t.done).length;
+  if ($("#todayCount")) $("#todayCount").textContent = tasks.filter(isTodayTask).length + todayStudies;
+  if ($("#allCount")) $("#allCount").textContent = tasks.filter((t) => !t.done).length + allStudies;
+  if ($("#weekCount")) $("#weekCount").textContent = tasks.filter(isThisWeekTask).length + weekStudies;
+  if ($("#calendarCount")) $("#calendarCount").textContent = tasks.filter((t) => !t.done && t.date).length + studiesState.tasks.filter((t) => !t.done && t.date).length;
+
+  $$("[data-count-bucket]").forEach((badge) => {
+    const bName = badge.dataset.countBucket;
+    let count = 0;
+    if (bName === "Feito!") {
+      count = tasks.filter((t) => t.done || t.bucket === "Feito!").length;
+    } else {
+      count = tasks.filter((t) => !t.done && t.bucket === bName).length;
+    }
+    badge.textContent = count;
+    badge.setAttribute("data-empty", count === 0 ? "true" : "false");
+  });
+}
+
+function displayMeta(task) {
+  const details = [];
+  if (task.bucket && task.bucket !== "Feito!") details.push(task.bucket);
+  if (task.date) {
+    const due = formatDate(task.date);
+    if (due && !details.includes(due)) details.push(due);
+  }
+  if (formatRepeat(task.repeat)) details.push(formatRepeat(task.repeat));
+  return details.join(" Â· ");
+}
+
+function studiesForView() {
+  const now = today();
+  const endOfWeek = inDays(6);
+  if (currentView === "today") {
+    return studiesState.tasks
+      .filter((t) => !t.done && t.date === now)
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  }
+  if (currentView === "all") {
+    return studiesState.tasks
+      .slice()
+      .sort((a, b) => (Number(a.done) - Number(b.done)) || ((a.createdAt || 0) - (b.createdAt || 0)));
+  }
+  if (currentView === "week") {
+    return studiesState.tasks
+      .filter((t) => !t.done && t.date && t.date >= now && t.date <= endOfWeek)
+      .sort((a, b) => a.date.localeCompare(b.date) || ((a.createdAt || 0) - (b.createdAt || 0)));
+  }
+  return studiesState.tasks.filter((t) => t.date === calSelectedDate);
+}
+
+function studiesBlockTitle() {
+  if (currentView === "today") return "Estudos de hoje";
+  if (currentView === "all") return "Estudos — visão geral";
+  if (currentView === "week") return "Estudos da semana";
+  return "Estudos do dia";
+}
+
+function renderStudiesList(container) {
+  if (!container) return;
+  const studies = studiesForView();
+  if (!studies.length) return;
+
+  const section = document.createElement("div");
+  section.className = "day-studies-block";
+  const head = document.createElement("div");
+  head.className = "day-studies-head";
+  head.innerHTML = `<span class="studies-r sm">r</span> <strong>${studiesBlockTitle()}</strong>`;
+  section.appendChild(head);
+
+  studies.forEach((t) => {
+    const item = document.createElement("div");
+    item.className = "task-item study-task" + (t.done ? " done" : "");
+
+    const top = document.createElement("div");
+    top.className = "study-task-top";
+    const check = document.createElement("button");
+    check.className = "check-button";
+    check.innerHTML = t.done ? "✓" : "";
+    check.setAttribute("aria-label", "Concluir tarefa de estudo");
+    check.addEventListener("click", () => {
+      t.done = !t.done;
+      saveStudies();
+      render();
+    });
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "study-task-title-wrap";
+    const title = document.createElement("h4");
+    title.className = "task-name";
+    title.textContent = t.title;
+    titleWrap.appendChild(title);
+    if (t.subject) {
+      const subB = document.createElement("span");
+      subB.className = "study-subject-badge";
+      subB.textContent = "r " + studiesSubjectName(t.subject);
+      titleWrap.appendChild(subB);
+    }
+    const more = document.createElement("button");
+    more.className = "more-button";
+    more.textContent = "⋯";
+    more.addEventListener("click", () => openStudiesModal(t));
+    top.appendChild(check);
+    top.appendChild(titleWrap);
+    top.appendChild(more);
+    item.appendChild(top);
+
+    const stagesWrap = document.createElement("div");
+    stagesWrap.className = "study-stages-view";
+    STUDY_STAGE_KEYS.forEach((k) => {
+      const items = t.stages[k] || [];
+      if (!items.length) return;
+      const block = document.createElement("div");
+      block.className = "study-stage-view-block";
+      const headLbl = document.createElement("div");
+      headLbl.className = "study-stage-view-head";
+      headLbl.innerHTML = `<span class="study-stage-view-label">${studyStageIcon(k)} ${studyStageTitle(k)} <small>(${studyStageProgress(t, k)})</small></span>`;
+      block.appendChild(headLbl);
+      items.forEach((it) => {
+        const row = document.createElement("label");
+        row.className = "study-stage-item-row";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = it.done;
+        cb.addEventListener("change", () => {
+          it.done = cb.checked;
+          saveStudies();
+          render();
+        });
+        const txt = document.createElement("span");
+        txt.textContent = it.text;
+        txt.classList.toggle("struck", it.done);
+        row.appendChild(cb);
+        row.appendChild(txt);
+        block.appendChild(row);
+      });
+      stagesWrap.appendChild(block);
+    });
+    item.appendChild(stagesWrap);
+    section.appendChild(item);
+  });
+
+  container.appendChild(section);
+}
+
+function renderCalendar() {
+  const monthLabel = $("#calendarMonthLabel");
+  const grid = $("#calendarGrid");
+  if (!monthLabel || !grid) return;
+
+  const year = calCurrentDate.getFullYear();
+  const month = calCurrentDate.getMonth();
+
+  const monthName = new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(calCurrentDate);
+  monthLabel.textContent = monthName.charAt(0).toUpperCase() + monthName.slice(1);
+
+  grid.innerHTML = "";
+
+  const firstDay = new Date(year, month, 1).getDay();
+  const totalDays = new Date(year, month + 1, 0).getDate();
+  const prevMonthTotalDays = new Date(year, month, 0).getDate();
+
+  for (let i = firstDay - 1; i >= 0; i--) {
+    const dayNum = prevMonthTotalDays - i;
+    const prevDate = new Date(year, month - 1, dayNum);
+    const iso = toIsoDate(prevDate);
+    grid.appendChild(createDayCell(dayNum, iso, true));
+  }
+
+  for (let d = 1; d <= totalDays; d++) {
+    const currDate = new Date(year, month, d);
+    const iso = toIsoDate(currDate);
+    grid.appendChild(createDayCell(d, iso, false));
+  }
+
+  const currentTotalCells = firstDay + totalDays;
+  const targetTotalCells = currentTotalCells > 35 ? 42 : 35;
+  const remainingDays = targetTotalCells - currentTotalCells;
+  for (let n = 1; n <= remainingDays; n++) {
+    const nextDate = new Date(year, month + 1, n);
+    const iso = toIsoDate(nextDate);
+    grid.appendChild(createDayCell(n, iso, true));
+  }
+}
+
+function createDayCell(dayNum, isoString, isOtherMonth) {
+  const cell = document.createElement("div");
+  cell.className = "cal-day-cell";
+  if (isOtherMonth) cell.classList.add("other-month");
+  if (isoString === today()) cell.classList.add("is-today");
+  if (isoString === calSelectedDate) cell.classList.add("is-selected");
+
+  const pendingTasksOnDay = tasks.filter((t) => !t.done && t.date === isoString);
+  const doneTasksOnDay = tasks.filter((t) => t.done && t.date === isoString);
+  const studyTasksOnDay = studiesState.tasks.filter((t) => t.date === isoString);
+  const pendingStudyOnDay = studyTasksOnDay.filter((t) => !t.done).length;
+  const doneStudyOnDay = studyTasksOnDay.filter((t) => t.done).length;
+
+  let tasksMarkup = "";
+  if (pendingTasksOnDay.length > 0) {
+    tasksMarkup = `<span class="cal-tasks-count">${pendingTasksOnDay.length}</span>`;
+  } else if (doneTasksOnDay.length > 0) {
+    tasksMarkup = `<span class="cal-tasks-dot" style="background: #5eb385;" title="Concluídas"></span>`;
+  }
+  if (pendingStudyOnDay > 0) {
+    tasksMarkup += `<span class="cal-studies-count" title="Tarefas de estudo pendentes">r ${pendingStudyOnDay}</span>`;
+  } else if (doneStudyOnDay > 0) {
+    tasksMarkup += `<span class="cal-studies-dot study" title="Estudos concluídos"></span>`;
+  }
+
+  cell.innerHTML = `
+    <span class="cal-day-num">${dayNum}</span>
+    <div class="cal-day-tasks">${tasksMarkup}</div>
+  `;
+
+  cell.addEventListener("click", () => {
+    calSelectedDate = isoString;
+    const parts = isoString.split("-").map(Number);
+    if (parts[1] - 1 !== calCurrentDate.getMonth()) {
+      calCurrentDate = new Date(parts[0], parts[1] - 1, 1);
+    }
+    render();
+  });
+
+  cell.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    cell.classList.add("drag-over");
+  });
+
+  cell.addEventListener("dragleave", () => {
+    cell.classList.remove("drag-over");
+  });
+
+  cell.addEventListener("drop", (event) => {
+    event.preventDefault();
+    cell.classList.remove("drag-over");
+    const taskId = event.dataTransfer.getData("text/plain");
+    if (taskId) {
+      const task = tasks.find((t) => t.id === taskId);
+      if (task) {
+        task.date = isoString;
+        save();
+        calSelectedDate = isoString;
+        render();
+        showToast(`Tarefa agendada para ${formatDate(isoString)}`);
+      }
+    }
+  });
+
+  return cell;
+}
+
+// ==================== Previsão do tempo ====================
+const WEATHER_ENDPOINT = aiFunctionUrl("previsao-tempo");
+const WEATHER_STORAGE_KEY = "ritmo-weather-location-v1";
+let weatherLoading = false;
+let weatherData = null;
+
+function weatherIcon(code, text = "") {
+  const phrase = text.toLowerCase();
+  if (phrase.includes("trovo") || phrase.includes("tempest")) return "⛈️";
+  if (phrase.includes("neve") || phrase.includes("gelad")) return "❄️";
+  if (phrase.includes("chuva") || phrase.includes("pancada")) return "🌧️";
+  if (code >= 33 && code <= 44) return "🌙";
+  if (code >= 1 && code <= 5) return "☀️";
+  if (code >= 6 && code <= 11) return "🌤️";
+  if (code >= 12 && code <= 18) return "🌧️";
+  return "☁️";
+}
+
+function setWeatherStatus(message, isError = false) {
+  const status = $("#weatherStatus");
+  if (!status) return;
+  status.textContent = message;
+  status.classList.toggle("error", isError);
+}
+
+function renderWeather(data) {
+  weatherData = data;
+  const current = data.current || {};
+  const location = data.location || {};
+  const currentBox = $("#weatherCurrent");
+  const forecastBox = $("#weatherForecast");
+  $("#weatherLocationLabel").textContent = [location.name, location.region].filter(Boolean).join(" · ") || "Localização atual";
+  $("#weatherCurrentIcon").textContent = weatherIcon(current.icon, current.text);
+  $("#weatherTemperature").textContent = current.temperature == null ? "--" : Math.round(current.temperature);
+  $("#weatherCondition").textContent = current.text || "Condição indisponível";
+  $("#weatherFeelsLike").textContent = current.feelsLike == null ? "--" : Math.round(current.feelsLike);
+  $("#weatherHumidity").textContent = current.humidity == null ? "--" : current.humidity;
+  $("#weatherRainProbability").textContent = current.rainProbability == null ? "--" : current.rainProbability;
+  currentBox?.classList.remove("hidden");
+  forecastBox.replaceChildren();
+  (data.forecast || []).forEach((day, index) => {
+    const card = document.createElement("div");
+    card.className = "weather-day";
+    const date = new Date(day.date);
+    const label = index === 0 ? "Hoje" : new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(date).replace(".", "");
+    card.innerHTML = '<strong></strong><span class="weather-day-icon"></span><div class="weather-day-temp"><b></b> / <span></span>°</div><small class="weather-day-rain"></small>';
+    card.querySelector("strong").textContent = label;
+    card.querySelector(".weather-day-icon").textContent = weatherIcon(day.icon, day.text);
+    card.querySelector(".weather-day-temp b").textContent = day.max == null ? "--" : Math.round(day.max) + "°";
+    card.querySelector(".weather-day-temp span").textContent = day.min == null ? "--" : Math.round(day.min);
+    card.querySelector(".weather-day-rain").textContent = day.rainProbability == null ? "" : "💧 " + day.rainProbability + "%";
+    forecastBox.appendChild(card);
+  });
+  forecastBox.classList.toggle("hidden", !(data.forecast || []).length);
+}
+
+async function loadWeather(payload) {
+  if (weatherLoading) return;
+  weatherLoading = true;
+  const searchButton = $("#weatherSearchBtn");
+  if (searchButton) searchButton.disabled = true;
+  setWeatherStatus("Buscando previsão...");
+  try {
+    const response = await fetch(WEATHER_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-app-secret": HEALTH_APP_SECRET },
+      body: JSON.stringify(payload)
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Não foi possível consultar o tempo.");
+    renderWeather(data);
+    setWeatherStatus("Atualizado agora.");
+    if (payload.city) localStorage.setItem(WEATHER_STORAGE_KEY, JSON.stringify({ city: payload.city }));
+  } catch (error) {
+    console.error("Weather error:", error);
+    setWeatherStatus(error.message || "Não foi possível carregar a previsão.", true);
+  } finally {
+    weatherLoading = false;
+    if (searchButton) searchButton.disabled = false;
+  }
+}
+
+function useWeatherLocation() {
+  if (!navigator.geolocation) {
+    setWeatherStatus("Seu navegador não permite obter a localização.", true);
+    return;
+  }
+  setWeatherStatus("Obtendo sua localização...");
+  navigator.geolocation.getCurrentPosition(
+    (position) => loadWeather({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
+    () => setWeatherStatus("Não foi possível obter sua localização. Digite uma cidade.", true),
+    { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+  );
+}
+
+function initWeatherEvents() {
+  const input = $("#weatherCityInput");
+  $("#weatherSearchBtn")?.addEventListener("click", () => {
+    const city = input?.value.trim();
+    if (!city) return setWeatherStatus("Digite uma cidade para buscar.", true);
+    loadWeather({ city });
+  });
+  input?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") $("#weatherSearchBtn")?.click();
+  });
+  $("#weatherLocationBtn")?.addEventListener("click", useWeatherLocation);
+  try {
+    const saved = JSON.parse(localStorage.getItem(WEATHER_STORAGE_KEY) || "null");
+    if (saved?.city && input) {
+      input.value = saved.city;
+      loadWeather({ city: saved.city });
+    }
+  } catch {}
+}
+
+function render() {
+  if (!passwordReady) return;
+  updateLabels();
+  updateProgress();
+
+  const financeSection = $("#financeSection");
+  if (financeSection) {
+    financeSection.classList.toggle("hidden", currentView !== "finance");
+  }
+  const studiesSection = $("#studiesSection");
+  if (studiesSection) {
+    studiesSection.classList.toggle("hidden", currentView !== "studies");
+  }
+  const healthSection = $("#healthSection");
+  if (healthSection) {
+    healthSection.classList.toggle("hidden", currentView !== "health");
+  }
+  const weatherCard = $("#weatherCard");
+  if (weatherCard) {
+    weatherCard.classList.toggle("hidden", currentView !== "today");
+  }
+  const inModule = currentView === "finance" || currentView === "studies" || currentView === "health";
+  const focusCard = $(".focus-card");
+  const quickAdd = $(".quick-add");
+  const taskArea = $(".task-area");
+  const newTaskTrigger = $(".new-task-trigger");
+  if (focusCard) focusCard.classList.toggle("hidden", inModule);
+  if (quickAdd) quickAdd.classList.toggle("hidden", inModule);
+  if (taskArea) taskArea.classList.toggle("hidden", inModule);
+  if (newTaskTrigger) newTaskTrigger.classList.toggle("hidden", inModule);
+  document.body.classList.toggle("finance-body", currentView === "finance");
+  document.body.classList.toggle("studies-body", currentView === "studies");
+  document.body.classList.toggle("health-body", currentView === "health");
+  if (currentView === "finance") {
+    renderFinance();
+    return;
+  }
+  if (currentView === "studies") {
+    renderStudies();
+    return;
+  }
+  if (currentView === "health") {
+    renderHealth();
+    return;
+  }
+
+  const calSection = $("#calendarSection");
+  if (calSection) {
+    calSection.classList.toggle("hidden", currentView !== "calendar");
+    if (currentView === "calendar") {
+      renderCalendar();
+    }
+  }
+
+const list = viewTasks();
+  const container = $("#taskList");
+  container.innerHTML = "";
+  const hasStudies = ["today", "all", "week", "calendar"].includes(currentView) && studiesForView().length > 0;
+  $("#emptyState").classList.toggle("hidden", list.length > 0 || hasStudies);
+
+  list.forEach((task) => {
+    const node = $("#taskTemplate").content.cloneNode(true);
+    const item = node.querySelector(".task-item");
+    item.dataset.taskid = task.id;
+    item.classList.toggle("done", task.done);
+    const check = node.querySelector(".check-button");
+    check.setAttribute("aria-label", task.done ? "Reabrir tarefa" : "Concluir tarefa");
+    check.addEventListener("click", () => toggleTask(task.id));
+    node.querySelector(".task-name").textContent = task.title;
+
+    const badge = node.querySelector(".priority-badge");
+    if (task.priority !== "medium") {
+      badge.textContent = task.priority === "high" ? "alta" : "baixa";
+      badge.classList.add(task.priority);
+    } else {
+      badge.remove();
+    }
+
+    node.querySelector(".task-meta").textContent = displayMeta(task);
+    const checklist = node.querySelector(".task-checklist");
+    if (task.steps.length) {
+      const completed = task.steps.filter((step) => step.done).length;
+      checklist.textContent = completed + "/" + task.steps.length + " etapas";
+    } else {
+      checklist.remove();
+    }
+    node.querySelector(".more-button").addEventListener("click", () => openTaskModal(task));
+
+    item.addEventListener("dragstart", (event) => {
+      listDragTaskId = task.id;
+      item.classList.add("dragging");
+      event.dataTransfer.setData("text/plain", task.id);
+      event.dataTransfer.effectAllowed = "move";
+    });
+
+    item.addEventListener("dragover", (event) => {
+      if (task.id === listDragTaskId) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      const rect = item.getBoundingClientRect();
+      const after = event.clientY - rect.top > rect.height / 2;
+      $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+      item.classList.toggle("drop-after", after);
+      item.classList.toggle("drop-before", !after);
+    });
+
+    item.addEventListener("drop", (event) => {
+      event.preventDefault();
+      $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+      const draggedId = listDragTaskId || event.dataTransfer.getData("text/plain");
+      if (!draggedId || draggedId === task.id) return;
+      const rect = item.getBoundingClientRect();
+      const after = event.clientY - rect.top > rect.height / 2;
+      reorderTaskInList(draggedId, task.id, after);
+    });
+
+    item.addEventListener("dragend", () => {
+      listDragTaskId = null;
+      item.classList.remove("dragging");
+      $$(".nav-item").forEach((btn) => btn.classList.remove("drag-over"));
+      $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+    });
+
+    setupTouchDrag(item, task);
+
+    container.append(node);
+  });
+
+  if (currentView === "today" || currentView === "all" || currentView === "week" || currentView === "calendar") {
+    renderStudiesList(container);
+  }
+
+  $$(".nav-item").forEach((button) => {
+    if (button.dataset.view === "bucket") {
+      button.classList.toggle("active", currentView === "bucket" && button.dataset.bucket === currentBucket);
+    } else {
+      button.classList.toggle("active", button.dataset.view === currentView);
+    }
+  });
+  $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === currentFilter));
+}
+
+function toggleTask(id) {
+  const task = tasks.find((item) => item.id === id);
+  if (!task) return;
+  if (task.done) {
+    task.done = false;
+    task.bucket = task.lastBucket || "Hoje";
+    task.lastBucket = "";
+  } else {
+    task.done = true;
+    task.lastBucket = task.bucket;
+    task.bucket = "Feito!";
+  }
+  save();
+  render();
+}
+
+function addQuickTask() {
+  const input = $("#quickTaskInput");
+  const title = input.value.trim();
+  if (!title) return input.focus();
+  let targetBucket = "Hoje";
+  let targetDate = "";
+  if (currentView === "bucket" && currentBucket && currentBucket !== "Feito!") {
+    targetBucket = currentBucket;
+  } else if (currentView === "week") {
+    targetBucket = "Esta Semana";
+  } else if (currentView === "calendar") {
+    targetBucket = "";
+    targetDate = calSelectedDate;
+  }
+  if (targetBucket === "Amanhã") targetDate = inDays(1);
+  tasks.unshift(normalizeTask({ id: makeId(), title, date: targetDate, bucket: targetBucket, priority: "medium", repeat: "none", done: false }));
+  input.value = "";
+  save();
+  render();
+}
+
+function renderStepEditor() {
+  const container = $("#taskStepsEditor");
+  container.innerHTML = "";
+  draftSteps.forEach((step, index) => {
+    const row = document.createElement("div");
+    row.className = "step-row";
+    const group = step.group ? '<span class="step-group">' + escapeHtml(step.group) + "</span>" : "";
+    row.innerHTML = '<label><input type="checkbox" ' + (step.done ? "checked" : "") + ' aria-label="Concluir etapa"><input class="step-title-input" value="' + escapeHtml(step.title) + '" maxlength="120" aria-label="Nome da etapa"></label>' + group + '<button type="button" class="remove-step" aria-label="Remover etapa">✕</button>';
+    row.querySelector('input[type="checkbox"]').addEventListener("change", (event) => { draftSteps[index].done = event.target.checked; updateStepProgress(); });
+    row.querySelector(".step-title-input").addEventListener("input", (event) => { draftSteps[index].title = event.target.value; });
+    row.querySelector(".remove-step").addEventListener("click", () => { draftSteps.splice(index, 1); renderStepEditor(); });
+    container.append(row);
+  });
+  updateStepProgress();
+}
+
+function updateStepProgress() {
+  const done = draftSteps.filter((step) => step.done).length;
+  $("#stepsProgress").textContent = draftSteps.length ? done + "/" + draftSteps.length : "";
+}
+
+function escapeHtml(value) {
+  return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/* ============================= GOOGLE AGENDA & ALARMES ============================= */
+function generateGoogleCalendarUrl({ title, date, time, reminder, notes, durationMinutes = 45 }) {
+  let datesParam = "";
+  if (date && time) {
+    const parts = date.split("-").map(Number);
+    const timeParts = time.split(":").map(Number);
+    const startDt = new Date(parts[0], parts[1] - 1, parts[2], timeParts[0], timeParts[1]);
+    const endDt = new Date(startDt.getTime() + durationMinutes * 60 * 1000);
+    const pad = (n) => String(n).padStart(2, "0");
+    const fmt = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+    datesParam = `${fmt(startDt)}/${fmt(endDt)}`;
+  } else if (date) {
+    const parts = date.split("-").map(Number);
+    const startDt = new Date(parts[0], parts[1] - 1, parts[2]);
+    const endDt = new Date(parts[0], parts[1] - 1, parts[2] + 1);
+    const pad = (n) => String(n).padStart(2, "0");
+    const fmt = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+    datesParam = `${fmt(startDt)}/${fmt(endDt)}`;
+  }
+
+  let details = notes || "";
+  if (reminder && reminder !== "none") {
+    details += (details ? "\n\n" : "") + `⏰ Lembrete Ritmo: ${reminder === "0" ? "No horário do evento" : reminder + " minutos antes"}`;
+  }
+
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: title || "Tarefa — Ritmo",
+    ...(datesParam ? { dates: datesParam } : {}),
+    ...(details ? { details } : {})
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+function openGoogleCalendarForCurrentTask() {
+  const title = $("#taskName")?.value.trim() || "Nova Tarefa";
+  const date = $("#taskDate")?.value || today();
+  const time = $("#taskTime")?.value || "";
+  const reminder = $("#taskReminder")?.value || "none";
+  const notes = $("#taskNotes")?.value.trim() || "";
+
+  const url = generateGoogleCalendarUrl({ title, date, time, reminder, notes });
+  window.open(url, "_blank");
+}
+
+function playAlarmChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const osc1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
+    osc1.type = "sine";
+    osc1.frequency.setValueAtTime(587.33, now);
+    gain1.gain.setValueAtTime(0.25, now);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+    osc1.connect(gain1);
+    gain1.connect(ctx.destination);
+    osc1.start(now);
+    osc1.stop(now + 0.6);
+
+    const osc2 = ctx.createOscillator();
+    const gain2 = ctx.createGain();
+    osc2.type = "sine";
+    osc2.frequency.setValueAtTime(880, now + 0.15);
+    gain2.gain.setValueAtTime(0.25, now + 0.15);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+    osc2.connect(gain2);
+    gain2.connect(ctx.destination);
+    osc2.start(now + 0.15);
+    osc2.stop(now + 0.85);
+  } catch (e) {
+    console.warn("Audio chime error:", e);
+  }
+}
+
+let triggeredAlarms = new Set();
+function checkAlarmsAndReminders() {
+  const now = new Date();
+  const currentIsoDate = today();
+  const nowMs = now.getTime();
+
+  tasks.forEach((task) => {
+    if (task.done || !task.date || !task.time) return;
+    if (task.date !== currentIsoDate) return;
+
+    const alarmKey = `task-${task.id}-${task.date}-${task.time}`;
+    if (triggeredAlarms.has(alarmKey)) return;
+
+    const [th, tm] = task.time.split(":").map(Number);
+    const taskTimeMs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), th, tm).getTime();
+
+    let reminderMinutes = 0;
+    if (task.reminder && task.reminder !== "none") {
+      reminderMinutes = Number(task.reminder) || 0;
+    }
+
+    const triggerTimeMs = taskTimeMs - reminderMinutes * 60 * 1000;
+
+    if (Math.abs(nowMs - triggerTimeMs) <= 45000 || (nowMs >= triggerTimeMs && nowMs <= taskTimeMs + 45000)) {
+      triggeredAlarms.add(alarmKey);
+      playAlarmChime();
+      showToast(`⏰ Lembrete: ${task.title} (${task.time})`);
+      if ("Notification" in window && Notification.permission === "granted") {
+        try {
+          new Notification("Ritmo — Lembrete de Tarefa", {
+            body: `${task.title} às ${task.time}`,
+            icon: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect fill='%23ec4899' width='192' height='192'/><text x='96' y='120' font-size='100' font-weight='bold' fill='white' text-anchor='middle' font-family='Fraunces'>r</text></svg>"
+          });
+        } catch (e) {}
+      }
+    }
+  });
+}
+
+function openTaskModal(task) {
+  const isEditing = Boolean(task);
+  $("#modalTitle").textContent = isEditing ? "Editar tarefa" : "Nova tarefa";
+  $("#taskId").value = task?.id || "";
+  $("#taskName").value = task?.title || "";
+  
+  let defaultDate = "";
+  if (currentView === "calendar") {
+    defaultDate = calSelectedDate;
+  } else if (currentView === "today") {
+    defaultDate = today();
+  }
+  
+  $("#taskDate").value = task?.date || defaultDate;
+  $("#taskTime").value = task?.time || "";
+  $("#taskPriority").value = task?.priority || "medium";
+  $("#taskReminder").value = task?.reminder || "none";
+
+  let defaultBucket = "Hoje";
+  if (currentView === "bucket" && currentBucket) {
+    defaultBucket = currentBucket;
+  } else if (currentView === "week") {
+    defaultBucket = "Esta Semana";
+  } else if (currentView === "calendar") {
+    defaultBucket = "";
+  }
+
+$("#taskBucket").value = task?.bucket || defaultBucket;
+  const bucketEl = $("#taskBucket");
+  bucketEl.onchange = () => { if (bucketEl.value === "Amanhã") $("#taskDate").value = inDays(1); };
+  $("#taskNotes").value = task?.notes || "";
+  $("#taskRepeat").value = task?.repeat || "none";
+  draftSteps = task ? structuredClone(task.steps) : [];
+  renderStepEditor();
+  $("#deleteTaskBtn").classList.toggle("hidden", !isEditing);
+  $("#modalBackdrop").classList.remove("hidden");
+  setTimeout(() => $("#taskName").focus(), 50);
+}
+
+function closeTaskModal() {
+  $("#modalBackdrop").classList.add("hidden");
+  $("#taskForm").reset();
+  draftSteps = [];
+}
+
+function addStep() {
+  const input = $("#newStepInput");
+  const title = input.value.trim();
+  if (!title) return input.focus();
+  draftSteps.push({ id: makeId(), title, done: false, group: "" });
+  input.value = "";
+  renderStepEditor();
+  input.focus();
+}
+
+function submitTask(event) {
+  event.preventDefault();
+  const id = $("#taskId").value;
+  const data = {
+    title: $("#taskName").value.trim(),
+    date: $("#taskDate").value,
+    time: $("#taskTime").value,
+    priority: $("#taskPriority").value,
+    reminder: $("#taskReminder").value,
+    bucket: $("#taskBucket").value.trim() || "Caixa de entrada",
+    notes: $("#taskNotes").value.trim(),
+    repeat: $("#taskRepeat").value,
+    steps: draftSteps.map((step) => ({ ...step, title: step.title.trim() })).filter((step) => step.title)
+  };
+  if (!data.title) return;
+  if (data.bucket === "Amanhã" && !data.date) data.date = inDays(1);
+  if (id) {
+    const oldTask = tasks.find((task) => task.id === id);
+    Object.assign(oldTask, data);
+  } else {
+    tasks.unshift(normalizeTask({ id: makeId(), ...data, done: false }));
+  }
+  save();
+  closeTaskModal();
+  render();
+}
+
+function deleteTask() {
+  const id = $("#taskId").value;
+  if (!id) return;
+  tasks = tasks.filter((task) => task.id !== id);
+  save();
+  closeTaskModal();
+  render();
+}
+
+function exportTasks() {
+  const backup = { version: 2, exportedAt: new Date().toISOString(), tasks };
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
+  link.download = "ritmo-backup-" + today() + ".json";
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+let toastTimeout;
+function showToast(message) {
+  const toast = $("#toastNotification");
+  if (!toast) return;
+  toast.innerHTML = `<span>✅</span> <span>${escapeHtml(message)}</span>`;
+  toast.classList.add("show");
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => {
+    toast.classList.remove("show");
+  }, 2400);
+}
+
+function moveTaskToBucket(taskId, targetBucket) {
+  const task = tasks.find((item) => item.id === taskId);
+  if (!task) return;
+  
+  if (targetBucket === "Feito!") {
+    task.done = true;
+    task.lastBucket = task.bucket !== "Feito!" ? task.bucket : (task.lastBucket || "Hoje");
+    task.bucket = "Feito!";
+  } else {
+    task.done = false;
+    task.bucket = targetBucket;
+  }
+  
+  save();
+  render();
+  showToast(`Tarefa movida para "${targetBucket}"`);
+}
+
+let listDragTaskId = null;
+
+function reorderTaskInList(draggedId, targetId, after) {
+  const d = tasks.find((x) => x.id === draggedId);
+  const t = tasks.find((x) => x.id === targetId);
+  if (!d || !t || d.id === t.id) return;
+
+  const targetDone = Boolean(t.done);
+  const bucket = t.bucket === "Feito!" ? t.bucket : t.bucket;
+  d.bucket = bucket;
+  d.done = t.done;
+  if (bucket === "Feito!") d.done = true;
+  if (d.done) d.lastBucket = d.lastBucket || d.bucket;
+  else d.lastBucket = "";
+
+  const scope = tasks.filter((x) => x.bucket === bucket && Boolean(x.done) === targetDone);
+  scope.sort((a, b) => (Number.isFinite(a.order) ? a.order : Infinity) - (Number.isFinite(b.order) ? b.order : Infinity));
+  const idx = scope.findIndex((x) => x.id === draggedId);
+  if (idx >= 0) scope.splice(idx, 1);
+  const tIdx = scope.findIndex((x) => x.id === targetId);
+  if (tIdx < 0) return;
+  scope.splice(tIdx + (after ? 1 : 0), 0, d);
+  scope.forEach((x, i) => { x.order = i + 1; });
+
+  save();
+  render();
+}
+
+function setupSidebarDropTargets() {
+  $$(".nav-item").forEach((button) => {
+    const view = button.dataset.view;
+    const bucket = button.dataset.bucket;
+    
+    let targetBucketName = null;
+    if (view === "today") targetBucketName = "Hoje";
+    else if (view === "week") targetBucketName = "Esta Semana";
+    else if (view === "bucket" && bucket) targetBucketName = bucket;
+
+    if (!targetBucketName) return;
+
+    button.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "move";
+      button.classList.add("drag-over");
+    });
+
+    button.addEventListener("dragleave", (event) => {
+      if (!button.contains(event.relatedTarget)) {
+        button.classList.remove("drag-over");
+      }
+    });
+
+    button.addEventListener("drop", (event) => {
+      event.preventDefault();
+      button.classList.remove("drag-over");
+      const taskId = event.dataTransfer.getData("text/plain");
+      if (taskId) {
+        moveTaskToBucket(taskId, targetBucketName);
+      }
+    });
+  });
+}
+
+let touchDragTaskId = null;
+let touchGhostEl = null;
+let currentTouchTargetBtn = null;
+let currentTouchTargetItem = null;
+
+function setupTouchDrag(item, task) {
+  let startX = 0, startY = 0, isDragging = false;
+
+  item.addEventListener("touchstart", (event) => {
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    startX = touch.clientX;
+    startY = touch.clientY;
+    isDragging = false;
+  }, { passive: true });
+
+  item.addEventListener("touchmove", (event) => {
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const dx = touch.clientX - startX;
+    const dy = touch.clientY - startY;
+
+    if (!isDragging && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) {
+      isDragging = true;
+      touchDragTaskId = task.id;
+      item.classList.add("dragging");
+
+      touchGhostEl = document.createElement("div");
+      touchGhostEl.className = "touch-drag-ghost";
+      touchGhostEl.textContent = task.title;
+      document.body.appendChild(touchGhostEl);
+    }
+
+    if (isDragging && touchGhostEl) {
+      touchGhostEl.style.left = touch.clientX + "px";
+      touchGhostEl.style.top = touch.clientY + "px";
+
+      const elemBelow = document.elementFromPoint(touch.clientX, touch.clientY);
+      const navBtn = elemBelow?.closest(".nav-item");
+
+      if (currentTouchTargetBtn && currentTouchTargetBtn !== navBtn) {
+        currentTouchTargetBtn.classList.remove("drag-over");
+      }
+
+      if (navBtn && (navBtn.dataset.view === "today" || navBtn.dataset.view === "week" || navBtn.dataset.bucket)) {
+        navBtn.classList.add("drag-over");
+        currentTouchTargetBtn = navBtn;
+      } else {
+        currentTouchTargetBtn = null;
+      }
+
+      const taskItem = elemBelow?.closest(".task-item");
+      if (taskItem && taskItem.dataset.taskid && taskItem.dataset.taskid !== touchDragTaskId) {
+        $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+        currentTouchTargetItem = taskItem;
+        const rect = taskItem.getBoundingClientRect();
+        const after = touch.clientY - rect.top > rect.height / 2;
+        taskItem.classList.toggle("drop-after", after);
+        taskItem.classList.toggle("drop-before", !after);
+      } else if (taskItem && taskItem.dataset.taskid === touchDragTaskId) {
+        currentTouchTargetItem = null;
+        $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+      }
+    }
+  }, { passive: true });
+
+  item.addEventListener("touchend", () => {
+    if (isDragging) {
+      item.classList.remove("dragging");
+      if (touchGhostEl) {
+        touchGhostEl.remove();
+        touchGhostEl = null;
+      }
+      if (currentTouchTargetItem && touchDragTaskId) {
+        const after = currentTouchTargetItem.classList.contains("drop-after");
+        reorderTaskInList(touchDragTaskId, currentTouchTargetItem.dataset.taskid, after);
+      }
+      $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+      currentTouchTargetItem = null;
+      if (currentTouchTargetBtn) {
+        currentTouchTargetBtn.classList.remove("drag-over");
+        const view = currentTouchTargetBtn.dataset.view;
+        const bucket = currentTouchTargetBtn.dataset.bucket;
+        let targetBucketName = null;
+        if (view === "today") targetBucketName = "Hoje";
+        else if (view === "week") targetBucketName = "Esta Semana";
+        else if (view === "bucket" && bucket) targetBucketName = bucket;
+
+        if (targetBucketName && touchDragTaskId) {
+          moveTaskToBucket(touchDragTaskId, targetBucketName);
+        }
+        currentTouchTargetBtn = null;
+      }
+      touchDragTaskId = null;
+      isDragging = false;
+    }
+  });
+
+  item.addEventListener("touchcancel", () => {
+    if (isDragging) {
+      item.classList.remove("dragging");
+      if (touchGhostEl) touchGhostEl.remove();
+      if (currentTouchTargetBtn) currentTouchTargetBtn.classList.remove("drag-over");
+      $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+      touchDragTaskId = null;
+      touchGhostEl = null;
+      currentTouchTargetBtn = null;
+      currentTouchTargetItem = null;
+      isDragging = false;
+    }
+  });
+}
+
+function syncBucketsWithTasks() {
+  const existingNames = new Set(userBuckets.map((b) => b.name));
+  const ignored = new Set(["Hoje", "Esta Semana", "Caixa de entrada"]);
+  let changed = false;
+  tasks.forEach((t) => {
+    if (t.bucket && !ignored.has(t.bucket) && !existingNames.has(t.bucket)) {
+      const feitoIndex = userBuckets.findIndex((b) => b.name === "Feito!");
+      if (feitoIndex !== -1) {
+        userBuckets.splice(feitoIndex, 0, { name: t.bucket, icon: "📁" });
+      } else {
+        userBuckets.push({ name: t.bucket, icon: "📁" });
+      }
+      existingNames.add(t.bucket);
+      changed = true;
+    }
+  });
+  if (changed) saveBuckets();
+}
+
+function updateBucketOptions() {
+  const datalist = $("#taskBucketOptions");
+  if (!datalist) return;
+  datalist.innerHTML = "";
+  const allNames = ["Hoje", "Esta Semana", ...userBuckets.map((b) => b.name)];
+  const unique = [...new Set(allNames)];
+  unique.forEach((name) => {
+    const opt = document.createElement("option");
+    opt.value = name;
+    datalist.appendChild(opt);
+  });
+}
+
+function renderCustomListsNav() {
+  const container = $("#customListsNav");
+  if (!container) return;
+  container.innerHTML = "";
+
+  userBuckets.forEach((bucketObj) => {
+    const btn = document.createElement("button");
+    btn.className = "nav-item";
+    btn.dataset.view = "bucket";
+    btn.dataset.bucket = bucketObj.name;
+    if (currentView === "bucket" && currentBucket === bucketObj.name) {
+      btn.classList.add("active");
+    }
+    btn.innerHTML = `<span>${escapeHtml(bucketObj.icon || "📁")}</span> <span class="nav-label">${escapeHtml(bucketObj.name)}</span> <b class="count-badge" data-count-bucket="${escapeHtml(bucketObj.name)}">0</b>`;
+
+    btn.addEventListener("click", () => {
+      currentView = "bucket";
+      currentBucket = bucketObj.name;
+      currentFilter = "all";
+      render();
+      $(".sidebar").classList.remove("open");
+    });
+
+    container.append(btn);
+  });
+
+  setupSidebarDropTargets();
+  updateBucketOptions();
+}
+
+function openNewListModal() {
+  $("#newListForm").reset();
+  $("#listEmojiInput").value = "📁";
+  $$(".emoji-pill").forEach((btn) => btn.classList.toggle("active", btn.dataset.emoji === "📁"));
+  $("#listModalBackdrop").classList.remove("hidden");
+  setTimeout(() => $("#newListNameInput").focus(), 50);
+}
+
+function closeNewListModal() {
+  $("#listModalBackdrop").classList.add("hidden");
+  $("#newListForm").reset();
+}
+
+function submitNewList(event) {
+  event.preventDefault();
+  const name = $("#newListNameInput").value.trim();
+  const icon = $("#listEmojiInput").value.trim() || "📁";
+  if (!name) return;
+
+  const exists = userBuckets.some((b) => b.name.toLowerCase() === name.toLowerCase()) || ["hoje", "esta semana", "meu painel"].includes(name.toLowerCase());
+  if (exists) {
+    alert("Já existe uma lista com esse nome.");
+    return;
+  }
+
+  const feitoIndex = userBuckets.findIndex((b) => b.name === "Feito!");
+  if (feitoIndex !== -1) {
+    userBuckets.splice(feitoIndex, 0, { name, icon });
+  } else {
+    userBuckets.push({ name, icon });
+  }
+
+  saveBuckets();
+  closeNewListModal();
+  renderCustomListsNav();
+
+  currentView = "bucket";
+  currentBucket = name;
+  currentFilter = "all";
+  render();
+  showToast(`Lista "${name}" criada com sucesso!`);
+}
+
+function deleteCurrentList() {
+  if (currentView !== "bucket" || !currentBucket || currentBucket === "Feito!") return;
+  const listName = currentBucket;
+  const confirmed = confirm(`Tem certeza de que deseja excluir a lista "${listName}"?\nAs tarefas existentes não serão apagadas, mas serão movidas para a visão geral.`);
+  if (!confirmed) return;
+
+  userBuckets = userBuckets.filter((b) => b.name !== listName);
+  saveBuckets();
+
+  tasks.forEach((t) => {
+    if (t.bucket === listName) {
+      t.bucket = "Caixa de entrada";
+    }
+  });
+  save();
+
+  currentView = "today";
+  currentBucket = null;
+  currentFilter = "all";
+  renderCustomListsNav();
+  render();
+  showToast(`Lista "${listName}" excluída.`);
+}
+
+async function hashPassword(password) {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(password);
+  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function updateSyncIndicator(isOnline, text) {
+  const syncStatus = $("#syncStatus");
+  if (!syncStatus) return;
+  syncStatus.innerHTML = `<span class="sync-dot ${isOnline ? '' : 'offline'}"></span> ${escapeHtml(text)}`;
+}
+
+let cloudSyncTimeout = null;
+const STATE_ROW_ID = 1;
+
+// ---- Helpers Firestore (SDK modular) ----
+function fsDoc(id) {
+  if (!fsDb || !window.__fbModular || !authUser) return null;
+  return window.__fbModular.doc(fsDb, "users", authUser.uid, "ritmo_state", String(id));
+}
+
+// A assinatura da última escrita (fsLastWritten) é declarada junto das travas de
+// sincronização, no topo do arquivo, porque também precisa ser limpa ao trocar
+// de conta. Serve para ignorar o "eco" da própria gravação: sem isso, cada campo
+// preenchido disparava uma escrita, o eco voltava e o app redesenhava a aba
+// inteira — fazendo a rolagem pular para o topo no meio do preenchimento.
+
+// JSON com chaves ordenadas (para comparar dois objetos independente da ordem em
+// que o Firestore devolve os campos). Ignora chaves com valor undefined, que é o
+// que o Firestore faz ao gravar (ignoreUndefinedProperties).
+function stableStringify(value) {
+  if (value === undefined) return "null";
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(stableStringify).join(",") + "]";
+  return "{" + Object.keys(value)
+    .filter((k) => value[k] !== undefined)
+    .sort()
+    .map((k) => JSON.stringify(k) + ":" + stableStringify(value[k]))
+    .join(",") + "}";
+}
+
+// Escreve {data, updated_at} no documento. `data` pode ser objeto ou array.
+function fsSet(id, data) {
+  if (!fsDb || !window.__fbModular) return Promise.resolve();
+  const ref = fsDoc(id);
+  if (!ref) return Promise.resolve();
+  try { fsLastWritten.set(String(id), stableStringify(data)); } catch (e) {}
+  return window.__fbModular.setDoc(ref, { data, updated_at: new Date().toISOString() }, { merge: true });
+}
+
+function fsPull(id) {
+  if (!fsDb || !window.__fbModular) return Promise.resolve(null);
+  const ref = fsDoc(id);
+  if (!ref) return Promise.resolve(null);
+  return window.__fbModular.getDoc(ref).then((snap) => (snap.exists() ? snap.data() && snap.data().data : null));
+}
+
+// Assina resposta em tempo real de um documento. Retorna função de desinscrição.
+function fsWatch(id, onData) {
+  if (!fsDb || !window.__fbModular) return null;
+  const ref = fsDoc(id);
+  if (!ref) return null;
+  return window.__fbModular.onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) return;
+      const incoming = snap.data() && snap.data().data;
+      // Eco da nossa própria gravação: o conteúdo é idêntico ao que acabamos de
+      // enviar, então não há nada novo para aplicar — e redesenhar aqui só
+      // atrapalharia quem está preenchendo a tela.
+      try {
+        if (stableStringify(incoming) === fsLastWritten.get(String(id))) return;
+      } catch (e) {}
+      onData(incoming);
+    },
+    (err) => {
+      console.warn("Firestore watch error (doc " + id + "):", err.message || err);
+    }
+  );
+}
+
+function fsUnsubscribeAll() {
+  unsubscribeFirestore.forEach((unsub) => { try { if (unsub) unsub(); } catch (e) {} });
+  unsubscribeFirestore = [];
+}
+
+function syncStateToCloud() {
+  if (isSyncingFromCloud || !passwordReady || !fsDb || !stateHydrated) return;
+  updateSyncIndicator(true, "Salvando...");
+
+  clearTimeout(cloudSyncTimeout);
+  cloudSyncTimeout = setTimeout(() => {
+    fsSet(STATE_ROW_ID, { tasks, user_buckets: userBuckets }).then(() => {
+      updateSyncIndicator(true, "Sincronizado");
+    }).catch(() => {
+      console.error("Sync error");
+      updateSyncIndicator(false, "Offline");
+    });
+  }, 300);
+}
+
+function applyRemoteState(data) {
+  stateHydrated = true;
+  if (!data) return;
+  try {
+    if (Array.isArray(data.tasks)) {
+      isSyncingFromCloud = true;
+      tasks = data.tasks.map(normalizeTask);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+    }
+    if (Array.isArray(data.user_buckets) && data.user_buckets.length > 0) {
+      userBuckets = sanitizeBuckets(data.user_buckets);
+      localStorage.setItem(BUCKETS_STORAGE_KEY, JSON.stringify(userBuckets));
+      renderCustomListsNav();
+    }
+  } finally {
+    isSyncingFromCloud = false;
+  }
+  render();
+  updateSyncIndicator(true, "Sincronizado");
+}
+
+function listenToFinance() {
+  if (!fsDb) return;
+  return fsWatch(FINANCE_ROW_ID, (data) => {
+    if (data) applyFinanceRemote(data);
+    else financeHydrated = true;
+  });
+}
+
+function pullFinanceFromCloud() {
+  if (!fsDb || isSyncingFinanceFromCloud) return;
+  fsPull(FINANCE_ROW_ID).then((data) => {
+    if (data) applyFinanceRemote(data);
+    financeHydrated = true;
+  }).catch((error) => console.warn("Finance pull error:", error));
+}
+
+function listenToFirestore() {
+  if (!fsDb) return;
+
+  // Desinscreve listeners anteriores (ex.: novo unlock sem reload)
+  fsUnsubscribeAll();
+
+  // 1) Pull inicial do estado salvo
+  fsPull(STATE_ROW_ID).then((data) => {
+    if (data) applyRemoteState(data);
+    else { stateHydrated = true; updateSyncIndicator(true, "Pronto para sincronizar"); }
+  }).catch(() => {
+    // Falhou o pull: libera os writes assim mesmo (evita ficar travado pra
+    // sempre por causa de um erro de rede pontual), mas não some com dados —
+    // o pior caso aqui é sobrescrever com o que já estava local.
+    stateHydrated = true;
+    updateSyncIndicator(false, "Erro de sincronização");
+  });
+
+  // 2) Tempo real: recebe mudanças vindas de outros dispositivos
+  unsubscribeFirestore.push(fsWatch(STATE_ROW_ID, (data) => {
+    if (data) applyRemoteState(data);
+    else stateHydrated = true;
+  }));
+  const unFin = listenToFinance();
+  if (unFin) unsubscribeFirestore.push(unFin);
+  const unStu = listenToStudies();
+  if (unStu) unsubscribeFirestore.push(unStu);
+  const unHealth = listenToHealth();
+  if (unHealth) unsubscribeFirestore.push(unHealth);
+}
+
+function setAuthMessage(message, isError = true) {
+  const el = $("#authMessage");
+  if (!el) return;
+  el.textContent = message || "";
+  el.style.color = isError ? "#e9a7a7" : "#9bd6b5";
+}
+
+function authErrorMessage(error) {
+  const messages = {
+    "auth/email-already-in-use": "Este e-mail já possui uma conta.",
+    "auth/invalid-email": "Digite um e-mail válido.",
+    "auth/weak-password": "A senha precisa ter pelo menos 6 caracteres.",
+    "auth/invalid-credential": "E-mail ou senha incorretos.",
+    "auth/user-not-found": "E-mail ou senha incorretos.",
+    "auth/wrong-password": "E-mail ou senha incorretos.",
+    "auth/too-many-requests": "Muitas tentativas. Aguarde alguns minutos."
+  };
+  return messages[error?.code] || "Não foi possível acessar sua conta. Tente novamente.";
+}
+
+function updateAuthMode() {
+  const registering = authMode === "register";
+  $("#authTitle").textContent = registering ? "Criar sua conta" : "Entrar no ritmo";
+  $("#authTagline").textContent = registering ? "Crie sua conta para começar a organizar sua rotina." : "Entre na sua conta para acessar suas tarefas.";
+  $("#authConfirmRow").classList.toggle("hidden", !registering);
+  $("#passwordUnlockBtn span").textContent = registering ? "Criar conta" : "Entrar";
+  $("#authModeToggle").textContent = registering ? "Já tenho uma conta" : "Ainda não tenho conta";
+  $("#authMessage").textContent = "";
+}
+
+async function submitAuth(event) {
+  event.preventDefault();
+  await fsReady;
+  const email = $("#authEmail").value.trim();
+  const password = $("#appPassword").value;
+  const button = $("#passwordUnlockBtn");
+  if (!fbAuth || !window.__fbModular) {
+    setAuthMessage("O serviço de contas ainda não está disponível.", true);
+    return;
+  }
+  button.disabled = true;
+  button.querySelector("span").textContent = "Entrando...";
+  setAuthMessage("", false);
+  try {
+    await window.__fbModular.signInWithEmailAndPassword(fbAuth, email, password);
+  } catch (error) {
+    console.error("Auth error:", error);
+    setAuthMessage(authErrorMessage(error), true);
+    button.disabled = false;
+    button.querySelector("span").textContent = "Entrar";
+  }
+}
+
+async function completeUnlock(user) {
+  if (!user || (authUser && authUser.uid === user.uid && passwordReady)) return;
+  // Troca de conta (ou primeiro login): zera os travas de hidratação e o cache
+  // de eco, que são por sessão. Sem isso, o estado local vazio da conta nova
+  // podia ser gravado por cima dos dados dela na nuvem antes de eles chegarem.
+  if (!authUser || authUser.uid !== user.uid) resetSyncGuards();
+
+  const isNewUser = prepareLocalStateForUser(user.uid);
+  authUser = user;
+  passwordReady = true;
+  await fsReady;
+  // Limpeza única de conta: o marcador PRECISA ficar na nuvem. Quando ele vivia
+  // só no localStorage, cada navegador/aparelho novo (ou depois de limpar dados
+  // do site) achava que a limpeza ainda não tinha sido feita e apagava TUDO da
+  // conta na nuvem de novo — foi isso que fez os dados sumirem entre navegadores.
+  if (EMPTY_ACCOUNT_EMAILS.has((user.email || "").toLowerCase()) && !localStorage.getItem("ritmo-empty-account-clean-v1:" + user.uid)) {
+    let skipCleanup = false;
+    try {
+      const flags = await fsPull(ACCOUNT_FLAGS_ROW_ID);
+      skipCleanup = Boolean(flags && flags.emptyAccountCleaned);
+      // Segunda trava, e a mais importante: se a conta JÁ TEM dados na nuvem,
+      // ela não é mais uma conta "vazia" — apagar aqui destruiria o trabalho do
+      // usuário. Só limpa conta comprovadamente sem nada.
+      if (!skipCleanup) {
+        const existing = await Promise.all(
+          [STATE_ROW_ID, FINANCE_ROW_ID, STUDIES_ROW_ID, HEALTH_ROW_ID].map((id) => fsPull(id))
+        );
+        if (existing.some((doc) => doc !== null && doc !== undefined)) skipCleanup = true;
+      }
+    } catch (error) {
+      // Sem certeza do estado da nuvem: NÃO apaga nada (falha para o lado seguro).
+      console.warn("Não foi possível verificar o estado da conta:", error);
+      skipCleanup = true;
+    }
+    if (!skipCleanup) {
+      preserveLegacyState();
+      await clearUserDataForAccount();
+      resetCurrentUserData();
+      await fsSet(ACCOUNT_FLAGS_ROW_ID, { emptyAccountCleaned: true, at: new Date().toISOString() });
+    }
+    localStorage.setItem("ritmo-empty-account-clean-v1:" + user.uid, "true");
+  }
+  const isAdmin = ADMIN_EMAILS.has((user.email || "").toLowerCase());
+  document.body.dataset.role = isAdmin ? "admin" : "user";
+  if (isNewUser && isAdmin && localStorage.getItem(LEGACY_STATE_KEY) && !(await fsPull(STATE_ROW_ID))) {
+    if (confirm("Encontramos dados antigos neste navegador. Deseja importá-los para esta conta?")) {
+      restoreLegacyState();
+    }
+  }
+  $("#authOverlay")?.classList.add("hidden");
+  $("#userName").textContent = user.email || "Ritmo";
+  render();
+  listenToFirestore();
+  seedFirestoreFromLocal();
+  updateSyncIndicator(true, "Conectado");
+}
+
+function prepareLocalStateForUser(uid) {
+  const userReadyKey = "ritmo-user-ready-v1:" + uid;
+  let isNewUser = false;
+  if (!localStorage.getItem(userReadyKey)) {
+    isNewUser = true;
+    preserveLegacyState();
+    tasks = [];
+    userBuckets = sanitizeBuckets(structuredClone(DEFAULT_BUCKETS));
+    financeState = defaultFinanceState();
+    studiesState = defaultStudiesState();
+    healthState = defaultHealthState();
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(BUCKETS_STORAGE_KEY);
+    localStorage.removeItem(FINANCE_STORAGE_KEY);
+    localStorage.removeItem(STUDIES_STORAGE_KEY);
+    localStorage.removeItem(HEALTH_STORAGE_KEY);
+    localStorage.setItem(userReadyKey, "true");
+  }
+  localStorage.setItem(AUTH_LOCAL_UID_KEY, uid);
+  return isNewUser;
+}
+
+function preserveLegacyState() {
+  if (localStorage.getItem(LEGACY_STATE_KEY)) return;
+  try {
+    localStorage.setItem(LEGACY_STATE_KEY, JSON.stringify({ tasks, userBuckets, financeState, studiesState, healthState }));
+  } catch (error) {
+    console.warn("Não foi possível preservar os dados locais antigos:", error);
+  }
+}
+
+function resetCurrentUserData() {
+  tasks = [];
+  userBuckets = sanitizeBuckets(structuredClone(DEFAULT_BUCKETS));
+  financeState = defaultFinanceState();
+  studiesState = defaultStudiesState();
+  healthState = defaultHealthState();
+  localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(BUCKETS_STORAGE_KEY);
+  localStorage.removeItem(FINANCE_STORAGE_KEY);
+  localStorage.removeItem(STUDIES_STORAGE_KEY);
+  localStorage.removeItem(HEALTH_STORAGE_KEY);
+}
+
+async function clearUserDataForAccount() {
+  if (!fsDb || !window.__fbModular || !authUser) return;
+  await Promise.all([STATE_ROW_ID, FINANCE_ROW_ID, STUDIES_ROW_ID, HEALTH_ROW_ID].map((id) => {
+    const ref = fsDoc(id);
+    return ref ? window.__fbModular.deleteDoc(ref).catch(() => {}) : Promise.resolve();
+  }));
+}
+
+function restoreLegacyState() {
+  try {
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_STATE_KEY) || "null");
+    if (!legacy) return;
+    tasks = Array.isArray(legacy.tasks) ? legacy.tasks.map(normalizeTask) : [];
+    userBuckets = sanitizeBuckets(legacy.userBuckets || structuredClone(DEFAULT_BUCKETS));
+    financeState = normalizeFinance(legacy.financeState || defaultFinanceState());
+    studiesState = normalizeStudies(legacy.studiesState || defaultStudiesState());
+    healthState = normalizeHealth(legacy.healthState || defaultHealthState());
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+    localStorage.setItem(BUCKETS_STORAGE_KEY, JSON.stringify(userBuckets));
+    localStorage.setItem(FINANCE_STORAGE_KEY, JSON.stringify(financeState));
+    localStorage.setItem(STUDIES_STORAGE_KEY, JSON.stringify(studiesState));
+    localStorage.setItem(HEALTH_STORAGE_KEY, JSON.stringify(healthState));
+    renderCustomListsNav();
+    render();
+  } catch (error) {
+    console.warn("Não foi possível importar o backup local:", error);
+  }
+}
+
+async function initFirebaseAuth() {
+  await fsReady;
+  if (!fbAuth || !window.__fbModular) {
+    setAuthMessage("Não foi possível iniciar o serviço de contas.", true);
+    return;
+  }
+  window.__fbModular.onAuthStateChanged(fbAuth, (user) => {
+    if (user) {
+      completeUnlock(user);
+    } else {
+      authUser = null;
+      passwordReady = false;
+      fsUnsubscribeAll();
+      resetSyncGuards();
+      $("#authOverlay")?.classList.remove("hidden");
+      updateSyncIndicator(false, "Entre para sincronizar");
+    }
+  });
+}
+
+// Migração única: quando um documento do Firestore ainda não existe (backend
+// novo), copia os dados que já estavam salvos localmente (localStorage) para
+// ele. Isso transporta o que estava no Supabase por meio do cache local.
+function seedFirestoreFromLocal() {
+  if (!fsDb) return;
+  const seeds = [
+    { id: STATE_ROW_ID, data: { tasks, user_buckets: userBuckets } },
+    { id: FINANCE_ROW_ID, data: financeState },
+    { id: STUDIES_ROW_ID, data: studiesState },
+    { id: HEALTH_ROW_ID, data: healthState }
+  ];
+  seeds.forEach((s) => {
+    window.__fbModular.getDoc(fsDoc(s.id)).then((snap) => {
+      // Só migra se o servidor CONFIRMOU que o documento não existe. Se a leitura
+      // veio do cache (offline/conexão instável), "não existe" pode ser mentira —
+      // e gravar aqui apagaria os dados reais da conta assim que voltasse a rede.
+      if (snap.metadata && snap.metadata.fromCache) return;
+      if (!snap.exists()) {
+        fsSet(s.id, s.data).catch((e) => console.warn("Seed doc " + s.id + " falhou:", e));
+        updateSyncIndicator(true, "Migrando dados...");
+      }
+    }).catch(() => {});
+  });
+}
+
+initWeatherEvents();
+$("#dateLabel").textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+$$(".nav-item").forEach((button) => button.addEventListener("click", () => {
+  currentView = button.dataset.view;
+  currentBucket = button.dataset.bucket || null;
+  currentFilter = "all";
+  if (button.dataset.view === "finance") financeJustEntered = true;
+  if (button.dataset.view === "health") healthJustEntered = true;
+  render();
+  $(".sidebar").classList.remove("open");
+}));
+$$(".filter").forEach((button) => button.addEventListener("click", () => { currentFilter = button.dataset.filter; render(); }));
+$$(".new-task-trigger").forEach((button) => button.addEventListener("click", () => openTaskModal()));
+$("#quickAddBtn").addEventListener("click", addQuickTask);
+$("#quickTaskInput").addEventListener("keydown", (event) => { if (event.key === "Enter") addQuickTask(); });
+$("#taskForm").addEventListener("submit", submitTask);
+$("#closeModalBtn").addEventListener("click", closeTaskModal);
+$("#cancelBtn").addEventListener("click", closeTaskModal);
+$("#deleteTaskBtn").addEventListener("click", deleteTask);
+$("#taskGoogleCalBtn")?.addEventListener("click", openGoogleCalendarForCurrentTask);
+$("#addStepBtn").addEventListener("click", addStep);
+$("#newStepInput").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); addStep(); } });
+$("#modalBackdrop").addEventListener("click", (event) => { if (event.target === event.currentTarget) closeTaskModal(); });
+$("#menuBtn").addEventListener("click", () => $(".sidebar").classList.toggle("open"));
+$("#exportBtn").addEventListener("click", exportTasks);
+
+$("#addFixedBtn")?.addEventListener("click", () => addFinanceEntry("fixed"));
+$("#addVariableBtn")?.addEventListener("click", () => addFinanceEntry("variable"));
+$("#newMonthBtn")?.addEventListener("click", addNextMonth);
+$("#openBoardBtn")?.addEventListener("click", openFinanceBoard);
+$("#closeBoardBtn")?.addEventListener("click", closeFinanceBoard);
+$("#financeBoardBackdrop")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeFinanceBoard(); });
+$("#closeInvestmentDetailsBtn")?.addEventListener("click", closeInvestmentDetails);
+$("#cancelInvestmentDetailsBtn")?.addEventListener("click", closeInvestmentDetails);
+$("#deleteInvestmentDetailsBtn")?.addEventListener("click", deleteActiveInvestment);
+$("#investmentDetailsForm")?.addEventListener("submit", saveInvestmentDetails);
+$("#investmentDetailsBackdrop")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeInvestmentDetails(); });
+$("#boardDeleteBtn")?.addEventListener("click", () => { if (boardMonthKey) deleteFinanceMonth(boardMonthKey); });
+$("#boardGoalInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addBoardGoal(); } });
+const boardAddBtns = document.querySelectorAll(".board-add-btn");
+if (boardAddBtns[0]) boardAddBtns[0].addEventListener("click", addBoardGoal);
+if (boardAddBtns[1]) boardAddBtns[1].addEventListener("click", addBoardCheck);
+$("#boardCheckInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addBoardCheck(); } });
+$("#boardDescText")?.addEventListener("input", () => {
+  const m = boardMonth();
+  if (!m) return;
+  m.description = $("#boardDescText").value;
+  $("#boardDescMeta").textContent = m.description.length + " caracteres";
+  saveFinanceSoon();
+});
+$("#finIncomeInput")?.addEventListener("input", () => {
+  const m = financeActiveMonth();
+  if (!isMonthEditable(m)) return;
+  m.income = parseMoney($("#finIncomeInput").value);
+  saveFinanceSoon();
+});
+$("#finIncomeInput")?.addEventListener("blur", () => {
+  $("#finIncomeInput").value = moneyInputDisplay(financeActiveMonth().income);
+  renderFinanceSummary();
+});
+$("#finIncomeInput")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") $("#finIncomeInput").blur();
+});
+
+$("#newListBtn")?.addEventListener("click", openNewListModal);
+$("#closeListModalBtn")?.addEventListener("click", closeNewListModal);
+$("#cancelListModalBtn")?.addEventListener("click", closeNewListModal);
+$("#newListForm")?.addEventListener("submit", submitNewList);
+$("#deleteListBtn")?.addEventListener("click", deleteCurrentList);
+$("#listModalBackdrop")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeNewListModal(); });
+
+$("#calPrevMonthBtn")?.addEventListener("click", () => {
+  calCurrentDate.setMonth(calCurrentDate.getMonth() - 1);
+  renderCalendar();
+});
+$("#calNextMonthBtn")?.addEventListener("click", () => {
+  calCurrentDate.setMonth(calCurrentDate.getMonth() + 1);
+  renderCalendar();
+});
+$("#calTodayBtn")?.addEventListener("click", () => {
+  calCurrentDate = new Date();
+  calSelectedDate = today();
+  render();
+});
+
+$$(".emoji-pill").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    $$(".emoji-pill").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    $("#listEmojiInput").value = btn.dataset.emoji;
+  });
+});
+$("#listEmojiInput")?.addEventListener("input", (e) => {
+  const val = e.target.value;
+  $$(".emoji-pill").forEach((b) => b.classList.toggle("active", b.dataset.emoji === val));
+});
+
+$("#passwordForm")?.addEventListener("submit", submitAuth);
+$("#logoutBtn")?.addEventListener("click", async () => {
+  if (fbAuth && window.__fbModular) await window.__fbModular.signOut(fbAuth);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    if (!$("#modalBackdrop").classList.contains("hidden")) closeTaskModal();
+    if (!$("#listModalBackdrop").classList.contains("hidden")) closeNewListModal();
+  }
+});
+
+syncBucketsWithTasks();
+renderCustomListsNav();
+ensureCurrentMonth();
+updateFinanceNavCount();
+updateHealthNavCount();
+updateStudiesNavCount();
+updateReviewTabBadge();
+render();
+initFirebaseAuth();
+
+// Pedir permissão para lembretes/alarmes do navegador
+if ("Notification" in window && Notification.permission === "default") {
+  setTimeout(() => {
+    try { Notification.requestPermission(); } catch (e) {}
+  }, 3000);
+}
+
+// Iniciar verificação de alarmes e lembretes em segundo plano
+setInterval(checkAlarmsAndReminders, 30000);
+checkAlarmsAndReminders();
+
+function scheduleNextMidnight() {
+  const nowDate = new Date();
+  const next = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + 1, 0, 0, 1);
+  const delay = next.getTime() - nowDate.getTime();
+  setTimeout(() => {
+    runDayRollover();
+    render();
+    scheduleNextMidnight();
+  }, delay);
+}
+scheduleNextMidnight();
+

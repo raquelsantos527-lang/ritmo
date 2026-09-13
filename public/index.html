@@ -1,0 +1,908 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#ec4899" />
+    <meta name="description" content="Organize suas tarefas, metas e prioridades com foco total. Seu espaço pessoal de produtividade e foco." />
+    <meta name="keywords" content="produtividade, tarefas, TODO, foco, planejamento" />
+    <meta name="author" content="Ritmo" />
+    
+    <!-- PWA Meta Tags -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Ritmo" />
+    <link rel="manifest" href="manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect fill='%23ec4899' width='192' height='192'/><text x='96' y='120' font-size='100' font-weight='bold' fill='white' text-anchor='middle' font-family='Fraunces'>r</text></svg>" />
+    <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'><rect fill='%23ec4899' width='180' height='180' rx='40'/><text x='90' y='110' font-size='90' font-weight='bold' fill='white' text-anchor='middle' font-family='Fraunces'>r</text></svg>" />
+    
+    <title>Ritmo — seu espaço de produtividade</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Navegação principal">
+        <a class="brand" href="#hoje" aria-label="Ritmo, início">
+          <span class="brand-mark">r</span>
+          <span>ritmo</span>
+        </a>
+
+        <nav class="nav-list">
+          <div class="nav-group">
+            <span class="nav-section-title">Visões</span>
+            <button class="nav-item active" data-view="today"><span>☀</span> <span class="nav-label">Hoje</span> <b class="count-badge" id="todayCount">0</b></button>
+            <button class="nav-item" data-view="all"><span>✓</span> <span class="nav-label">Meu painel</span> <b class="count-badge" id="allCount">0</b></button>
+            <button class="nav-item" data-view="week"><span>▦</span> <span class="nav-label">Esta semana</span> <b class="count-badge" id="weekCount">0</b></button>
+            <button class="nav-item" data-view="calendar"><span>📅</span> <span class="nav-label">Calendário</span> <b class="count-badge" id="calendarCount">0</b></button>
+            <button class="nav-item finance-nav" data-view="finance"><span class="finance-r">R</span> <span class="nav-label">Finanças</span> <b class="count-badge" id="financeCount">0</b></button>
+            <button class="nav-item studies-nav" data-view="studies"><span class="studies-r">r</span> <span class="nav-label">Estudos</span> <b class="count-badge" id="studiesCount">0</b></button>
+          </div>
+
+          <div class="nav-group">
+            <div class="nav-group-header">
+              <span class="nav-section-title">Minhas Listas</span>
+              <button class="add-list-btn" id="newListBtn" title="Criar nova lista" aria-label="Criar nova lista">+</button>
+            </div>
+            <div class="nav-sublist" id="customListsNav">
+            </div>
+          </div>
+        </nav>
+
+        <div class="sidebar-bottom">
+          <div class="user-profile-row" id="userProfileRow">
+            <img class="user-avatar" id="userAvatar" src="" alt="Avatar" />
+            <div class="user-info">
+              <span class="user-name" id="userName">Ritmo</span>
+              <span class="sync-status" id="syncStatus"><span class="sync-dot"></span> Sincronizado</span>
+            </div>
+            <button class="logout-btn" id="logoutBtn" title="Sair da conta" aria-label="Sair">⎋</button>
+          </div>
+          <button class="plain-button" id="exportBtn">⇩ Exportar meus dados</button>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <button class="mobile-menu" id="menuBtn" aria-label="Abrir menu">☰</button>
+          <div>
+            <p class="eyebrow" id="dateLabel"></p>
+            <h1 id="pageTitle">Seu foco de hoje</h1>
+          </div>
+          <button class="primary-button new-task-trigger">+ Nova tarefa</button>
+        </header>
+
+        <section class="focus-card" id="focusCard">
+          <div class="focus-copy">
+            <span class="focus-label">RITMO DO DIA</span>
+            <h2><span id="completedToday">0</span> de <span id="plannedToday">0</span> tarefas concluídas</h2>
+            <p id="encouragement">Escolha uma tarefa importante e comece com poucos minutos.</p>
+          </div>
+          <div class="progress-ring" id="progressRing" aria-label="Progresso de hoje"><span id="progressPercent">0%</span></div>
+        </section>
+
+        <section class="weather-card" id="weatherCard" aria-labelledby="weatherTitle">
+          <div class="weather-card-header">
+            <div>
+              <span class="weather-eyebrow">AGORA</span>
+              <h2 id="weatherTitle">Previsão do tempo</h2>
+              <p id="weatherLocationLabel">Informe uma cidade ou use sua localização.</p>
+            </div>
+            <span class="weather-header-icon">☼</span>
+          </div>
+          <div class="weather-search-row">
+            <input id="weatherCityInput" type="text" placeholder="Ex.: São Paulo" autocomplete="address-level2" />
+            <button type="button" id="weatherSearchBtn">Buscar</button>
+            <button type="button" class="weather-location-btn" id="weatherLocationBtn" title="Usar minha localização" aria-label="Usar minha localização">⌖</button>
+          </div>
+          <p class="weather-status" id="weatherStatus" role="status"></p>
+          <div class="weather-current hidden" id="weatherCurrent">
+            <div class="weather-current-main"><span id="weatherCurrentIcon">☀</span><strong><span id="weatherTemperature">--</span>°</strong><div><b id="weatherCondition">--</b><small>Sensação de <span id="weatherFeelsLike">--</span>°</small></div></div>
+            <div class="weather-current-meta"><span>Umidade <b id="weatherHumidity">--</b>%</span><span>Chuva <b id="weatherRainProbability">--</b>%</span></div>
+          </div>
+          <div class="weather-forecast hidden" id="weatherForecast"></div>
+          <p class="weather-credit">Dados meteorológicos: AccuWeather</p>
+        </section>
+
+        <!-- Seção do Calendário Integrado -->
+        <section class="calendar-section hidden" id="calendarSection">
+          <div class="calendar-card">
+            <div class="calendar-header">
+              <h2 id="calendarMonthLabel">Agosto 2026</h2>
+              <div class="calendar-nav">
+                <button class="cal-nav-btn" id="calPrevMonthBtn" aria-label="Mês anterior">‹</button>
+                <button class="cal-today-btn" id="calTodayBtn">Hoje</button>
+                <button class="cal-nav-btn" id="calNextMonthBtn" aria-label="Próximo mês">›</button>
+              </div>
+            </div>
+            <div class="calendar-weekdays">
+              <span>Dom</span><span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span>
+            </div>
+            <div class="calendar-grid" id="calendarGrid"></div>
+          </div>
+        </section>
+
+        <section class="quick-add" aria-label="Adicionar tarefa rapidamente">
+          <span>+</span>
+          <input id="quickTaskInput" type="text" placeholder="O que você quer realizar?" autocomplete="off" />
+          <button id="quickAddBtn">Adicionar</button>
+        </section>
+
+        <section class="task-area">
+          <div class="section-heading">
+            <div>
+              <div class="heading-title-row">
+                <h2 id="listTitle">Prioridades de hoje</h2>
+                <button class="delete-list-btn hidden" id="deleteListBtn" title="Excluir esta lista">Excluir lista</button>
+              </div>
+              <p id="listSubtitle">Organize o essencial antes do urgente.</p>
+            </div>
+            <div class="filter-wrap" id="filterWrap">
+              <button class="filter active" data-filter="all">Todas</button>
+              <button class="filter" data-filter="high">Prioridade</button>
+              <button class="filter" data-filter="done">Concluídas</button>
+            </div>
+          </div>
+          <div id="taskList" class="task-list"></div>
+          <div class="empty-state hidden" id="emptyState">
+            <span>✦</span>
+            <h3>Nada por aqui ainda</h3>
+            <p>Use o campo acima ou crie uma nova tarefa.</p>
+          </div>
+        </section>
+
+        <!-- Aba Financeira (Ritmo verde) -->
+        <section class="finance-section hidden" id="financeSection" aria-label="Aba financeira">
+          <div class="finance-top">
+            <div class="finance-brand">
+              <span class="finance-r">R</span>
+              <div>
+                <h2 id="financeMonthTitle">Agosto 2026</h2>
+                <p id="financeMonthSubtitle">Ritmo das suas finanças.</p>
+              </div>
+            </div>
+            <div class="finance-top-right">
+              <div class="month-chips" id="monthChips"></div>
+              <div class="finance-top-actions">
+                <button type="button" class="new-month-btn" id="openBoardBtn" title="Metas, checklist e descrição do mês">🗒 Quadro do mês</button>
+                <button type="button" class="new-month-btn" id="newMonthBtn" title="Adicionar o próximo mês">＋ Novo mês</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="finance-summary">
+            <div class="fin-card fin-income">
+              <span class="fin-label">Renda do mês</span>
+              <input type="text" class="fin-money-input" id="finIncomeInput" inputmode="decimal" />
+            </div>
+            <div class="fin-card">
+              <span class="fin-label">Gastos&nbsp;fixos</span>
+              <strong class="fin-value" id="finFixedTotal">R$ 0,00</strong>
+            </div>
+            <div class="fin-card">
+              <span class="fin-label">Gastos&nbsp;variáveis</span>
+              <strong class="fin-value" id="finVariableTotal">R$ 0,00</strong>
+            </div>
+            <div class="fin-card fin-balance">
+              <span class="fin-label">Total do mês</span>
+              <strong class="fin-value" id="finTotal">R$ 0,00</strong>
+            </div>
+            <div class="fin-card fin-remain">
+              <span class="fin-label">O que sobra</span>
+              <strong class="fin-value" id="finRemain">R$ 0,00</strong>
+            </div>
+          </div>
+
+          <div class="finance-grid">
+            <div class="spreadsheet">
+              <div class="sheet-head">
+                <h3>Gastos fixos</h3>
+                <button class="add-row-btn" id="addFixedBtn">+ Adicionar</button>
+              </div>
+              <table class="fin-table">
+                <thead>
+                  <tr><th class="col-name">Descrição</th><th class="col-value">Valor</th><th class="col-paid">Pago</th><th class="col-del"></th></tr>
+                </thead>
+                <tbody id="fixedRows"></tbody>
+              </table>
+            </div>
+            <div class="spreadsheet">
+              <div class="sheet-head">
+                <h3>Gastos variáveis</h3>
+                <button class="add-row-btn" id="addVariableBtn">+ Adicionar</button>
+              </div>
+              <table class="fin-table">
+                <thead>
+                  <tr><th class="col-name">Descrição</th><th class="col-value">Valor</th><th class="col-paid">Pago</th><th class="col-del"></th></tr>
+                </thead>
+                <tbody id="variableRows"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="finance-chart-wrap">
+            <div class="chart-card">
+              <div class="chart-head">
+                <h3>Distribuição de gastos</h3>
+                <span id="chartLegend"></span>
+              </div>
+              <div class="chart-bars" id="finBarChart"></div>
+            </div>
+            <div class="chart-card donut-card">
+              <div class="chart-head"><h3>Fixo × Variável</h3></div>
+              <div class="donut-wrap">
+                <div class="donut" id="finDonut"></div>
+                <div class="donut-center"><span id="donutTotalLabel">R$ 0</span><small>gastos</small></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="investments-card">
+            <div class="sheet-head"><h3>Investimentos &amp; Metas</h3></div>
+            <div class="invest-grid" id="investGrid"></div>
+          </div>
+
+          <div class="archive-card">
+            <div class="sheet-head"><h3>Meses anteriores (arquivados)</h3></div>
+            <div id="archiveList" class="archive-list"></div>
+          </div>
+        </section>
+
+        <!-- Aba Estudos (r amarelo) -->
+        <section class="studies-section hidden" id="studiesSection" aria-label="Aba estudos">
+          <div class="studies-tabs" id="studiesTabs" role="tablist">
+            <button type="button" class="studies-tab active" data-studies-tab="tasks" role="tab">📚 Tarefas</button>
+            <button type="button" class="studies-tab" data-studies-tab="reviews" role="tab">🔁 Revisões <b class="count-badge hidden" id="reviewsTabBadge">0</b></button>
+            <button type="button" class="studies-tab" data-studies-tab="pomodoro" role="tab">🍅 Pomodoro</button>
+            <button type="button" class="studies-tab" data-studies-tab="edital" role="tab">🎯 Edital</button>
+            <button type="button" class="studies-tab" data-studies-tab="stats" role="tab">📊 Estatísticas</button>
+            <button type="button" class="studies-tab" data-studies-tab="notes" role="tab">📝 Notas</button>
+          </div>
+
+          <div class="studies-panel" id="studiesPanelTasks">
+            <div class="studies-top">
+              <div class="studies-brand">
+                <span class="studies-r lg">r</span>
+                <div>
+                  <h2>Estudos</h2>
+                  <p id="studiesSubtitle">Planeje sua rotina com as etapas Conhecimento, Reconhecimento e Solidificação.</p>
+                </div>
+              </div>
+              <div class="studies-top-actions">
+                <button type="button" class="new-month-btn" id="addStudiesSubjectBtn" title="Adicionar matéria">＋ Matéria</button>
+              </div>
+            </div>
+
+            <div class="studies-subjects-row" id="studiesSubjectsRow"></div>
+
+            <div class="quick-add studies-quick-add" aria-label="Adicionar tarefa de estudo rapidamente">
+              <span>+</span>
+              <input id="studiesQuickInput" type="text" placeholder="O que você quer estudar? (ex.: Artigo 5º da CF)" autocomplete="off" />
+              <button id="studiesQuickAddBtn">Adicionar</button>
+            </div>
+
+            <div class="task-area">
+              <div class="section-heading">
+                <div>
+                  <div class="heading-title-row">
+                    <h2 id="studiesListTitle">Tarefas de estudo</h2>
+                  </div>
+                  <p id="studiesListSubtitle">Cada tarefa vira um checklist de 3 etapas. Elas aparecem no calendário pela data agendada.</p>
+                </div>
+                <div class="filter-wrap" id="studiesFilterWrap">
+                  <button class="filter active" data-studies-filter="all">Todas</button>
+                  <button class="filter" data-studies-filter="pending">Pendentes</button>
+                  <button class="filter" data-studies-filter="done">Concluídas</button>
+                </div>
+              </div>
+              <div id="studiesTaskList" class="task-list"></div>
+              <div class="empty-state hidden" id="studiesEmptyState">
+                <span>📚</span>
+                <h3>Nenhuma tarefa de estudo</h3>
+                <p>Use o campo acima para planejar sua primeira matéria com etapas.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="studies-panel hidden" id="studiesPanelReviews">
+            <div class="studies-top">
+              <div class="studies-brand">
+                <span class="studies-r lg">r</span>
+                <div>
+                  <h2>Revisão espaçada</h2>
+                  <p>Cadastre o que estudou e o Ritmo monta o cronograma de revisões (1, 7, 15, 30, 60 dias).</p>
+                </div>
+              </div>
+              <div class="studies-top-actions">
+                <button type="button" class="new-month-btn" id="newReviewTopicBtn" title="Novo tópico">＋ Tópico</button>
+              </div>
+            </div>
+
+            <div class="stats-grid">
+              <div class="stat-card">
+                <span class="stat-label">Hoje</span>
+                <b id="reviewStatToday">0</b>
+                <span class="stat-sub" id="reviewStatTodaySub">Nenhuma pendente</span>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Atrasadas</span>
+                <b id="reviewStatOverdue">0</b>
+                <span class="stat-sub" id="reviewStatOverdueSub">Tudo em dia 🎉</span>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Próximos 7 dias</span>
+                <b id="reviewStatWeek">0</b>
+                <span class="stat-sub">revisões previstas</span>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Tópicos</span>
+                <b>📚</b>
+                <span class="stat-sub" id="reviewStatTopics">0 tópicos cadastrados</span>
+              </div>
+            </div>
+
+            <div class="filter-wrap" id="reviewFilterWrap">
+              <button class="filter active" data-review-filter="today">Hoje</button>
+              <button class="filter" data-review-filter="overdue">Atrasadas</button>
+              <button class="filter" data-review-filter="week">Próximos 7 dias</button>
+              <button class="filter" data-review-filter="all">Todos os tópicos</button>
+              <button class="filter" data-review-filter="completed">Concluídos</button>
+            </div>
+
+            <div id="reviewContentArea" class="review-content-area"></div>
+          </div>
+
+          <div class="studies-panel hidden" id="studiesPanelPomodoro">
+            <div class="pomo-card">
+              <div class="pomo-head">
+                <span class="studies-r lg">r</span>
+                <div>
+                  <h2>Pomodoro Foco</h2>
+                  <p>25 minutos de concentração, 5 de pausa. Use a técnica para estudar com ritmo.</p>
+                </div>
+              </div>
+              <div class="pomo-modes">
+                <button type="button" class="pomo-mode active" data-pomo-mode="work">Foco (25m)</button>
+                <button type="button" class="pomo-mode" data-pomo-mode="short">Pausa (5m)</button>
+              </div>
+              <div class="pomo-timer-wrap">
+                <div class="pomo-ring" id="pomoRing"><span id="pomoTimerDisplay">25:00</span></div>
+                <p class="pomo-status" id="pomoStatusLabel">Pronto para iniciar</p>
+              </div>
+              <div class="pomo-actions">
+                <button type="button" class="primary-button" id="pomoToggleBtn">Iniciar Ciclo</button>
+                <button type="button" class="secondary-button" id="pomoResetBtn">Reiniciar</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="studies-panel hidden" id="studiesPanelStats">
+            <div class="studies-top">
+              <div class="studies-brand">
+                <span class="studies-r lg">r</span>
+                <div>
+                  <h2>Estatísticas</h2>
+                  <p>Seu progresso de estudo, sessões de foco e sequência de dias.</p>
+                </div>
+              </div>
+            </div>
+            <div class="stats-grid">
+              <div class="stat-card">
+                <span class="stat-label">Hoje</span>
+                <b id="statPomosToday">0</b>
+                <span class="stat-sub" id="statMinutesToday">0 min focados hoje</span>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Últimos 7 dias</span>
+                <b id="statPomosWeek">0</b>
+                <span class="stat-sub" id="statMinutesWeek">0 min focados na semana</span>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Sequência</span>
+                <b id="statStreak">0</b>
+                <span class="stat-sub" id="statStreakLabel">dias seguidos</span>
+              </div>
+              <div class="stat-card">
+                <span class="stat-label">Progresso geral</span>
+                <b>✓</b>
+                <span class="stat-sub" id="statTasksDone">0/0 tarefas concluídas</span>
+              </div>
+            </div>
+            <div class="health-card">
+              <div class="health-card-head"><div><h3>Sessões de foco na semana</h3><span class="health-sub">Pomodoros concluídos por dia</span></div></div>
+              <div class="stat-week-chart" id="statWeekChart"></div>
+            </div>
+            <div class="health-card">
+              <div class="health-card-head"><div><h3>Progresso por matéria</h3><span class="health-sub">Etapas concluídas em relação ao total</span></div></div>
+              <div class="stat-subjects" id="statSubjects"></div>
+            </div>
+          </div>
+
+          <div class="studies-panel hidden" id="studiesPanelNotes">
+            <div class="studies-top">
+              <div class="studies-brand">
+                <span class="studies-r lg">r</span>
+                <div>
+                  <h2>Notas</h2>
+                  <p>Anote ideias, dúvidas e resumos rápidos por matéria.</p>
+                </div>
+              </div>
+            </div>
+            <div class="note-editor">
+              <select id="noteSubjectSelect"><option value="">Geral</option></select>
+              <textarea id="noteTextInput" placeholder="Escreva sua anotação..." maxlength="2000"></textarea>
+              <button type="button" class="primary-button" id="noteSaveBtn">Salvar anotação</button>
+            </div>
+            <div class="notes-list" id="notesList"></div>
+          </div>
+
+          <div class="studies-panel hidden" id="studiesPanelEdital">
+            <div class="edital-card">
+              <div class="pomo-head">
+                <span class="studies-r lg">r</span>
+                <div>
+                  <h2>Edital com IA</h2>
+                  <p>Anexe o edital (imagem ou texto) e a IA extrai os tópicos que mais caem, já prontos para virar tarefas.</p>
+                </div>
+              </div>
+
+              <div class="edital-context-row">
+                <input type="text" id="editalConcursoInput" placeholder="Concurso / cargo (opcional)" maxlength="120" />
+                <input type="text" id="editalBancaInput" placeholder="Banca organizadora (opcional)" maxlength="80" />
+              </div>
+
+              <div class="edital-dropzone" id="editalDropzone">
+                <input type="file" id="editalFileInput" accept=".txt,image/*" multiple hidden />
+                <button type="button" class="secondary-button" id="editalAttachBtn">📎 Anexar edital (imagem ou .txt)</button>
+                <div class="edital-file-chips" id="editalFileChips"></div>
+              </div>
+
+              <details class="edital-paste-details">
+                <summary>Ou cole o texto do edital</summary>
+                <textarea id="editalTextInput" class="edital-textarea" placeholder="Cole aqui o conteúdo programático ou a tabela de quantidade de questões por matéria..." maxlength="24000"></textarea>
+              </details>
+
+              <button type="button" class="primary-button" id="editalAnalyzeBtn">✨ Analisar com IA</button>
+              <div class="edital-loading hidden" id="editalLoading">Lendo o edital e mapeando os tópicos que mais caem…</div>
+
+              <div class="edital-result hidden" id="editalResult"></div>
+
+              <div class="edital-topics-actions hidden" id="editalTopicsActions">
+                <button type="button" class="secondary-button" id="editalSelectAllBtn">Selecionar todos</button>
+                <button type="button" class="primary-button" id="editalAddTopicsBtn">＋ Adicionar selecionados como tarefas</button>
+              </div>
+              <div class="edital-topics" id="editalTopics"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="modal-backdrop hidden" id="listModalBackdrop">
+      <section class="task-modal list-modal" role="dialog" aria-modal="true" aria-labelledby="listModalTitle">
+        <div class="modal-header">
+          <h2 id="listModalTitle">Nova lista</h2>
+          <button class="icon-button" id="closeListModalBtn" aria-label="Fechar">×</button>
+        </div>
+        <form id="newListForm">
+          <label for="listEmojiInput">Ícone da lista
+            <div class="emoji-picker-container">
+              <input id="listEmojiInput" maxlength="4" value="📁" class="emoji-main-input" />
+              <div class="emoji-presets" id="emojiPresets">
+                <button type="button" class="emoji-pill active" data-emoji="📁">📁</button>
+                <button type="button" class="emoji-pill" data-emoji="💼">💼</button>
+                <button type="button" class="emoji-pill" data-emoji="📚">📚</button>
+                <button type="button" class="emoji-pill" data-emoji="🎯">🎯</button>
+                <button type="button" class="emoji-pill" data-emoji="💡">💡</button>
+                <button type="button" class="emoji-pill" data-emoji="🏠">🏠</button>
+                <button type="button" class="emoji-pill" data-emoji="🛒">🛒</button>
+                <button type="button" class="emoji-pill" data-emoji="🌿">🌿</button>
+                <button type="button" class="emoji-pill" data-emoji="⭐">⭐</button>
+                <button type="button" class="emoji-pill" data-emoji="✈️">✈️</button>
+                <button type="button" class="emoji-pill" data-emoji="💰">💰</button>
+                <button type="button" class="emoji-pill" data-emoji="👤">👤</button>
+              </div>
+            </div>
+          </label>
+          <label for="newListNameInput">Nome da lista
+            <input id="newListNameInput" required maxlength="36" placeholder="Ex.: Trabalho, Finanças, Estudos..." autocomplete="off" />
+          </label>
+          <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button class="secondary-button" type="button" id="cancelListModalBtn">Cancelar</button>
+            <button class="primary-button" type="submit">Criar lista</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop hidden" id="modalBackdrop">
+      <section class="task-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-header">
+          <h2 id="modalTitle">Nova tarefa</h2>
+          <button class="icon-button" id="closeModalBtn" aria-label="Fechar">×</button>
+        </div>
+        <form id="taskForm">
+          <input type="hidden" id="taskId" />
+          <label for="taskName">Tarefa</label>
+          <input id="taskName" required maxlength="120" placeholder="Ex.: Revisar proposta" />
+          <div class="form-grid">
+            <label for="taskDate">Quando?
+              <input id="taskDate" type="date" />
+            </label>
+            <label for="taskTime">Horário / Despertador
+              <input id="taskTime" type="time" />
+            </label>
+          </div>
+          <div class="form-grid">
+            <label for="taskPriority">Prioridade
+              <select id="taskPriority">
+                <option value="medium">Normal</option>
+                <option value="high">Alta</option>
+                <option value="low">Baixa</option>
+              </select>
+            </label>
+            <label for="taskReminder">Lembrete
+              <select id="taskReminder">
+                <option value="none">Sem alarme</option>
+                <option value="0">No horário exato</option>
+                <option value="10">10 min antes</option>
+                <option value="30">30 min antes</option>
+                <option value="60">1 hora antes</option>
+              </select>
+            </label>
+          </div>
+          <div class="google-cal-row">
+            <button type="button" class="google-cal-btn" id="taskGoogleCalBtn">
+              <svg viewBox="0 0 24 24" width="16" height="16"><path fill="#4285F4" d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z"/></svg>
+              <span>Agendar no Google Agenda</span>
+            </button>
+          </div>
+          <label for="taskBucket">Lista
+            <input id="taskBucket" maxlength="36" list="taskBucketOptions" placeholder="Ex.: Hoje, Casa, Revisão" />
+            <datalist id="taskBucketOptions">
+              <option value="Hoje"></option><option value="Amanhã"></option><option value="Depois de Amanhã"></option>
+              <option value="Esta Semana"></option><option value="Aguardando"></option><option value="Revisão"></option>
+              <option value="Mente e Corpo"></option><option value="Referências"></option><option value="Provas"></option>
+              <option value="Casa"></option><option value="Maisa"></option><option value="Milena"></option><option value="Feito!"></option>
+            </datalist>
+          </label>
+          <label for="taskNotes">Anotações <textarea id="taskNotes" maxlength="1000" placeholder="Contexto, ponto em que você parou, link ou lembrete..."></textarea></label>
+          <section class="steps-editor" aria-labelledby="stepsTitle">
+            <div class="steps-heading"><span id="stepsTitle">Etapas / checklist</span><span id="stepsProgress"></span></div>
+            <div id="taskStepsEditor" class="steps-list"></div>
+            <div class="add-step-row"><input id="newStepInput" maxlength="120" placeholder="Adicionar uma etapa" /><button type="button" id="addStepBtn">Adicionar</button></div>
+          </section>
+          <label for="taskRepeat">Repetir
+            <select id="taskRepeat">
+              <option value="none">Não repetir</option>
+              <option value="daily">Todos os dias</option>
+              <option value="weekly">Toda semana</option>
+              <option value="monthly">Todo mês</option>
+            </select>
+          </label>
+          <div class="modal-actions">
+            <button class="delete-button hidden" type="button" id="deleteTaskBtn">Excluir</button>
+            <span></span>
+            <button class="secondary-button" type="button" id="cancelBtn">Cancelar</button>
+            <button class="primary-button" type="submit">Salvar tarefa</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <template id="taskTemplate">
+      <article class="task-item" draggable="true">
+        <span class="drag-handle" title="Arrastar para outra lista" aria-hidden="true">⋮⋮</span>
+        <button class="check-button" aria-label="Marcar como concluída"></button>
+        <div class="task-main">
+          <div class="task-name-row"><h3 class="task-name"></h3><span class="priority-badge"></span></div>
+          <div class="task-meta"></div>
+          <div class="task-checklist"></div>
+        </div>
+        <button class="more-button" aria-label="Editar tarefa">•••</button>
+      </article>
+    </template>
+
+    <div id="toastNotification" class="toast-notification" role="status" aria-live="polite"></div>
+
+    <!-- Quadro do mês (metas, checklist, descrição) -->
+    <div class="modal-backdrop hidden" id="financeBoardBackdrop">
+      <section class="task-modal finance-board-modal" role="dialog" aria-modal="true" aria-labelledby="boardModalTitle">
+        <div class="modal-header">
+          <h2 id="boardModalTitle">Quadro do mês</h2>
+          <button class="icon-button" id="closeBoardBtn" aria-label="Fechar">×</button>
+        </div>
+        <div class="finance-board-body">
+
+          <section class="board-section" aria-labelledby="boardGoalsTitle">
+            <div class="board-heading"><span id="boardGoalsTitle">Metas do mês</span></div>
+            <div id="boardGoalsList" class="board-list"></div>
+            <div class="board-add-row"><input id="boardGoalInput" maxlength="160" placeholder="Adicionar uma meta" /><button type="button" class="board-add-btn">Adicionar</button></div>
+          </section>
+
+          <section class="board-section" aria-labelledby="boardCheckTitle">
+            <div class="board-heading"><span id="boardCheckTitle">Checklist</span></div>
+            <div id="boardCheckList" class="board-list"></div>
+            <div class="board-add-row"><input id="boardCheckInput" maxlength="160" placeholder="Adicionar um item" /><button type="button" class="board-add-btn">Adicionar</button></div>
+          </section>
+
+          <section class="board-section" aria-labelledby="boardDescTitle">
+            <div class="board-heading"><span id="boardDescTitle">Descrição</span></div>
+            <textarea id="boardDescText" maxlength="4000" placeholder="Escreva aqui a descrição deste mês..."></textarea>
+            <p class="board-desc-meta" id="boardDescMeta"></p>
+          </section>
+
+          <button type="button" class="secondary-button board-delete" id="boardDeleteBtn">Excluir este mês</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="modal-backdrop hidden" id="investmentDetailsBackdrop">
+      <section class="task-modal investment-details-modal" role="dialog" aria-modal="true" aria-labelledby="investmentDetailsTitle">
+        <div class="modal-header">
+          <h2 id="investmentDetailsTitle">Detalhes do investimento</h2>
+          <button class="icon-button" id="closeInvestmentDetailsBtn" aria-label="Fechar">×</button>
+        </div>
+        <form id="investmentDetailsForm">
+          <label for="investmentInstitutionInput">Instituição / plataforma
+            <input id="investmentInstitutionInput" maxlength="100" placeholder="Ex.: Itaú, NuInvest, XP" />
+          </label>
+          <div class="form-grid">
+            <label for="investmentModalityInput">Modalidade
+              <select id="investmentModalityInput">
+                <option value="">Não informado</option>
+                <option>CDB</option><option>Tesouro Direto</option><option>Fundo de investimento</option>
+                <option>Ações</option><option>ETF</option><option>Poupança</option><option>Criptomoedas</option><option>Outra</option>
+              </select>
+            </label>
+            <label for="investmentProfitabilityInput">Rentabilidade
+              <input id="investmentProfitabilityInput" maxlength="60" placeholder="Ex.: 100% do CDI, 12% a.a." />
+            </label>
+          </div>
+          <div class="form-grid">
+            <label for="investmentStartDateInput">Data de início
+              <input id="investmentStartDateInput" type="date" />
+            </label>
+            <label for="investmentLiquidityInput">Liquidez
+              <input id="investmentLiquidityInput" maxlength="60" placeholder="Ex.: D+1, diária, vencimento" />
+            </label>
+          </div>
+          <label for="investmentNotesInput">Observações
+            <textarea id="investmentNotesInput" maxlength="600" placeholder="Objetivo, vencimento, riscos ou anotações..."></textarea>
+          </label>
+          <div class="modal-actions investment-modal-actions">
+            <button class="delete-button" type="button" id="deleteInvestmentDetailsBtn">Excluir</button>
+            <span></span>
+            <button class="secondary-button" type="button" id="cancelInvestmentDetailsBtn">Cancelar</button>
+            <button class="primary-button" type="submit">Salvar detalhes</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <!-- Modal Tarefa de Estudo -->
+    <div class="modal-backdrop hidden" id="studiesModalBackdrop">
+      <section class="task-modal" role="dialog" aria-modal="true" aria-labelledby="studiesModalTitle">
+        <div class="modal-header">
+          <h2 id="studiesModalTitle">Nova tarefa de estudo</h2>
+          <button class="icon-button" id="closeStudiesModalBtn" aria-label="Fechar">×</button>
+        </div>
+        <form id="studiesTaskForm">
+          <input type="hidden" id="studiesTaskId" />
+          <label for="studiesTaskTitle">Tarefa de estudo</label>
+          <input id="studiesTaskTitle" required maxlength="120" placeholder="Ex.: Artigo 5º da Constituição" />
+          <div class="form-grid">
+            <label for="studiesTaskSubject">Matéria
+              <select id="studiesTaskSubject"></select>
+            </label>
+            <label for="studiesTaskDate">Data de estudo
+              <input id="studiesTaskDate" type="date" />
+            </label>
+          </div>
+
+          <div class="studies-stages-modal">
+            <p class="studies-stages-title">Metodologia por etapas (checklist)</p>
+            <div class="studies-stage-block" data-stage="conhecimento">
+              <div class="studies-stage-head">
+                <span>📘 1. Conhecimento <small>(teoria / videoaula / leitura)</small></span>
+                <button type="button" class="add-list-btn add-study-item">+</button>
+              </div>
+              <div class="studies-stage-items"></div>
+            </div>
+            <div class="studies-stage-block" data-stage="reconhecimento">
+              <div class="studies-stage-head">
+                <span>🔎 2. Reconhecimento <small>(flashcards / resumo / fixação)</small></span>
+                <button type="button" class="add-list-btn add-study-item">+</button>
+              </div>
+              <div class="studies-stage-items"></div>
+            </div>
+            <div class="studies-stage-block" data-stage="solidificacao">
+              <div class="studies-stage-head">
+                <span>🎯 3. Solidificação <small>(questões / simulados)</small></span>
+                <button type="button" class="add-list-btn add-study-item">+</button>
+              </div>
+              <div class="studies-stage-items"></div>
+            </div>
+          </div>
+
+          <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button class="secondary-button" type="button" id="cancelStudiesModalBtn">Cancelar</button>
+            <button class="primary-button" type="submit">Salvar tarefa</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop hidden" id="reviewTopicModalBackdrop">
+      <section class="task-modal" role="dialog" aria-modal="true" aria-labelledby="reviewTopicModalTitle">
+        <div class="modal-header">
+          <h2 id="reviewTopicModalTitle">Novo tópico de estudo</h2>
+          <button class="icon-button" id="closeReviewTopicModalBtn" aria-label="Fechar">×</button>
+        </div>
+        <form id="reviewTopicForm">
+          <label for="reviewTitleInput">Tópico</label>
+          <input id="reviewTitleInput" required maxlength="120" placeholder="Ex.: Modalidades de Licitação" />
+          <div class="form-grid">
+            <label for="reviewSubjectInput">Matéria
+              <input id="reviewSubjectInput" maxlength="60" placeholder="Ex.: Direito Administrativo" />
+            </label>
+            <label for="reviewStudyDateInput">Data que estudou
+              <input id="reviewStudyDateInput" type="date" />
+            </label>
+          </div>
+          <div class="form-grid">
+            <label for="reviewCycleModelInput">Modelo de ciclo
+              <select id="reviewCycleModelInput">
+                <option value="classic">Clássico (1, 7, 15, 30, 60 dias)</option>
+                <option value="short">Curto (1, 3, 7, 15 dias)</option>
+                <option value="24-7-30">24h / 7 / 30 dias</option>
+                <option value="custom">Personalizado</option>
+              </select>
+            </label>
+            <label for="reviewDifficultyInput">Dificuldade
+              <select id="reviewDifficultyInput">
+                <option value="easy">Fácil</option>
+                <option value="medium" selected>Média</option>
+                <option value="hard">Difícil</option>
+              </select>
+            </label>
+          </div>
+          <label for="reviewCustomDaysInput" id="reviewCustomDaysRow" class="hidden">Dias personalizados (separados por vírgula)
+            <input id="reviewCustomDaysInput" placeholder="Ex.: 1, 4, 10, 20" />
+          </label>
+          <label for="reviewNotesInput">Notas <textarea id="reviewNotesInput" maxlength="400" placeholder="O que estudou, pontos de atenção..."></textarea></label>
+          <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button class="secondary-button hidden" type="button" id="deleteReviewTopicBtn">Excluir</button>
+            <button class="secondary-button" type="button" id="cancelReviewTopicModalBtn">Cancelar</button>
+            <button class="primary-button" type="submit">Salvar tópico</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop hidden" id="completeReviewModalBackdrop">
+      <section class="task-modal" role="dialog" aria-modal="true" aria-labelledby="completeReviewModalTitle">
+        <div class="modal-header">
+          <h2 id="completeReviewModalTitle">Concluir revisão</h2>
+          <button class="icon-button" id="closeCompleteReviewModalBtn" aria-label="Fechar">×</button>
+        </div>
+        <p class="edital-summary" id="completeReviewTitle"></p>
+        <form id="completeReviewForm">
+          <label for="completeReviewScoreInput">Como foi? (nota, % de acerto, opcional)
+            <input id="completeReviewScoreInput" maxlength="20" placeholder="Ex.: 8/10, 90%" />
+          </label>
+          <label for="completeReviewNotesInput">Notas <textarea id="completeReviewNotesInput" maxlength="400" placeholder="O que precisa reforçar..."></textarea></label>
+          <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button class="secondary-button" type="button" id="cancelCompleteReviewModalBtn">Cancelar</button>
+            <button class="primary-button" type="submit">✓ Concluir revisão</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <!-- Tela de Senha -->
+    <div id="authOverlay" class="auth-overlay">
+      <div class="auth-card">
+        <div class="auth-brand">
+          <span class="brand-mark">r</span>
+          <h1>ritmo</h1>
+        </div>
+        <h2 id="authTitle" class="auth-title">Entrar no ritmo</h2>
+        <p class="auth-tagline" id="authTagline">Entre na sua conta para acessar suas tarefas.</p>
+
+        <form id="passwordForm">
+          <label for="authEmail">E-mail</label>
+          <input id="authEmail" type="email" autocomplete="email" required placeholder="voce@exemplo.com" />
+
+          <label for="appPassword">Senha</label>
+          <input id="appPassword" type="password" autocomplete="current-password" required minlength="6" placeholder="Senha do app" />
+
+          <label for="authConfirmPassword" id="authConfirmRow" class="hidden">Confirmar senha
+            <input id="authConfirmPassword" type="password" autocomplete="new-password" minlength="6" placeholder="Repita sua senha" />
+          </label>
+
+          <button id="passwordUnlockBtn" class="primary-button" type="submit">
+            <span>Entrar</span>
+          </button>
+
+          <p id="authMessage" class="auth-footer-note" aria-live="polite"></p>
+        </form>
+        <p class="auth-footer-note">Seus dados ficam separados e sincronizados na sua conta.</p>
+      </div>
+    </div>
+
+    <!-- Firebase SDK modular (dados + tempo real via Firestore).
+         Usa import() dinâmico (em vez do bundle "compat") porque o banco
+         "default" deste projeto é um banco nomeado, e só o SDK modular
+         permite escolher qual banco usar (compat sempre usa o "(default)"
+         clássico, que aqui exigiria plano pago Blaze). -->
+    <script>
+      window.__fbReady = Promise.all([
+        import("https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js"),
+        import("https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js"),
+        import("https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js")
+      ]).then(([appMod, fsMod, authMod]) => {
+        window.__fbModular = Object.assign({}, appMod, fsMod, authMod);
+      }).catch((e) => {
+        console.error("Falha ao carregar Firebase (modular):", e);
+      });
+    </script>
+    <script src="firebase-config.js"></script>
+    <script src="imported-data.js"></script>
+    <script src="app.js"></script>
+
+    <!-- Registrar Service Worker para PWA -->
+    <script>
+      if ('serviceWorker' in navigator) {
+        // Quando uma nova versão do Service Worker assume o controle (após um
+        // novo deploy), recarrega a página UMA vez automaticamente. Sem isso,
+        // o app.js/index.html antigos ficam presos em memória até o usuário
+        // atualizar a página manualmente mais de uma vez.
+        //
+        // IMPORTANTE: só recarrega quando JÁ existia um controller, ou seja,
+        // quando é de fato uma ATUALIZAÇÃO. Na primeira visita do dispositivo
+        // o service worker assume o controle pela primeira vez (clients.claim)
+        // e isso também dispara 'controllerchange' — recarregar aí só fazia a
+        // página "sair sozinha" logo depois de abrir, sem necessidade nenhuma
+        // (a página recém-carregada já está com os arquivos mais novos).
+        const hadController = Boolean(navigator.serviceWorker.controller);
+        let swReloaded = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (!hadController || swReloaded) return;
+          swReloaded = true;
+          window.location.reload();
+        });
+
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('service-worker.js')
+            .then((registration) => {
+              console.log('✅ Service Worker registrado:', registration);
+            })
+            .catch((error) => {
+              console.error('❌ Erro ao registrar Service Worker:', error);
+            });
+        });
+      }
+
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        console.log('📲 App pode ser instalado!');
+      });
+
+      window.addEventListener('appinstalled', () => {
+        console.log('🎉 Ritmo foi instalado como app!');
+      });
+
+      window.addEventListener('online', () => {
+        console.log('🔗 Voltou online! Sincronizando...');
+        if (navigator.serviceWorker.controller) {
+          navigator.serviceWorker.controller.postMessage({ type: 'SYNC' });
+        }
+      });
+
+      window.addEventListener('offline', () => {
+        console.log('📴 Offline - usando cache local');
+      });
+    </script>
+  </body>
+</html>
