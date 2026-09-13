@@ -1,4 +1,10 @@
 const STORAGE_KEY = "ritmo-tasks-v2";
+const FINANCE_CATEGORIES = ["Mercado", "Alimentação fora", "Transporte", "Casa", "Saúde", "Beleza", "Lazer", "Compras", "Educação", "Outros"];
+const BUDGET_THRESHOLDS = [80, 100];
+// Constantes usadas pelas funções que leem o estado salvo no aparelho. Precisam
+// vir antes de `let financeState/studiesState = (() => ...)()`, que rodam no
+// carregamento: uma `const` declarada depois ainda não existe nesse momento.
+const EDITAL_HISTORY_MAX = 40;
 const MIGRATION_KEY = "ritmo-board-migration-v1";
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -412,7 +418,6 @@ function buildStudiesPushReminders(now) {
 // próxima apagava). Agora cada análise fica em `editalHistory` para consulta, e
 // `editalAnalysis` continua espelhando a que está aberta — assim um aparelho
 // ainda com a versão antiga do app segue mostrando o edital atual.
-const EDITAL_HISTORY_MAX = 40;
 function normalizeEditalHistory(raw) {
   const history = (Array.isArray(raw.editalHistory) ? raw.editalHistory : [])
     .map((item) => {
@@ -1703,14 +1708,126 @@ function moneyInputDisplay(value) {
 function sumEntries(entries) {
   return (entries || []).reduce((acc, e) => acc + (Number(e.value) || 0), 0);
 }
+// ---- Finanças: vencimentos, categorias e orçamento ----
+// (FINANCE_CATEGORIES e BUDGET_THRESHOLDS ficam no topo do arquivo: o estado
+// de Finanças é lido do aparelho logo no início, antes deste trecho.)
+
+function normalizeDueDay(value) {
+  const day = Math.round(Number(value));
+  return day >= 1 && day <= 31 ? day : 0;
+}
+function normalizeBudgets(raw) {
+  const budgets = {};
+  Object.entries(raw && typeof raw === "object" ? raw : {}).forEach(([cat, limit]) => {
+    if (FINANCE_CATEGORIES.includes(cat) && Number(limit) > 0) budgets[cat] = Math.round(Number(limit) * 100) / 100;
+  });
+  return budgets;
+}
+// Alertas já disparados: "AAAA-MM|Categoria|80" → quando. Guarda só o mês atual
+// e o anterior, para não crescer para sempre.
+function normalizeBudgetAlerts(raw) {
+  const keep = new Set([currentMonthKey(), previousMonthKeyOf(currentMonthKey())]);
+  const alerts = {};
+  Object.entries(raw && typeof raw === "object" ? raw : {}).forEach(([key, at]) => {
+    if (keep.has(key.split("|")[0]) && !Number.isNaN(Date.parse(at))) alerts[key] = String(at);
+  });
+  return alerts;
+}
+function previousMonthKeyOf(key) {
+  const [y, m] = String(key).split("-").map(Number);
+  return monthKeyOf(new Date(y, m - 2, 1));
+}
+function dueDateFor(monthKey, dueDay) {
+  const [y, m] = monthKey.split("-").map(Number);
+  const lastDay = new Date(y, m, 0).getDate();
+  return new Date(y, m - 1, Math.min(dueDay, lastDay));
+}
+// Situação de um gasto fixo no mês corrente: dias até vencer (negativo = atrasado).
+function fixedDueInfo(entry, month) {
+  if (!entry.dueDay || entry.paid || month.key !== currentMonthKey()) return null;
+  const due = dueDateFor(month.key, entry.dueDay);
+  const now = new Date();
+  const days = Math.round((due - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+  return { due, days };
+}
+function fixedDueLabel(info) {
+  if (!info) return "";
+  if (info.days < 0) return info.days === -1 ? "venceu ontem" : `venceu há ${-info.days} dias`;
+  if (info.days === 0) return "vence hoje";
+  if (info.days === 1) return "vence amanhã";
+  if (info.days <= 5) return `vence em ${info.days} dias`;
+  return "";
+}
+function categorySpending(month) {
+  const totals = {};
+  month.variable.forEach((e) => {
+    if (e.category) totals[e.category] = (totals[e.category] || 0) + (Number(e.value) || 0);
+  });
+  return totals;
+}
+// Confere se alguma categoria cruzou 80% ou 100% do orçamento no mês atual.
+// Cada alerta dispara uma vez por mês: aviso na tela aqui e push pelo servidor.
+function checkBudgetAlerts() {
+  const month = financeState.months.find((m) => m.key === currentMonthKey());
+  if (!month) return;
+  const spent = categorySpending(month);
+  const fresh = [];
+  Object.entries(financeState.budgets).forEach(([cat, limit]) => {
+    const pct = ((spent[cat] || 0) / limit) * 100;
+    BUDGET_THRESHOLDS.forEach((th) => {
+      const key = `${month.key}|${cat}|${th}`;
+      if (pct >= th && !financeState.budgetAlerts[key]) {
+        financeState.budgetAlerts[key] = new Date().toISOString();
+        fresh.push({ cat, th, spent: spent[cat] || 0, limit });
+      }
+    });
+  });
+  if (!fresh.length) return;
+  const top = fresh.sort((a, b) => b.th - a.th)[0];
+  showToast(top.th >= 100
+    ? `${top.cat} passou do orçamento: ${formatMoney(top.spent)} de ${formatMoney(top.limit)}`
+    : `${top.cat} chegou a 80% do orçamento: ${formatMoney(top.spent)} de ${formatMoney(top.limit)}`);
+}
+
+function buildFinancePushReminders(now) {
+  const items = [];
+  const month = financeState.months.find((m) => m.key === currentMonthKey());
+  if (!month) return items;
+  month.fixed.forEach((entry) => {
+    if (!entry.dueDay || entry.paid) return;
+    const due = dueDateFor(month.key, entry.dueDay);
+    const label = (entry.name || "Conta") + (entry.value ? ` (${formatMoney(entry.value)})` : "");
+    const dayBefore = new Date(due.getFullYear(), due.getMonth(), due.getDate() - 1, 9, 0);
+    const onDay = new Date(due.getFullYear(), due.getMonth(), due.getDate(), 9, 0);
+    items.push({ taskId: `fin-due-${entry.id}-${month.key}-1`, title: "💸 Conta vence amanhã", body: label, fireAt: dayBefore });
+    items.push({ taskId: `fin-due-${entry.id}-${month.key}-0`, title: "💸 Conta vence hoje", body: label + " — marque como paga no Ritmo", fireAt: onDay });
+  });
+  // Alertas de orçamento recém-disparados: saem no próximo minuto.
+  Object.entries(financeState.budgetAlerts).forEach(([key, at]) => {
+    const [monthKey, cat, th] = key.split("|");
+    if (monthKey !== month.key) return;
+    const fireAt = new Date(Date.parse(at) + 60000);
+    if (fireAt.getTime() < now.getTime()) return;
+    const limit = financeState.budgets[cat] || 0;
+    const spent = categorySpending(month)[cat] || 0;
+    items.push({
+      taskId: "fin-budget-" + key,
+      title: Number(th) >= 100 ? `🚨 ${cat} passou do orçamento` : `⚠️ ${cat} chegou a 80% do orçamento`,
+      body: `${formatMoney(spent)} de ${formatMoney(limit)} neste mês`,
+      fireAt
+    });
+  });
+  return items;
+}
+
 function normalizeFinance(raw) {
   const months = Array.isArray(raw.months)
     ? raw.months.map((m) => ({
         key: m.key,
         label: m.label || monthLabelFor(m.key),
         income: Number(m.income) || 0,
-        fixed: (Array.isArray(m.fixed) ? m.fixed : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid) })),
-        variable: (Array.isArray(m.variable) ? m.variable : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid) })),
+        fixed: (Array.isArray(m.fixed) ? m.fixed : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), dueDay: normalizeDueDay(e.dueDay) })),
+        variable: (Array.isArray(m.variable) ? m.variable : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), category: FINANCE_CATEGORIES.includes(e.category) ? e.category : "" })),
         goals: (Array.isArray(m.goals) ? m.goals : []).filter(Boolean),
         checklist: (Array.isArray(m.checklist) ? m.checklist : []).map((c) => ({ id: c.id || makeId(), title: String(c.title || ""), done: Boolean(c.done) })).filter((c) => c.title),
         description: String(m.description || "")
@@ -1733,6 +1850,8 @@ function normalizeFinance(raw) {
   });
   return {
     months,
+    budgets: normalizeBudgets(raw.budgets),
+    budgetAlerts: normalizeBudgetAlerts(raw.budgetAlerts),
     investments: {
       emergency: normalizeInvestment(inv.emergency, "Reserva de emergência"),
       challenge: normalizeInvestment(inv.challenge, "Desafio Itaú"),
@@ -1763,8 +1882,10 @@ function defaultFinanceState() {
   return state;
 }
 function saveFinance() {
+  checkBudgetAlerts();
   localStorage.setItem(FINANCE_STORAGE_KEY, JSON.stringify(financeState));
   syncFinanceToCloud();
+  syncPushRemindersSoon();
 }
 function syncFinanceToCloud() {
   if (!passwordReady || !fsDb || !financeHydrated) return;
@@ -1793,7 +1914,10 @@ function applyFinanceRemote(data) {
     });
     financeState = normalizeFinance({
       months: [...byKey.values()],
-      investments: incoming.investments
+      investments: incoming.investments,
+      budgets: incoming.budgets,
+      // Junta os alertas já disparados nos dois lados, para nenhum repetir.
+      budgetAlerts: { ...financeState.budgetAlerts, ...incoming.budgetAlerts }
     });
   } finally {
     isSyncingFinanceFromCloud = false;
@@ -5790,7 +5914,7 @@ function buildPushReminders() {
       const when = minutesBefore ? `às ${task.time} (em ${minutesBefore} min)` : `agora, às ${task.time}`;
       return { taskId: task.id, title: "⏰ " + task.title, body: "Tarefa " + when, fireAt };
     })
-    .concat(buildBeautyPushReminders(new Date()), buildStudiesPushReminders(new Date()))
+    .concat(buildBeautyPushReminders(new Date()), buildStudiesPushReminders(new Date()), buildFinancePushReminders(new Date()))
     .filter((r) => !Number.isNaN(r.fireAt.getTime()) && r.fireAt.getTime() > now && r.fireAt.getTime() < horizon)
     .sort((a, b) => a.fireAt - b.fireAt)
     .slice(0, 500)
