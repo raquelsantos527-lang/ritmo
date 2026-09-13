@@ -382,6 +382,13 @@ verify_jwt = false
 [functions.previsao-tempo]
 verify_jwt = false
 
+[functions.lembretes-push]
+verify_jwt = false
+
+# Chamada pelo pg_cron; confere o segredo do Vault (x-cron-secret).
+[functions.enviar-lembretes]
+verify_jwt = false
+
 [edge_runtime]
 enabled = true
 # Supported request policies: `oneshot`, `per_worker`.

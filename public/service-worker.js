@@ -1,7 +1,7 @@
 ﻿// Service Worker para Ritmo - PWA
 // IMPORTANTE: sempre que fizer deploy de mudanças em app.js/index.html/etc,
 // mude o número da versão abaixo. Isso força todo mundo a baixar os arquivos novos.
-const CACHE_VERSION = 'v71'; // <-- Mude este número a cada novo deploy
+const CACHE_VERSION = 'v72'; // <-- Mude este número a cada novo deploy
 const CACHE_NAME = `ritmo-${CACHE_VERSION}`;
 
 const ASSETS_TO_CACHE = [
@@ -70,6 +70,37 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html')))
+  );
+});
+
+// Lembretes push: chegam do servidor (Supabase) mesmo com o app fechado.
+// Sempre mostramos a notificação — iPhone e Chrome exigem isso para cada push.
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try { payload = event.data ? event.data.json() : {}; } catch (e) {
+    payload = { body: event.data ? event.data.text() : '' };
+  }
+  const title = payload.title || 'Ritmo';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: payload.body || '',
+      tag: payload.tag || undefined,
+      renotify: Boolean(payload.tag),
+      data: { url: payload.url || '/' }
+    })
+  );
+});
+
+// Tocar na notificação abre (ou traz para frente) o Ritmo.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      const existing = windows.find((w) => w.url.startsWith(self.location.origin));
+      if (existing) return existing.focus();
+      return self.clients.openWindow(target);
+    })
   );
 });
 
