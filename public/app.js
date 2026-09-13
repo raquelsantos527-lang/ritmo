@@ -1243,7 +1243,7 @@ function beautyMarkBought(product) {
   if (product.price > 0 && confirm(`Lançar ${formatMoneyBRL(product.price)} em Finanças, nos gastos variáveis deste mês?`)) {
     const month = financeActiveMonth();
     if (isMonthEditable(month)) {
-      month.variable.push({ id: makeId(), name: "Skin care · " + product.name, value: product.price, paid: true });
+      month.variable.push({ id: makeId(), name: "Skin care · " + product.name, value: product.price, paid: true, category: "Beleza" });
       saveFinance();
     } else {
       showToast("O mês atual de Finanças não está editável; o gasto não foi lançado.");
@@ -1806,6 +1806,8 @@ function buildFinancePushReminders(now) {
   Object.entries(financeState.budgetAlerts).forEach(([key, at]) => {
     const [monthKey, cat, th] = key.split("|");
     if (monthKey !== month.key) return;
+    // Se o limite já foi estourado, o aviso de 80% não precisa sair também.
+    if (Number(th) < 100 && financeState.budgetAlerts[`${monthKey}|${cat}|100`]) return;
     const fireAt = new Date(Date.parse(at) + 60000);
     if (fireAt.getTime() < now.getTime()) return;
     const limit = financeState.budgets[cat] || 0;
@@ -2149,6 +2151,7 @@ function renderFinance() {
   renderFinanceRows("fixed");
   renderFinanceRows("variable");
   renderFinanceChart();
+  renderBudgets();
   renderInvestments();
   renderArchive();
 }
@@ -4582,7 +4585,29 @@ function renderFinanceRows(kind) {
   if (!entries.length) {
     const tr = document.createElement("tr");
     tr.className = "fin-empty";
-    tr.innerHTML = "<td colspan='4'>Nenhum gasto adicionado neste mês.</td>";
+    const td = document.createElement("td");
+    td.colSpan = 5;
+    td.textContent = "Nenhum gasto adicionado neste mês.";
+    // Mês novo começa vazio: oferece trazer os fixos (com dia de vencimento)
+    // do mês anterior, já desmarcados como pagos.
+    const previous = kind === "fixed" && isMonthEditable(m)
+      ? financeState.months.filter((x) => x.key < m.key && x.fixed.length).sort((a, b) => b.key.localeCompare(a.key))[0]
+      : null;
+    if (previous) {
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "fin-copy-fixed-btn";
+      copyBtn.textContent = `Trazer os ${previous.fixed.length} gastos fixos de ${previous.label}`;
+      copyBtn.addEventListener("click", () => {
+        m.fixed = previous.fixed.map((e) => ({ id: makeId(), name: e.name, value: e.value, paid: false, dueDay: e.dueDay || 0 }));
+        saveFinance();
+        renderFinance();
+        showToast(`${m.fixed.length} gastos fixos copiados de ${previous.label}`);
+      });
+      td.appendChild(document.createElement("br"));
+      td.appendChild(copyBtn);
+    }
+    tr.appendChild(td);
     tbody.appendChild(tr);
     return;
   }
@@ -4591,6 +4616,9 @@ function renderFinanceRows(kind) {
     tr.dataset.id = entry.id;
     tr.dataset.kind = kind;
     tr.classList.toggle("paid", entry.paid);
+    const dueInfo = kind === "fixed" ? fixedDueInfo(entry, m) : null;
+    tr.classList.toggle("due-soon", Boolean(dueInfo && dueInfo.days >= 0 && dueInfo.days <= 3));
+    tr.classList.toggle("overdue", Boolean(dueInfo && dueInfo.days < 0));
 
     const nameTd = document.createElement("td");
     if (isMonthEditable(m)) {
@@ -4606,6 +4634,52 @@ function renderFinanceRows(kind) {
       valueTd.textContent = formatMoney(entry.value);
     }
 
+    // Fixos: dia de vencimento. Variáveis: categoria (para o orçamento).
+    const extraTd = document.createElement("td");
+    extraTd.className = "col-extra";
+    if (kind === "fixed") {
+      if (isMonthEditable(m)) {
+        const dueInput = document.createElement("input");
+        dueInput.className = "fin-due-input";
+        dueInput.type = "number";
+        dueInput.min = "1";
+        dueInput.max = "31";
+        dueInput.inputMode = "numeric";
+        dueInput.placeholder = "dia";
+        dueInput.setAttribute("aria-label", "Dia de vencimento");
+        dueInput.value = entry.dueDay || "";
+        dueInput.addEventListener("change", () => {
+          entry.dueDay = normalizeDueDay(dueInput.value);
+          dueInput.value = entry.dueDay || "";
+          saveFinance();
+          renderFinanceRows("fixed");
+        });
+        extraTd.appendChild(dueInput);
+      } else {
+        extraTd.textContent = entry.dueDay ? "dia " + entry.dueDay : "—";
+      }
+      const label = fixedDueLabel(dueInfo);
+      if (label) {
+        const small = document.createElement("small");
+        small.className = "fin-due-status";
+        small.textContent = label;
+        extraTd.appendChild(small);
+      }
+    } else if (isMonthEditable(m)) {
+      const select = document.createElement("select");
+      select.className = "fin-cat-select";
+      select.setAttribute("aria-label", "Categoria");
+      select.innerHTML = "<option value=''>Sem categoria</option>" + FINANCE_CATEGORIES.map((c) => `<option${entry.category === c ? " selected" : ""}>${escapeHtml(c)}</option>`).join("");
+      select.addEventListener("change", () => {
+        entry.category = select.value;
+        saveFinance();
+        renderBudgets();
+      });
+      extraTd.appendChild(select);
+    } else {
+      extraTd.textContent = entry.category || "—";
+    }
+
     const paidTd = document.createElement("td");
     if (isMonthEditable(m)) {
       const check = document.createElement("input");
@@ -4618,6 +4692,7 @@ function renderFinanceRows(kind) {
         saveFinance();
         renderFinanceSummary();
         updateFinanceNavCount();
+        if (kind === "fixed") renderFinanceRows("fixed");
       });
       paidTd.appendChild(check);
     } else {
@@ -4649,6 +4724,7 @@ function renderFinanceRows(kind) {
 
     tr.appendChild(nameTd);
     tr.appendChild(valueTd);
+    tr.appendChild(extraTd);
     tr.appendChild(paidTd);
     tr.appendChild(delTd);
     tbody.appendChild(tr);
@@ -4661,7 +4737,60 @@ function saveFinanceSoon() {
     saveFinance();
     renderFinanceSummary();
     updateFinanceNavCount();
+    renderBudgets();
   }, 250);
+}
+
+// Cartão "Orçamento por categoria" (mês atual). Atualiza as barras no lugar,
+// sem recriar os campos de limite enquanto alguém digita neles.
+function renderBudgets() {
+  const wrap = document.getElementById("budgetRows");
+  if (!wrap) return;
+  const month = financeState.months.find((m) => m.key === currentMonthKey()) || financeActiveMonth();
+  const spent = categorySpending(month);
+  const note = document.getElementById("budgetMonthNote");
+  if (note) note.textContent = month.label;
+  const uncategorized = month.variable.filter((e) => !e.category && Number(e.value) > 0).length;
+  const hint = document.getElementById("budgetHint");
+  if (hint) hint.textContent = uncategorized
+    ? `${uncategorized} gasto${uncategorized === 1 ? "" : "s"} variáve${uncategorized === 1 ? "l" : "is"} sem categoria não entra${uncategorized === 1 ? "" : "m"} na conta.`
+    : "Escolha a categoria de cada gasto variável. Ao chegar em 80% e ao passar do limite, o Ritmo avisa.";
+
+  if (!wrap.children.length) {
+    wrap.innerHTML = FINANCE_CATEGORIES.map((cat) => `
+      <div class="budget-row" data-cat="${escapeHtml(cat)}">
+        <span class="budget-name">${escapeHtml(cat)}</span>
+        <div class="budget-bar" aria-hidden="true"><span></span></div>
+        <span class="budget-spent"></span>
+        <input class="budget-limit" inputmode="decimal" placeholder="Sem limite" aria-label="Limite de ${escapeHtml(cat)}" />
+      </div>`).join("");
+    wrap.querySelectorAll(".budget-limit").forEach((input) => {
+      const cat = input.closest(".budget-row").dataset.cat;
+      input.addEventListener("change", () => {
+        const limit = parseMoney(input.value);
+        if (limit > 0) financeState.budgets[cat] = limit;
+        else delete financeState.budgets[cat];
+        saveFinance();
+        renderBudgets();
+      });
+    });
+  }
+  wrap.querySelectorAll(".budget-row").forEach((row) => {
+    const cat = row.dataset.cat;
+    const limit = financeState.budgets[cat] || 0;
+    const value = spent[cat] || 0;
+    const pct = limit ? (value / limit) * 100 : 0;
+    const input = row.querySelector(".budget-limit");
+    if (document.activeElement !== input) input.value = limit ? moneyInputDisplay(limit) : "";
+    row.classList.toggle("has-limit", limit > 0);
+    row.classList.toggle("warn", limit > 0 && pct >= 80 && pct < 100);
+    row.classList.toggle("over", limit > 0 && pct >= 100);
+    row.classList.toggle("idle", !limit && !value);
+    row.querySelector(".budget-bar span").style.width = Math.min(100, pct) + "%";
+    row.querySelector(".budget-spent").textContent = limit
+      ? `${formatMoney(value)} · ${Math.round(pct)}%`
+      : (value ? formatMoney(value) : "—");
+  });
 }
 function addFinanceEntry(kind) {
   const m = financeActiveMonth();

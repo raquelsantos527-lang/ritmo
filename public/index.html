@@ -206,7 +206,7 @@
               </div>
               <table class="fin-table">
                 <thead>
-                  <tr><th class="col-name">Descrição</th><th class="col-value">Valor</th><th class="col-paid">Pago</th><th class="col-del"></th></tr>
+                  <tr><th class="col-name">Descrição</th><th class="col-value">Valor</th><th class="col-extra">Vence</th><th class="col-paid">Pago</th><th class="col-del"></th></tr>
                 </thead>
                 <tbody id="fixedRows"></tbody>
               </table>
@@ -218,7 +218,7 @@
               </div>
               <table class="fin-table">
                 <thead>
-                  <tr><th class="col-name">Descrição</th><th class="col-value">Valor</th><th class="col-paid">Pago</th><th class="col-del"></th></tr>
+                  <tr><th class="col-name">Descrição</th><th class="col-value">Valor</th><th class="col-extra">Categoria</th><th class="col-paid">Pago</th><th class="col-del"></th></tr>
                 </thead>
                 <tbody id="variableRows"></tbody>
               </table>
@@ -240,6 +240,15 @@
                 <div class="donut-center"><span id="donutTotalLabel">R$ 0</span><small>gastos</small></div>
               </div>
             </div>
+          </div>
+
+          <div class="budget-card">
+            <div class="sheet-head">
+              <h3>Orçamento por categoria</h3>
+              <span class="budget-month" id="budgetMonthNote"></span>
+            </div>
+            <p class="budget-hint" id="budgetHint"></p>
+            <div class="budget-rows" id="budgetRows"></div>
           </div>
 
           <div class="investments-card">

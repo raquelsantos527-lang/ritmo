@@ -1458,3 +1458,51 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .review-reminder-off { border: 0; background: none; color: #b45309; font: 600 12.5px "DM Sans", sans-serif; padding: 2px 4px; }
 .review-reminder-off:hover { text-decoration: underline; }
 .review-reminder-row small { flex-basis: 100%; font-size: 11.5px; color: #8a87a0; }
+
+/* Finanças · vencimento, categoria e orçamento */
+.spreadsheet { overflow-x: auto; }
+.fin-table { min-width: 520px; }
+.fin-table .col-name { width: 36%; }
+.fin-table .col-value { width: 22%; }
+.fin-table .col-extra { width: 22%; }
+.fin-table .col-paid { width: 12%; }
+.fin-table .col-del { width: 8%; }
+.fin-due-input { width: 58px; border: 1px solid transparent; background: transparent; border-radius: 7px; padding: 6px 6px; font: 600 13px "DM Sans", sans-serif; color: var(--ink); font-variant-numeric: tabular-nums; }
+.fin-due-input:hover { border-color: var(--fin-line); background: #fff; }
+.fin-due-input:focus { outline: 2px solid var(--fin-green-light); background: #fff; }
+.fin-due-status { display: block; margin-top: 1px; font-size: 10.5px; font-weight: 700; color: #9a5b08; white-space: nowrap; }
+.fin-table tr.due-soon { box-shadow: inset 3px 0 0 #e0a043; }
+.fin-table tr.overdue { box-shadow: inset 3px 0 0 #c15d4f; background: #fff7f5; }
+.fin-table tr.overdue .fin-due-status { color: #b23c32; }
+.fin-cat-select { width: 100%; max-width: 150px; border: 1px solid transparent; background: transparent; border-radius: 7px; padding: 6px 4px; font: 500 12.5px "DM Sans", sans-serif; color: var(--ink); }
+.fin-cat-select:hover { border-color: var(--fin-line); background: #fff; }
+.fin-cat-select:focus { outline: 2px solid var(--fin-green-light); background: #fff; }
+.fin-copy-fixed-btn { margin-top: 8px; border: 0; background: var(--fin-lime); color: var(--fin-green); font: 700 12.5px "DM Sans", sans-serif; font-style: normal; padding: 7px 12px; border-radius: 8px; }
+.fin-copy-fixed-btn:hover { background: var(--fin-green); color: #fff; }
+
+.budget-card { background: #fff; border: 1px solid var(--fin-line); border-radius: 14px; margin-bottom: 18px; box-shadow: 0 4px 14px rgba(6,95,70,.05); overflow: hidden; }
+.budget-month { font-size: 12px; color: var(--muted); font-weight: 600; }
+.budget-hint { margin: 12px 17px 4px; font-size: 12.5px; color: var(--muted); }
+.budget-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; padding: 4px 17px 14px; }
+.budget-row { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(60px, 1.2fr) auto 104px; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid #f1faf4; }
+.budget-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+.budget-bar { height: 7px; border-radius: 99px; background: #ecfdf5; overflow: hidden; }
+.budget-bar span { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--fin-green); transition: width .3s ease; }
+.budget-row.warn .budget-bar span { background: #e0a043; }
+.budget-row.over .budget-bar span { background: #c15d4f; }
+.budget-row:not(.has-limit) .budget-bar { opacity: .4; }
+.budget-spent { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.budget-row.warn .budget-spent { color: #9a5b08; font-weight: 700; }
+.budget-row.over .budget-spent { color: #b23c32; font-weight: 700; }
+.budget-row.idle .budget-name { color: var(--muted); font-weight: 500; }
+.budget-limit { width: 100%; border: 1px solid var(--fin-line); border-radius: 8px; padding: 6px 8px; font: 600 12.5px "DM Sans", sans-serif; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; background: #fff; }
+.budget-limit:focus { outline: 2px solid var(--fin-green-light); border-color: transparent; }
+@media (max-width: 900px) {
+  .budget-rows { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .budget-row { grid-template-columns: 1fr 96px; row-gap: 5px; }
+  .budget-bar { grid-column: 1 / -1; grid-row: 2; }
+  .budget-spent { grid-column: 1; grid-row: 3; text-align: left; }
+  .budget-limit { grid-column: 2; grid-row: 1; }
+}
