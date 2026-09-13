@@ -58,7 +58,10 @@
             </div>
             <button class="logout-btn" id="logoutBtn" title="Sair da conta" aria-label="Sair">⎋</button>
           </div>
-          <button class="plain-button" id="exportBtn">⇩ Exportar meus dados</button>
+          <div class="sidebar-data-actions">
+            <button class="plain-button" id="exportBtn">⇩ Exportar meus dados</button>
+            <button class="plain-button" id="backupsBtn">☁ Backups diários</button>
+          </div>
         </div>
       </aside>
 
@@ -677,6 +680,18 @@
             <button class="primary-button" type="submit">Salvar detalhes</button>
           </div>
         </form>
+      </section>
+    </div>
+
+    <!-- Modal Backups diários -->
+    <div class="modal-backdrop hidden" id="backupsBackdrop">
+      <section class="task-modal backups-modal" role="dialog" aria-modal="true" aria-labelledby="backupsTitle">
+        <div class="modal-header">
+          <h2 id="backupsTitle">Backups diários</h2>
+          <button class="icon-button" id="closeBackupsBtn" aria-label="Fechar">×</button>
+        </div>
+        <p class="backup-help">Uma cópia de todas as seções é guardada na nuvem uma vez por dia em que o app é aberto, e fica disponível por 30 dias.</p>
+        <div class="backup-list" id="backupsList"></div>
       </section>
     </div>
 

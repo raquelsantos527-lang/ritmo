@@ -4622,7 +4622,16 @@ function deleteTask() {
 }
 
 function exportTasks() {
-  const backup = { version: 2, exportedAt: new Date().toISOString(), tasks };
+  // Antes só exportava as tarefas; agora leva todas as seções do app.
+  const backup = {
+    version: 3,
+    exportedAt: new Date().toISOString(),
+    tasks,
+    userBuckets,
+    finance: financeState,
+    health: healthState,
+    studies: studiesState
+  };
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
   link.download = "ritmo-backup-" + today() + ".json";
@@ -5053,6 +5062,184 @@ function fsUnsubscribeAll() {
   unsubscribeFirestore = [];
 }
 
+// ===== Backup diário na nuvem =====
+// O Firestore do plano gratuito (Spark) não tem backup gerenciado nem "voltar no
+// tempo" (PITR). Então o próprio app guarda uma cópia por dia de cada seção em
+// users/{uid}/ritmo_backups. As regras do Firestore só deixam CRIAR cópias,
+// nunca alterar: se um dia os dados forem apagados por engano, a cópia daquele
+// dia fica vazia/menor, mas as dos dias anteriores continuam intactas.
+//   - "{AAAA-MM-DD}"           → índice do backup (kind: "manifest")
+//   - "{AAAA-MM-DD}__{seção}"  → conteúdo de uma seção (kind: "section")
+// Tudo é gravado num único lote (writeBatch): ou entra o backup inteiro, ou nada.
+const BACKUP_SECTIONS = [
+  { id: STATE_ROW_ID, label: "Tarefas e listas" },
+  { id: FINANCE_ROW_ID, label: "Finanças" },
+  { id: HEALTH_ROW_ID, label: "Saúde" },
+  { id: STUDIES_ROW_ID, label: "Estudos" }
+];
+const BACKUP_KEEP_DAYS = 30;
+const BACKUP_KEEP_MIN = 7;
+let backupRunning = false;
+
+function backupsCollection() {
+  if (!fsDb || !window.__fbModular || !authUser) return null;
+  return window.__fbModular.collection(fsDb, "users", authUser.uid, "ritmo_backups");
+}
+
+function backupSectionSummary(id, data) {
+  if (!data) return "vazio";
+  if (id === STATE_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " tarefas";
+  if (id === FINANCE_ROW_ID) return (Array.isArray(data.months) ? data.months.length : 0) + " meses";
+  if (id === STUDIES_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " tarefas de estudo";
+  return "salvo";
+}
+
+async function createCloudBackup(backupId, reason) {
+  const fb = window.__fbModular;
+  const col = backupsCollection();
+  if (!col) return false;
+  // Lê direto do servidor (fonte da verdade), não do estado em memória.
+  const sections = await Promise.all(BACKUP_SECTIONS.map(async (s) => ({ ...s, data: await fsPull(s.id) })));
+  const filled = sections.filter((s) => s.data);
+  if (!filled.length) return false; // conta sem dados: nada a guardar
+  const createdAt = new Date().toISOString();
+  const batch = fb.writeBatch(fsDb);
+  filled.forEach((s) => {
+    batch.set(fb.doc(col, backupId + "__" + s.id), { kind: "section", backupId, rowId: s.id, data: s.data, createdAt });
+  });
+  batch.set(fb.doc(col, backupId), {
+    kind: "manifest",
+    reason,
+    createdAt,
+    sections: filled.map((s) => ({ rowId: s.id, label: s.label, summary: backupSectionSummary(s.id, s.data) }))
+  });
+  await batch.commit();
+  return true;
+}
+
+async function listCloudBackups() {
+  const fb = window.__fbModular;
+  const col = backupsCollection();
+  if (!col) return [];
+  const snap = await fb.getDocs(fb.query(col, fb.where("kind", "==", "manifest")));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+async function pruneCloudBackups(manifests) {
+  const fb = window.__fbModular;
+  const col = backupsCollection();
+  if (!col) return;
+  const limit = Date.now() - BACKUP_KEEP_DAYS * 86400000;
+  const old = manifests.slice(BACKUP_KEEP_MIN).filter((m) => Date.parse(m.createdAt) < limit);
+  for (const m of old) {
+    const batch = fb.writeBatch(fsDb);
+    (m.sections || []).forEach((s) => batch.delete(fb.doc(col, m.id + "__" + s.rowId)));
+    batch.delete(fb.doc(col, m.id));
+    await batch.commit();
+  }
+}
+
+// Roda ao entrar e de hora em hora (para quem deixa o app aberto de um dia para
+// o outro). Uma leitura por dia por aparelho: o marcador local evita repetir.
+async function runDailyCloudBackup() {
+  if (backupRunning || !authUser || !fsDb || !window.__fbModular) return;
+  const uid = authUser.uid;
+  const day = today();
+  const markerKey = "ritmo-cloud-backup-day:" + uid;
+  if (localStorage.getItem(markerKey) === day) return;
+  backupRunning = true;
+  try {
+    const col = backupsCollection();
+    const existing = await window.__fbModular.getDoc(window.__fbModular.doc(col, day));
+    if (!existing.exists()) await createCloudBackup(day, "daily");
+    if (!authUser || authUser.uid !== uid) return; // trocou de conta no meio
+    localStorage.setItem(markerKey, day);
+    await pruneCloudBackups(await listCloudBackups());
+  } catch (error) {
+    console.warn("Backup diário não concluído:", error);
+  } finally {
+    backupRunning = false;
+  }
+}
+
+function formatBackupDate(manifest) {
+  const date = new Date(manifest.createdAt);
+  if (Number.isNaN(date.getTime())) return manifest.id;
+  return new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(date);
+}
+
+async function openBackupsModal() {
+  const backdrop = $("#backupsBackdrop");
+  const list = $("#backupsList");
+  if (!backdrop || !list) return;
+  backdrop.classList.remove("hidden");
+  $(".sidebar")?.classList.remove("open");
+  if (!authUser) { list.innerHTML = `<p class="backup-empty">Entre na sua conta para ver os backups.</p>`; return; }
+  list.innerHTML = `<p class="backup-empty">Carregando backups...</p>`;
+  try {
+    const manifests = await listCloudBackups();
+    if (!manifests.length) {
+      list.innerHTML = `<p class="backup-empty">Ainda não há backups. O primeiro é feito automaticamente hoje, alguns segundos depois de entrar.</p>`;
+      return;
+    }
+    list.innerHTML = manifests.map((m) => `
+      <div class="backup-row">
+        <div class="backup-info">
+          <strong>${escapeHtml(formatBackupDate(m))}${m.reason === "pre-restore" ? ` <span class="backup-tag">antes de restaurar</span>` : ""}</strong>
+          <small>${(m.sections || []).map((s) => escapeHtml(s.label + ": " + s.summary)).join(" · ")}</small>
+        </div>
+        <button type="button" class="secondary-button" data-restore-backup="${escapeHtml(m.id)}">Restaurar</button>
+      </div>`).join("");
+    list.querySelectorAll("[data-restore-backup]").forEach((btn) => {
+      btn.addEventListener("click", () => restoreCloudBackup(manifests.find((m) => m.id === btn.dataset.restoreBackup)));
+    });
+  } catch (error) {
+    console.warn("Erro ao listar backups:", error);
+    list.innerHTML = `<p class="backup-empty">Não foi possível carregar os backups. Verifique a conexão e tente de novo.</p>`;
+  }
+}
+
+function closeBackupsModal() {
+  $("#backupsBackdrop")?.classList.add("hidden");
+}
+
+async function restoreCloudBackup(manifest) {
+  if (!manifest || !authUser) return;
+  const labels = (manifest.sections || []).map((s) => s.label).join(", ");
+  if (!confirm(`Restaurar o backup de ${formatBackupDate(manifest)}?\n\nSeções: ${labels}.\nOs dados atuais dessas seções serão substituídos em todos os aparelhos. Antes disso, uma cópia do estado atual é guardada nesta lista.`)) return;
+  const fb = window.__fbModular;
+  const col = backupsCollection();
+  try {
+    updateSyncIndicator(true, "Restaurando...");
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    await createCloudBackup("antes-restauracao-" + stamp, "pre-restore");
+    const appliers = {
+      [STATE_ROW_ID]: applyRemoteState,
+      [FINANCE_ROW_ID]: applyFinanceRemote,
+      [HEALTH_ROW_ID]: applyHealthRemote,
+      [STUDIES_ROW_ID]: applyStudiesRemote
+    };
+    for (const s of manifest.sections || []) {
+      const snap = await fb.getDoc(fb.doc(col, manifest.id + "__" + s.rowId));
+      const data = snap.exists() ? snap.data().data : null;
+      if (!data) continue;
+      await fsSet(s.rowId, data);
+      // O listener ignora o "eco" da própria gravação, então aplicamos aqui.
+      if (appliers[s.rowId]) appliers[s.rowId](data);
+    }
+    updateSyncIndicator(true, "Sincronizado");
+    closeBackupsModal();
+    render();
+    showToast("Backup restaurado");
+  } catch (error) {
+    console.error("Erro ao restaurar backup:", error);
+    updateSyncIndicator(false, "Erro ao restaurar");
+    alert("Não foi possível restaurar o backup: " + (error.message || error));
+  }
+}
+
 function syncStateToCloud() {
   if (isSyncingFromCloud || !passwordReady || !fsDb || !stateHydrated) return;
   updateSyncIndicator(true, "Salvando...");
@@ -5245,6 +5432,9 @@ async function completeUnlock(user) {
   listenToFirestore();
   seedFirestoreFromLocal();
   updateSyncIndicator(true, "Conectado");
+  // Espera a sincronização inicial (e uma eventual migração) assentar antes
+  // de copiar o estado do servidor para o backup do dia.
+  setTimeout(runDailyCloudBackup, 20000);
 }
 
 function prepareLocalStateForUser(uid) {
@@ -5390,6 +5580,9 @@ $("#newStepInput").addEventListener("keydown", (event) => { if (event.key === "E
 $("#modalBackdrop").addEventListener("click", (event) => { if (event.target === event.currentTarget) closeTaskModal(); });
 $("#menuBtn").addEventListener("click", () => $(".sidebar").classList.toggle("open"));
 $("#exportBtn").addEventListener("click", exportTasks);
+$("#backupsBtn")?.addEventListener("click", openBackupsModal);
+$("#closeBackupsBtn")?.addEventListener("click", closeBackupsModal);
+$("#backupsBackdrop")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeBackupsModal(); });
 
 $("#addFixedBtn")?.addEventListener("click", () => addFinanceEntry("fixed"));
 $("#addVariableBtn")?.addEventListener("click", () => addFinanceEntry("variable"));
@@ -5493,6 +5686,7 @@ if ("Notification" in window && Notification.permission === "default") {
 
 // Iniciar verificação de alarmes e lembretes em segundo plano
 setInterval(checkAlarmsAndReminders, 30000);
+setInterval(runDailyCloudBackup, 60 * 60 * 1000);
 checkAlarmsAndReminders();
 
 function scheduleNextMidnight() {

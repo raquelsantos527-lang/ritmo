@@ -1289,3 +1289,15 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 }
 .tutor-loading { font-size: 12px; color: #b45309; font-weight: 600; text-align: center; }
 .tutor-result { background: #fffbeb; border: 1px solid #fde68a; border-radius: 1.25rem; padding: 14px; font-size: 12.5px; line-height: 1.55; color: #2a2440; white-space: normal; }
+
+/* Backups diários */
+.sidebar-data-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.backup-help { margin: -10px 0 16px; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.backup-list { display: grid; gap: 8px; }
+.backup-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.backup-info { display: grid; gap: 3px; min-width: 0; }
+.backup-info strong { font-size: 13px; }
+.backup-info small { color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+.backup-row .secondary-button { padding: 7px 11px; font-size: 12px; border: 0; border-radius: 8px; }
+.backup-tag { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 99px; background: var(--lavender); color: var(--purple-dark); font-size: 10px; font-weight: 600; text-transform: none; }
+.backup-empty { margin: 0; padding: 18px 4px; text-align: center; color: var(--muted); font-size: 12.5px; }

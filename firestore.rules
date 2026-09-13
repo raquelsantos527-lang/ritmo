@@ -1,8 +1,22 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
     match /users/{userId}/ritmo_state/{docId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if isOwner(userId);
+    }
+
+    // Backups diários: podem ser criados, lidos e (pela limpeza de 30 dias)
+    // apagados, mas NUNCA alterados — uma cópia antiga não pode ser
+    // sobrescrita por dados já corrompidos/apagados.
+    match /users/{userId}/ritmo_backups/{backupId} {
+      allow read, delete: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && request.resource.data.kind in ['manifest', 'section'];
+      allow update: if false;
     }
 
     match /{document=**} {
