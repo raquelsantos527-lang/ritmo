@@ -370,12 +370,16 @@ authorization_url_path = "/oauth/consent"
 # Allow dynamic client registration
 allow_dynamic_registration = false
 
-# Funções de IA (assistente-saude / assistente-estudos) são públicas:
-# o app as chama sem token, protegendo por x-app-secret no próprio código.
+# As funções não usam o login do Supabase (o Ritmo loga pelo Firebase), então
+# o gateway não confere JWT; cada função confere o ID token do Firebase no
+# cabeçalho x-firebase-token (supabase/functions/_shared/firebaseAuth.ts).
 [functions.assistente-saude]
 verify_jwt = false
 
 [functions.assistente-estudos]
+verify_jwt = false
+
+[functions.previsao-tempo]
 verify_jwt = false
 
 [edge_runtime]

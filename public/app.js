@@ -169,6 +169,18 @@ function aiFunctionUrl(name) {
   return base.replace(/\/$/, "") + "/functions/v1/" + name;
 }
 
+// Cabeçalhos das chamadas às funções do Supabase. Em vez de um segredo fixo
+// escrito aqui (qualquer um leria no código do site), mandamos o ID token do
+// usuário logado; a função confere a assinatura no servidor. O SDK renova o
+// token sozinho quando ele está perto de expirar (dura 1 hora).
+async function aiRequestHeaders() {
+  if (!authUser || typeof authUser.getIdToken !== "function") {
+    throw new Error("Faça login no Ritmo para usar este recurso.");
+  }
+  const token = await authUser.getIdToken();
+  return { "Content-Type": "application/json", "x-firebase-token": token };
+}
+
 function saveBuckets() {
   localStorage.setItem(BUCKETS_STORAGE_KEY, JSON.stringify(userBuckets));
   updateBucketOptions();
@@ -200,7 +212,6 @@ let financeState = (() => {
 // ===== Saúde =====
 const HEALTH_STORAGE_KEY = "ritmo-health-v1";
 const HEALTH_ROW_ID = 3;
-const HEALTH_APP_SECRET = "ritmo-shoyu-2026-saude";
 function studiesIAEndpoint() {
   return aiFunctionUrl("assistente-estudos");
 }
@@ -1804,7 +1815,7 @@ async function askRitmoGemini(prompt, image, mode) {
   }
   const response = await fetch(HEALTH_IA_ENDPOINT, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-app-secret": HEALTH_APP_SECRET },
+    headers: await aiRequestHeaders(),
     body: JSON.stringify(body)
   });
   if (!response.ok) {
@@ -2783,7 +2794,7 @@ async function analyzeEdital() {
   try {
     const res = await fetch(STUDIES_IA_ENDPOINT, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-app-secret": HEALTH_APP_SECRET },
+      headers: await aiRequestHeaders(),
       body: JSON.stringify({
         prompt: mergedText,
         files: binaryFiles.map((f) => ({ mimeType: f.mimeType, data: f.base64 }))
@@ -4076,6 +4087,16 @@ function createDayCell(dayNum, isoString, isOtherMonth) {
 const WEATHER_ENDPOINT = aiFunctionUrl("previsao-tempo");
 const WEATHER_STORAGE_KEY = "ritmo-weather-location-v1";
 let weatherLoading = false;
+// A previsão exige login (a função confere o token). A cidade salva é pedida
+// logo na abertura, antes do login terminar — então guardamos o pedido e ele
+// é feito assim que o usuário entra (completeUnlock).
+let pendingWeatherPayload = null;
+function flushPendingWeather() {
+  if (!pendingWeatherPayload) return;
+  const payload = pendingWeatherPayload;
+  pendingWeatherPayload = null;
+  loadWeather(payload);
+}
 let weatherData = null;
 
 function weatherIcon(code, text = "") {
@@ -4129,6 +4150,7 @@ function renderWeather(data) {
 }
 
 async function loadWeather(payload) {
+  if (!authUser) { pendingWeatherPayload = payload; return; }
   if (weatherLoading) return;
   weatherLoading = true;
   const searchButton = $("#weatherSearchBtn");
@@ -4137,7 +4159,7 @@ async function loadWeather(payload) {
   try {
     const response = await fetch(WEATHER_ENDPOINT, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-app-secret": HEALTH_APP_SECRET },
+      headers: await aiRequestHeaders(),
       body: JSON.stringify(payload)
     });
     const data = await response.json();
@@ -5177,6 +5199,7 @@ async function completeUnlock(user) {
   const isNewUser = prepareLocalStateForUser(user.uid);
   authUser = user;
   passwordReady = true;
+  flushPendingWeather();
   await fsReady;
   // Limpeza única de conta: o marcador PRECISA ficar na nuvem. Quando ele vivia
   // só no localStorage, cada navegador/aparelho novo (ou depois de limpar dados

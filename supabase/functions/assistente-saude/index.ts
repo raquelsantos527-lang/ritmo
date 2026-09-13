@@ -1,12 +1,12 @@
 // Assistente de Saúde do Ritmo — proxy seguro para o Google Gemini.
 //
 // A chave do Gemini fica SOMENTE aqui (variável de ambiente GEMINI_API_KEY),
-// nunca exposta ao navegador. Esta função valida a origem da chamada com um
-// segredo compartilhado (x-app-secret) antes de repassar ao Gemini.
+// nunca exposta ao navegador. Esta função confere o login do usuário
+// (ID token do Firebase) antes de repassar ao Gemini.
 //
 // Invocação (do app):
 //   POST {supabase_url}/functions/v1/assistente-saude
-//   headers: { Authorization: "Bearer {anon}", "x-app-secret": "..." }
+//   headers: { "x-firebase-token": "<ID token do usuário logado>" }
 //   body:    {
 //              messages: [{role, content}],
 //              context:  { peso, comida, macros },
@@ -17,10 +17,9 @@
 // Quando `image` for enviado, o Gemini analisa a foto, calcula calorias/macros
 // e devolve JSON { reply, food: { name, kcal, protein, carbs, fat } }.
 
-import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
+import { AUTH_HEADERS, verifyFirebaseRequest } from "../_shared/firebaseAuth.ts";
 
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") || "";
-const APP_SECRET = Deno.env.get("APP_SECRET") || "";
 const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-2.0-flash";
 
 const SYSTEM_PROMPT = `Você é o assistente de saúde e nutrição do app "Ritmo". Você ajuda o usuário a acompanhar peso, calorias, macronutrientes e a montar refeições saudáveis e realistas.
@@ -86,8 +85,7 @@ function extractJson(text: string): any {
 Deno.serve(async (req) => {
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers":
-      "authorization, x-client-info, apikey, content-type, x-app-secret",
+    "Access-Control-Allow-Headers": AUTH_HEADERS,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
   };
 
@@ -102,9 +100,9 @@ Deno.serve(async (req) => {
     });
   }
 
-  const appSecret = req.headers.get("x-app-secret") || "";
-  if (!APP_SECRET || appSecret !== APP_SECRET) {
-    return new Response(JSON.stringify({ error: "Acesso negado" }), {
+  const user = await verifyFirebaseRequest(req);
+  if (!user) {
+    return new Response(JSON.stringify({ error: "Faça login no Ritmo para usar a IA." }), {
       status: 401,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

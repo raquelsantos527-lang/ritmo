@@ -1,8 +1,8 @@
 // Analisador de Edital do Ritmo — proxy seguro para a API da Groq (grátis).
 //
 // A chave fica SOMENTE aqui (variável de ambiente GROQ_API_KEY), nunca
-// exposta ao navegador. Valida a origem da chamada com um segredo
-// compartilhado (x-app-secret) antes de repassar à Groq.
+// exposta ao navegador. Confere o login do usuário (ID token do Firebase)
+// antes de repassar à Groq.
 //
 // Lê o edital (texto colado, arquivo .txt e/ou imagem(ns) anexada(s)) e
 // devolve uma lista de TÓPICOS de estudo já priorizados, um por linha do
@@ -10,7 +10,7 @@
 //
 // Invocação (do app):
 //   POST {supabase_url}/functions/v1/assistente-estudos
-//   headers: { "x-app-secret": "..." }
+//   headers: { "x-firebase-token": "<ID token do usuário logado>" }
 //   body:    {
 //              prompt?: "texto colado do edital (pode incluir concurso/banca informados)",
 //              files?: [{ mimeType: "image/...", data: "base64" }]
@@ -19,9 +19,10 @@
 // Responde com:
 //   { banca, examName, summary, topics: [{ subject, title, priority, reason }] }
 
+import { AUTH_HEADERS, verifyFirebaseRequest } from "../_shared/firebaseAuth.ts";
+
 const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY") || "";
 const GROQ_MODEL = Deno.env.get("GROQ_MODEL") || "qwen/qwen3.6-27b";
-const APP_SECRET = Deno.env.get("APP_SECRET") || "";
 
 const EDITAL_PROMPT = `Você é um analista especialista em concursos públicos e exames brasileiros, ajudando um candidato a transformar o edital em um plano de estudo pronto para uso.
 
@@ -45,8 +46,7 @@ type FileInput = { mimeType?: string; data?: string };
 Deno.serve(async (req) => {
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers":
-      "authorization, x-client-info, apikey, content-type, x-app-secret",
+    "Access-Control-Allow-Headers": AUTH_HEADERS,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
   };
 
@@ -61,9 +61,9 @@ Deno.serve(async (req) => {
     });
   }
 
-  const appSecret = req.headers.get("x-app-secret") || "";
-  if (!APP_SECRET || appSecret !== APP_SECRET) {
-    return new Response(JSON.stringify({ error: "Acesso negado" }), {
+  const user = await verifyFirebaseRequest(req);
+  if (!user) {
+    return new Response(JSON.stringify({ error: "Faça login no Ritmo para usar a IA." }), {
       status: 401,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

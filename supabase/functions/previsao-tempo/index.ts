@@ -1,12 +1,11 @@
-import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
+import { AUTH_HEADERS, verifyFirebaseRequest } from "../_shared/firebaseAuth.ts";
 
 const API_KEY = Deno.env.get("ACCUWEATHER_API_KEY") || "";
-const APP_SECRET = Deno.env.get("APP_SECRET") || "";
 const API_BASE = "https://dataservice.accuweather.com";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-app-secret",
+  "Access-Control-Allow-Headers": AUTH_HEADERS,
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
@@ -32,12 +31,12 @@ function queryUrl(path: string, params: Record<string, string>) {
   return url;
 }
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Método não permitido" }, 405);
 
   if (!API_KEY) return json({ error: "ACCUWEATHER_API_KEY não configurada no servidor." }, 500);
-  if (APP_SECRET && req.headers.get("x-app-secret") !== APP_SECRET) return json({ error: "Acesso negado" }, 401);
+  if (!(await verifyFirebaseRequest(req))) return json({ error: "Faça login no Ritmo para ver a previsão." }, 401);
 
   try {
     const body = await req.json();
