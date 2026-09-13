@@ -1656,3 +1656,31 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
   body.printing-portrait .portrait-modal { width: 100%; max-height: none; overflow: visible; box-shadow: none; border-radius: 0; }
   body.printing-portrait { background: #fff; }
 }
+
+/* Google Agenda */
+.gcal-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 12px 14px; background: #fff; border: 1px solid #dbe5f0; border-radius: 13px; }
+.gcal-logo { width: 32px; height: 32px; flex-shrink: 0; border-radius: 9px; display: grid; place-items: center; font: 700 16px "DM Sans", sans-serif; color: #5f6b7a; background: #eef2f7; }
+.gcal-logo.on { color: #fff; background: #1a73e8; }
+.gcal-text { flex: 1 1 200px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.gcal-text strong { font-size: 13.5px; color: var(--ink); overflow-wrap: anywhere; }
+.gcal-text small { font-size: 12px; color: var(--muted); }
+.gcal-btn { padding: 8px 14px; font-size: 12.5px; }
+.gcal-bar .primary-button.gcal-btn { background: #1a73e8; box-shadow: none; }
+.gcal-bar .primary-button.gcal-btn:hover { background: #1557b0; }
+.gcal-link { border: 0; background: none; padding: 4px 2px; color: var(--muted); font: 600 12.5px "DM Sans", sans-serif; }
+.gcal-link:hover { color: #b23c32; }
+.gcal-day { margin-top: 10px; padding: 12px 14px; background: #f8fbff; border: 1px solid #dbe5f0; border-radius: 13px; }
+.gcal-day h3 { margin: 0 0 6px; font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: #5f7b9b; }
+.gcal-day ul { list-style: none; margin: 0; padding: 0; }
+.gcal-day li { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid #e6eef7; }
+.gcal-day li:first-child { border-top: 0; }
+.gcal-time { font-size: 12.5px; font-weight: 700; color: #1a73e8; font-variant-numeric: tabular-nums; }
+.gcal-title { font-size: 13.5px; color: var(--ink); overflow-wrap: anywhere; }
+.gcal-title small { display: block; font-size: 11.5px; color: var(--muted); }
+.gcal-open { font-size: 12px; font-weight: 600; color: #1a73e8; text-decoration: none; }
+.gcal-open:hover { text-decoration: underline; }
+.cal-gcal-count { display: inline-block; background: #1a73e8; color: #fff; font-weight: 800; font-size: 10px; padding: 1px 6px; border-radius: 999px; margin-top: 2px; }
+@media (max-width: 520px) {
+  .gcal-day li { grid-template-columns: 70px minmax(0, 1fr); }
+  .gcal-open { grid-column: 2; }
+}

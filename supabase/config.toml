@@ -385,6 +385,10 @@ verify_jwt = false
 [functions.lembretes-push]
 verify_jwt = false
 
+# Recebe a volta do login do Google (GET sem token) e confere o "state".
+[functions.google-agenda]
+verify_jwt = false
+
 # Chamada pelo pg_cron; confere o segredo do Vault (x-cron-secret).
 [functions.enviar-lembretes]
 verify_jwt = false
