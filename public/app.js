@@ -316,7 +316,8 @@ function defaultStudiesState() {
     editalAnalysis: null,
     editalHistory: [],
     editalActiveId: "",
-    reviewTopics: []
+    reviewTopics: [],
+    reviewReminderTime: "08:00"
   };
 }
 
@@ -364,8 +365,47 @@ function normalizeStudies(raw) {
       updatedAt: Number((n && n.updatedAt) || 0)
     })).filter((n) => n.text),
     ...normalizeEditalHistory(raw),
-    reviewTopics: normalizeReviewTopics(raw.reviewTopics)
+    reviewTopics: normalizeReviewTopics(raw.reviewTopics),
+    // Horário do aviso diário das revisões ("" = desligado). Contas antigas,
+    // sem o campo, começam com 08:00.
+    reviewReminderTime: raw.reviewReminderTime === undefined ? "08:00"
+      : (/^\d{2}:\d{2}$/.test(String(raw.reviewReminderTime)) ? String(raw.reviewReminderTime) : "")
   };
+}
+
+// Aviso push das revisões espaçadas: um por dia (nos próximos 7 dias) que tenha
+// revisão marcada, no horário escolhido; o de hoje também conta as atrasadas.
+// Some da fila quando as revisões do dia são concluídas.
+function buildStudiesPushReminders(now) {
+  const time = studiesState.reviewReminderTime;
+  if (!time) return [];
+  const [hh, mm] = time.split(":").map(Number);
+  const todayIso = today();
+  const pending = [];
+  studiesState.reviewTopics.forEach((topic) => {
+    topic.reviews.forEach((r) => { if (!r.done && r.dueDate) pending.push({ topic, review: r }); });
+  });
+  const items = [];
+  for (let i = 0; i < 7; i++) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, hh, mm);
+    if (day.getTime() <= now.getTime()) continue;
+    const iso = toIsoDate(day);
+    const due = pending.filter((p) => p.review.dueDate === iso);
+    const overdue = i === 0 ? pending.filter((p) => p.review.dueDate < todayIso).length : 0;
+    if (!due.length && !overdue) continue;
+    const names = due.slice(0, 3).map((p) => p.topic.title + " " + p.review.stage);
+    const extra = due.length > 3 ? ` e mais ${due.length - 3}` : "";
+    const parts = [];
+    if (due.length) parts.push(names.join(" · ") + extra);
+    if (overdue) parts.push(overdue === 1 ? "1 atrasada" : `${overdue} atrasadas`);
+    items.push({
+      taskId: "studies-reviews-" + iso,
+      title: due.length ? `🔁 ${due.length === 1 ? "1 revisão" : due.length + " revisões"} para hoje` : "🔁 Revisões atrasadas",
+      body: parts.join(" — "),
+      fireAt: day
+    });
+  }
+  return items;
 }
 
 // Editais salvos. Antes só existia `editalAnalysis` (uma análise por vez, que a
@@ -469,6 +509,7 @@ function saveStudies() {
   try { localStorage.setItem(STUDIES_STORAGE_KEY, JSON.stringify(studiesState)); }
   catch (e) { console.warn("localStorage estudos cheio/quota:", e); }
   syncStudiesToCloud();
+  syncPushRemindersSoon();
   // O cartão de progresso do topo também conta tarefas de Estudos.
   if (passwordReady) updateProgress();
 }
@@ -497,6 +538,7 @@ function applyStudiesRemote(data) {
   if (currentView === "studies") renderStudies();
   updateProgress();
   renderCalendar();
+  syncPushRemindersSoon();
 }
 
 function listenToStudies() {
@@ -1483,8 +1525,74 @@ function normalizeTask(raw) {
       group: step.group || ""
     })).filter((step) => step.title) : [],
     lastBucket: raw.lastBucket || "",
+    // Id da próxima ocorrência criada ao concluir uma tarefa repetida (evita
+    // criar duas vezes se a tarefa for desmarcada e marcada de novo).
+    recurrenceNextId: raw.recurrenceNextId || "",
     order: Number.isFinite(Number(raw.order)) ? Number(raw.order) : undefined
   };
+}
+
+// ---- Tarefas repetidas ----
+// Antes o "repetir" só aparecia como texto. Agora, ao concluir uma tarefa com
+// data e repetição, nasce a próxima ocorrência (com o mesmo horário, lembrete e
+// etapas desmarcadas); o lembrete push dela é agendado pela sincronização normal.
+function nextRecurrenceDate(iso, repeat) {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (repeat === "daily") return toIsoDate(new Date(y, m - 1, d + 1));
+  if (repeat === "weekly") return toIsoDate(new Date(y, m - 1, d + 7));
+  if (repeat === "monthly") {
+    const next = new Date(y, m, 1); // 1º dia do mês seguinte
+    const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+    next.setDate(Math.min(d, lastDay)); // 31/jan → 28/fev
+    return toIsoDate(next);
+  }
+  return "";
+}
+
+function spawnNextRecurrence(task) {
+  if (!task || !task.date || !["daily", "weekly", "monthly"].includes(task.repeat)) return null;
+  if (task.recurrenceNextId && tasks.some((t) => t.id === task.recurrenceNextId)) return null;
+  let nextDate = nextRecurrenceDate(task.date, task.repeat);
+  // Tarefa concluída com atraso: concluir hoje vale pela ocorrência de hoje,
+  // então a próxima é a primeira data DEPOIS de hoje.
+  const todayIso = today();
+  const overdue = task.date < todayIso;
+  for (let guard = 0; nextDate && (overdue ? nextDate <= todayIso : nextDate < todayIso) && guard < 400; guard++) {
+    nextDate = nextRecurrenceDate(nextDate, task.repeat);
+  }
+  if (!nextDate) return null;
+  const previousBucket = task.bucket === "Feito!" ? task.lastBucket : task.bucket;
+  const bucket = !previousBucket || ["Hoje", "Amanhã", "Depois de Amanhã", "Feito!"].includes(previousBucket) ? "Caixa de entrada" : previousBucket;
+  const next = normalizeTask({
+    ...task,
+    id: makeId(),
+    sourceId: "",
+    date: nextDate,
+    done: false,
+    bucket,
+    lastBucket: "",
+    recurrenceNextId: "",
+    order: undefined,
+    steps: task.steps.map((s) => ({ ...s, id: makeId(), done: false }))
+  });
+  task.recurrenceNextId = next.id;
+  tasks.push(next);
+  return next;
+}
+
+// Desmarcou por engano logo depois: se a próxima ocorrência ainda não foi
+// mexida, ela é removida para não ficar duplicada.
+function undoNextRecurrence(task) {
+  if (!task || !task.recurrenceNextId) return;
+  const next = tasks.find((t) => t.id === task.recurrenceNextId);
+  const untouched = next && !next.done && next.title === task.title && next.steps.every((s) => !s.done);
+  if (untouched) tasks = tasks.filter((t) => t.id !== next.id);
+  task.recurrenceNextId = "";
+}
+
+function onTaskCompleted(task) {
+  const next = spawnNextRecurrence(task);
+  if (next) showToast(`Próxima ocorrência criada para ${formatFullDate(next.date)}`);
 }
 
 function migrateBoardTasks() {
@@ -3976,6 +4084,13 @@ function renderReviewTopicsTab() {
   setText("reviewStatOverdueSub", stats.overdueCount === 0 ? "Tudo em dia 🎉" : (stats.overdueCount === 1 ? "1 revisão atrasada" : stats.overdueCount + " atrasadas"));
   setText("reviewStatWeek", stats.weekCount);
   setText("reviewStatTopics", stats.totalTopics + " tópicos cadastrados");
+  const reminderInput = document.getElementById("reviewReminderTime");
+  if (reminderInput && document.activeElement !== reminderInput) reminderInput.value = studiesState.reviewReminderTime;
+  setText("reviewReminderHint", !studiesState.reviewReminderTime
+    ? "Aviso desligado."
+    : isPushEnabledHere()
+      ? "Chega por notificação nos dias com revisão, mesmo com o app fechado."
+      : "Para receber com o app fechado, ative \"Lembretes no aparelho\" no menu.");
 
   $$("#reviewFilterWrap .filter").forEach((btn) => btn.classList.toggle("active", btn.dataset.reviewFilter === reviewActiveFilter));
 
@@ -4270,6 +4385,18 @@ function initStudiesEvents() {
 }
 initStudiesEvents();
 initBeautyEvents();
+$("#reviewReminderTime")?.addEventListener("change", (event) => {
+  studiesState.reviewReminderTime = event.target.value || "";
+  saveStudies();
+  renderReviewTopicsTab();
+  showToast(studiesState.reviewReminderTime ? `Aviso das revisões às ${studiesState.reviewReminderTime}` : "Aviso das revisões desligado");
+});
+$("#reviewReminderOff")?.addEventListener("click", () => {
+  studiesState.reviewReminderTime = "";
+  saveStudies();
+  renderReviewTopicsTab();
+  showToast("Aviso das revisões desligado");
+});
 function renderFinanceSummary() {
   const m = financeActiveMonth();
   const t = activeMonthTotals();
@@ -5429,10 +5556,12 @@ function toggleTask(id) {
     task.done = false;
     task.bucket = task.lastBucket || "Hoje";
     task.lastBucket = "";
+    undoNextRecurrence(task);
   } else {
     task.done = true;
     task.lastBucket = task.bucket;
     task.bucket = "Feito!";
+    onTaskCompleted(task);
   }
   save();
   render();
@@ -5661,7 +5790,7 @@ function buildPushReminders() {
       const when = minutesBefore ? `às ${task.time} (em ${minutesBefore} min)` : `agora, às ${task.time}`;
       return { taskId: task.id, title: "⏰ " + task.title, body: "Tarefa " + when, fireAt };
     })
-    .concat(buildBeautyPushReminders(new Date()))
+    .concat(buildBeautyPushReminders(new Date()), buildStudiesPushReminders(new Date()))
     .filter((r) => !Number.isNaN(r.fireAt.getTime()) && r.fireAt.getTime() > now && r.fireAt.getTime() < horizon)
     .sort((a, b) => a.fireAt - b.fireAt)
     .slice(0, 500)
@@ -5910,6 +6039,7 @@ function moveTaskToBucket(taskId, targetBucket) {
   const task = tasks.find((item) => item.id === taskId);
   if (!task) return;
   
+  const wasDone = task.done;
   if (targetBucket === "Feito!") {
     task.done = true;
     task.lastBucket = task.bucket !== "Feito!" ? task.bucket : (task.lastBucket || "Hoje");
@@ -5918,10 +6048,11 @@ function moveTaskToBucket(taskId, targetBucket) {
     task.done = false;
     task.bucket = targetBucket;
   }
-  
+
+  showToast(`Tarefa movida para "${targetBucket}"`);
+  if (!wasDone && task.done) onTaskCompleted(task);
   save();
   render();
-  showToast(`Tarefa movida para "${targetBucket}"`);
 }
 
 let listDragTaskId = null;
@@ -5933,9 +6064,11 @@ function reorderTaskInList(draggedId, targetId, after) {
 
   const targetDone = Boolean(t.done);
   const bucket = t.bucket === "Feito!" ? t.bucket : t.bucket;
+  const wasDone = Boolean(d.done);
   d.bucket = bucket;
   d.done = t.done;
   if (bucket === "Feito!") d.done = true;
+  if (!wasDone && d.done) onTaskCompleted(d);
   if (d.done) d.lastBucket = d.lastBucket || d.bucket;
   else d.lastBucket = "";
 

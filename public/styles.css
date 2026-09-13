@@ -1450,3 +1450,11 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
   .beauty-list-row { flex-wrap: wrap; }
   .beauty-tab { min-width: 0; flex: 1 1 30%; }
 }
+
+/* Estudos · aviso das revisões */
+.review-reminder-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; background: #fff; border: 1px solid #fbe3b5; border-radius: 14px; padding: 10px 14px; }
+.review-reminder-row label { font: 600 13px "DM Sans", sans-serif; color: #2a2440; }
+.review-reminder-row input { border: 1px solid #f0dfa8; border-radius: 9px; padding: 6px 8px; font: 600 13px "DM Sans", sans-serif; color: #2a2440; background: #fffbeb; }
+.review-reminder-off { border: 0; background: none; color: #b45309; font: 600 12.5px "DM Sans", sans-serif; padding: 2px 4px; }
+.review-reminder-off:hover { text-decoration: underline; }
+.review-reminder-row small { flex-basis: 100%; font-size: 11.5px; color: #8a87a0; }
