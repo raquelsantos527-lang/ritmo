@@ -62,7 +62,7 @@
           <div class="sidebar-data-actions">
             <button class="plain-button" id="exportBtn">⇩ Exportar meus dados</button>
             <button class="plain-button" id="backupsBtn">☁ Backups diários</button>
-            <button class="plain-button" id="pushBtn">🔕 Ativar lembretes no aparelho</button>
+            <button class="plain-button" id="pushBtn">🔕 Lembretes · desativados aqui</button>
           </div>
         </div>
       </aside>
@@ -131,6 +131,14 @@
           <span>+</span>
           <input id="quickTaskInput" type="text" placeholder="O que você quer realizar?" autocomplete="off" />
           <button id="quickAddBtn">Adicionar</button>
+        </section>
+
+        <section class="weekly-banner hidden" id="weeklyBanner" aria-live="polite">
+          <div>
+            <strong>🗓 Revisão da semana</strong>
+            <span id="weeklyBannerText"></span>
+          </div>
+          <button type="button" class="weekly-banner-btn" id="weeklyBannerOpen">Revisar agora</button>
         </section>
 
         <section class="task-area">
@@ -510,6 +518,68 @@
           <div class="beauty-panel" id="beautyPanel"></div>
         </section>
       </main>
+    </div>
+
+    <!-- Lembretes -->
+    <div class="modal-backdrop hidden" id="remindersBackdrop">
+      <section class="task-modal reminders-modal" role="dialog" aria-modal="true" aria-labelledby="remindersTitle">
+        <div class="modal-header">
+          <h2 id="remindersTitle">Lembretes</h2>
+          <button class="icon-button" type="button" id="remindersClose" aria-label="Fechar">×</button>
+        </div>
+
+        <div class="reminders-block">
+          <h3>Neste aparelho</h3>
+          <p class="reminders-state" id="remindersDeviceState"></p>
+          <div class="reminders-actions">
+            <button type="button" class="primary-button" id="remindersToggleDevice">Ativar neste aparelho</button>
+            <button type="button" class="secondary-button hidden" id="remindersTestBtn">Enviar teste</button>
+          </div>
+        </div>
+
+        <div class="reminders-block">
+          <label class="reminders-switch">
+            <input type="checkbox" id="morningSummaryOn" />
+            <span><strong>Resumo da manhã</strong><small>Tarefas do dia com horário, revisões, contas que vencem e chuva prevista. Só chega nos dias com algo marcado.</small></span>
+          </label>
+          <div class="reminders-fields">
+            <label>Horário <input type="time" id="morningSummaryTime" /></label>
+          </div>
+        </div>
+
+        <div class="reminders-block">
+          <label class="reminders-switch">
+            <input type="checkbox" id="weeklyReviewOn" />
+            <span><strong>Revisão da semana</strong><small>Um aviso para olhar o que ficou atrasado e planejar a próxima semana.</small></span>
+          </label>
+          <div class="reminders-fields">
+            <label>Dia
+              <select id="weeklyReviewDay">
+                <option value="0">Domingo</option><option value="1">Segunda</option><option value="2">Terça</option><option value="3">Quarta</option>
+                <option value="4">Quinta</option><option value="5">Sexta</option><option value="6">Sábado</option>
+              </select>
+            </label>
+            <label>Horário <input type="time" id="weeklyReviewTime" /></label>
+            <button type="button" class="secondary-button" id="remindersOpenWeekly">Abrir revisão agora</button>
+          </div>
+        </div>
+
+        <p class="reminders-foot">Outros avisos se configuram em cada área: revisões espaçadas (Estudos › Revisões), rotina da noite (Beleza › Rotina), vencimento das contas (Finanças) e horário de cada tarefa.</p>
+      </section>
+    </div>
+
+    <!-- Revisão da semana -->
+    <div class="modal-backdrop hidden" id="weeklyReviewBackdrop">
+      <section class="task-modal weekly-modal" role="dialog" aria-modal="true" aria-labelledby="weeklyReviewTitle">
+        <div class="modal-header">
+          <h2 id="weeklyReviewTitle">Revisão da semana</h2>
+          <button class="icon-button" type="button" id="weeklyReviewClose" aria-label="Fechar">×</button>
+        </div>
+        <div id="weeklyReviewBody"></div>
+        <div class="weekly-footer">
+          <button type="button" class="primary-button" id="weeklyReviewFinish">Concluir revisão</button>
+        </div>
+      </section>
     </div>
 
     <!-- Beleza: produto de skin care -->

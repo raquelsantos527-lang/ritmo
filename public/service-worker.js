@@ -1,7 +1,7 @@
 ﻿// Service Worker para Ritmo - PWA
 // IMPORTANTE: sempre que fizer deploy de mudanças em app.js/index.html/etc,
 // mude o número da versão abaixo. Isso força todo mundo a baixar os arquivos novos.
-const CACHE_VERSION = 'v77'; // <-- Mude este número a cada novo deploy
+const CACHE_VERSION = 'v78'; // <-- Mude este número a cada novo deploy
 const CACHE_NAME = `ritmo-${CACHE_VERSION}`;
 
 const ASSETS_TO_CACHE = [
@@ -91,14 +91,29 @@ self.addEventListener('push', (event) => {
   );
 });
 
-// Tocar na notificação abre (ou traz para frente) o Ritmo.
+// Tela que cada tipo de lembrete abre (pela etiqueta "ritmo-<id do lembrete>").
+function deepLinkForTag(tag) {
+  const id = String(tag || '').replace(/^ritmo-/, '');
+  if (id.startsWith('weekly-review-')) return 'revisao-semanal';
+  if (id.startsWith('studies-reviews-')) return 'revisoes';
+  if (id.startsWith('fin-')) return 'financas';
+  if (id.startsWith('beauty-')) return 'beleza';
+  return '';
+}
+
+// Tocar na notificação abre (ou traz para frente) o Ritmo na tela certa.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const target = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin).href;
+  const deepLink = deepLinkForTag(event.notification.tag);
+  const base = (event.notification.data && event.notification.data.url) || '/';
+  const target = new URL(deepLink ? base + '?abrir=' + deepLink : base, self.location.origin).href;
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
       const existing = windows.find((w) => w.url.startsWith(self.location.origin));
-      if (existing) return existing.focus();
+      if (existing) {
+        if (deepLink) existing.postMessage({ type: 'OPEN_TARGET', target: deepLink });
+        return existing.focus();
+      }
       return self.clients.openWindow(target);
     })
   );

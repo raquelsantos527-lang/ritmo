@@ -1506,3 +1506,69 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
   .budget-spent { grid-column: 1; grid-row: 3; text-align: left; }
   .budget-limit { grid-column: 2; grid-row: 1; }
 }
+
+/* Lembretes e revisão da semana */
+.weekly-banner { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0 0 16px; padding: 13px 16px; border-radius: 13px; background: #fff; border: 1px solid #f0d9b0; box-shadow: inset 4px 0 0 #e0a043; }
+.weekly-banner div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.weekly-banner strong { font-size: 14px; color: var(--ink); }
+.weekly-banner span { font-size: 12.5px; color: var(--muted); }
+.weekly-banner-btn { flex-shrink: 0; border: 0; border-radius: 9px; padding: 9px 14px; background: var(--ink); color: #fff; font: 600 12.5px "DM Sans", sans-serif; }
+.weekly-banner-btn:hover { background: #3a3a55; }
+
+.reminders-modal { width: min(100%, 520px); display: flex; flex-direction: column; gap: 0; }
+.reminders-block { display: flex; flex-direction: column; gap: 10px; padding: 14px 0; border-top: 1px solid var(--line); }
+.reminders-block:first-of-type { border-top: 0; padding-top: 0; }
+.reminders-block h3 { margin: 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.reminders-state { margin: 0; font-size: 13.5px; color: #8a4b12; }
+.reminders-state.on { color: #1f7a4d; }
+.reminders-actions, .reminders-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.reminders-switch { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; align-items: start; cursor: pointer; }
+.reminders-switch input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--purple); }
+.reminders-switch span { display: flex; flex-direction: column; gap: 3px; }
+.reminders-switch strong { font-size: 14px; color: var(--ink); }
+.reminders-switch small { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.reminders-fields { padding-left: 30px; }
+.reminders-fields label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; color: #646174; }
+.reminders-fields input, .reminders-fields select { border: 1px solid #ddd9d2; border-radius: 8px; padding: 8px 10px; font-size: 13px; background: #fff; color: var(--ink); }
+.reminders-fields input:disabled, .reminders-fields select:disabled { opacity: .5; }
+.reminders-fields .secondary-button { padding: 9px 12px; }
+.reminders-foot { margin: 4px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+.weekly-modal { width: min(100%, 640px); }
+.weekly-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+.weekly-stats div { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
+.weekly-stats b { font: 700 24px/1 "Fraunces", Georgia, serif; color: var(--ink); font-variant-numeric: tabular-nums; }
+.weekly-stats span { font-size: 11.5px; color: var(--muted); }
+.weekly-stats .alert { border-color: #f3c9c2; background: #fff7f5; }
+.weekly-stats .alert b { color: #b23c32; }
+.weekly-section { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
+.weekly-section-head { display: flex; justify-content: space-between; align-items: baseline; }
+.weekly-section-head h3 { margin: 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.weekly-link { border: 0; background: none; padding: 0; color: var(--purple-dark); font: 600 12.5px "DM Sans", sans-serif; }
+.weekly-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.weekly-list li + li { border-top: 1px solid #f6ecf1; }
+.weekly-item { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 2px 10px; align-items: center; padding: 9px 12px; cursor: pointer; }
+.weekly-item input { width: 16px; height: 16px; margin: 0; accent-color: var(--purple); grid-row: span 2; }
+.weekly-title { font-size: 13.5px; color: var(--ink); overflow-wrap: anywhere; }
+.weekly-item small { font-size: 11.5px; color: #b23c32; }
+.weekly-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.weekly-actions > span { flex-basis: 100%; font-size: 12px; color: var(--muted); }
+.weekly-actions .secondary-button, .weekly-actions .delete-button { padding: 8px 11px; font-size: 12.5px; }
+.weekly-actions button:disabled { opacity: .45; cursor: default; }
+.weekly-date { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: #575466; background: #e9e7e4; border-radius: 9px; padding: 3px 4px 3px 10px; }
+.weekly-date input { border: 0; border-radius: 7px; padding: 5px 6px; font-size: 12.5px; background: #fff; }
+.weekly-empty { margin: 0; padding: 14px; background: #fff; border: 1px dashed var(--line); border-radius: 12px; font-size: 13px; color: var(--muted); text-align: center; }
+.weekly-days { display: flex; flex-direction: column; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px; }
+.weekly-day { display: grid; grid-template-columns: 62px minmax(40px, 1fr) 22px; grid-template-areas: "label bar count" "label items items"; gap: 2px 10px; align-items: center; padding: 7px 0; }
+.weekly-day + .weekly-day { border-top: 1px solid #f6ecf1; }
+.weekly-day-label { grid-area: label; font-size: 12.5px; font-weight: 600; color: var(--ink); text-transform: capitalize; }
+.weekly-day-bar { grid-area: bar; height: 6px; border-radius: 99px; background: #f6ecf1; overflow: hidden; }
+.weekly-day-bar span { display: block; height: 100%; background: var(--purple); border-radius: 99px; }
+.weekly-day-count { grid-area: count; font-size: 12px; font-weight: 700; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+.weekly-day small { grid-area: items; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.weekly-footer { display: flex; justify-content: flex-end; }
+@media (max-width: 520px) {
+  .weekly-banner { flex-direction: column; align-items: stretch; }
+  .weekly-stats b { font-size: 20px; }
+  .reminders-fields { padding-left: 0; }
+}
