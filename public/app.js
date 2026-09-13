@@ -312,6 +312,8 @@ function defaultStudiesState() {
     pomodoroLog: [],
     notes: [],
     editalAnalysis: null,
+    editalHistory: [],
+    editalActiveId: "",
     reviewTopics: []
   };
 }
@@ -359,9 +361,49 @@ function normalizeStudies(raw) {
       text: String((n && n.text) || ""),
       updatedAt: Number((n && n.updatedAt) || 0)
     })).filter((n) => n.text),
-    editalAnalysis: normalizeEditalAnalysis(raw.editalAnalysis),
+    ...normalizeEditalHistory(raw),
     reviewTopics: normalizeReviewTopics(raw.reviewTopics)
   };
+}
+
+// Editais salvos. Antes só existia `editalAnalysis` (uma análise por vez, que a
+// próxima apagava). Agora cada análise fica em `editalHistory` para consulta, e
+// `editalAnalysis` continua espelhando a que está aberta — assim um aparelho
+// ainda com a versão antiga do app segue mostrando o edital atual.
+const EDITAL_HISTORY_MAX = 40;
+function normalizeEditalHistory(raw) {
+  const history = (Array.isArray(raw.editalHistory) ? raw.editalHistory : [])
+    .map((item) => {
+      const analysis = normalizeEditalAnalysis(item);
+      return analysis ? { ...analysis, id: String(item.id || makeId()) } : null;
+    })
+    .filter(Boolean);
+  const legacy = normalizeEditalAnalysis(raw.editalAnalysis);
+  // Migração: a análise única antiga entra no histórico uma vez só.
+  if (legacy && !history.some((h) => h.analyzedAt === legacy.analyzedAt)) {
+    history.unshift({ ...legacy, id: "edital-" + legacy.analyzedAt });
+  }
+  history.sort((a, b) => b.analyzedAt - a.analyzedAt);
+  const trimmed = history.slice(0, EDITAL_HISTORY_MAX);
+  let activeId = String(raw.editalActiveId || "");
+  if (!trimmed.some((h) => h.id === activeId)) {
+    const match = legacy && trimmed.find((h) => h.analyzedAt === legacy.analyzedAt);
+    activeId = match ? match.id : "";
+  }
+  const active = trimmed.find((h) => h.id === activeId) || null;
+  return { editalHistory: trimmed, editalActiveId: activeId, editalAnalysis: active ? stripEditalId(active) : null };
+}
+function stripEditalId(item) {
+  const { id, ...analysis } = item;
+  return analysis;
+}
+function activeEdital() {
+  return studiesState.editalHistory.find((h) => h.id === studiesState.editalActiveId) || null;
+}
+function setActiveEdital(id) {
+  studiesState.editalActiveId = id || "";
+  const active = activeEdital();
+  studiesState.editalAnalysis = active ? stripEditalId(active) : null;
 }
 
 function normalizeReviewTopics(raw) {
@@ -398,7 +440,8 @@ function normalizeEditalAnalysis(raw) {
       subject: String((t && t.subject) || ""),
       title: String((t && t.title) || ""),
       priority: ["alta", "media", "baixa"].includes(t && t.priority) ? t.priority : "media",
-      reason: String((t && t.reason) || "")
+      reason: String((t && t.reason) || ""),
+      added: Boolean(t && t.added)
     })).filter((t) => t.title && t.subject)
   };
 }
@@ -2711,9 +2754,56 @@ async function onEditalFilesSelected() {
   renderEditalFileChips();
 }
 
+function editalDisplayName(item) {
+  return item.examName || item.banca || "Edital sem nome";
+}
+
+function renderEditalHistory() {
+  const wrap = document.getElementById("editalHistory");
+  if (!wrap) return;
+  const history = studiesState.editalHistory;
+  wrap.classList.toggle("hidden", history.length === 0);
+  if (!history.length) { wrap.innerHTML = ""; return; }
+  const dateFmt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
+  wrap.innerHTML =
+    "<div class='edital-history-head'><h3>Editais salvos</h3><span>" + history.length + (history.length === 1 ? " análise" : " análises") + "</span></div>" +
+    "<div class='edital-history-list'>" +
+    history.map((h) => {
+      const added = h.topics.filter((t) => t.added).length;
+      const isActive = h.id === studiesState.editalActiveId;
+      return "<div class='edital-history-item" + (isActive ? " active" : "") + "'>" +
+        "<button type='button' class='edital-history-open' data-edital-open='" + escapeHtml(h.id) + "' aria-pressed='" + isActive + "'>" +
+        "<strong>" + escapeHtml(editalDisplayName(h)) + "</strong>" +
+        "<small>" + [h.banca && h.examName ? h.banca : "", dateFmt.format(new Date(h.analyzedAt)), h.topics.length + (h.topics.length === 1 ? " tópico" : " tópicos"), added ? added + (added === 1 ? " virou tarefa" : " viraram tarefas") : ""].filter(Boolean).map(escapeHtml).join(" · ") + "</small>" +
+        "</button>" +
+        "<button type='button' class='edital-history-delete' data-edital-delete='" + escapeHtml(h.id) + "' aria-label='Excluir análise de " + escapeHtml(editalDisplayName(h)) + "'>×</button>" +
+        "</div>";
+    }).join("") +
+    "</div>";
+  wrap.querySelectorAll("[data-edital-open]").forEach((btn) => btn.addEventListener("click", () => {
+    const id = btn.dataset.editalOpen;
+    if (studiesState.editalActiveId === id) return;
+    setActiveEdital(id);
+    const active = activeEdital();
+    editalSelectedTopics = new Set(active ? active.topics.map((t, i) => (t.added ? -1 : i)).filter((i) => i >= 0) : []);
+    saveStudies();
+    renderEditalPanel();
+    document.getElementById("editalResult")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }));
+  wrap.querySelectorAll("[data-edital-delete]").forEach((btn) => btn.addEventListener("click", () => {
+    const item = studiesState.editalHistory.find((h) => h.id === btn.dataset.editalDelete);
+    if (!item || !confirm("Excluir a análise \"" + editalDisplayName(item) + "\"? As tarefas já criadas a partir dela continuam.")) return;
+    studiesState.editalHistory = studiesState.editalHistory.filter((h) => h.id !== item.id);
+    if (studiesState.editalActiveId === item.id) { setActiveEdital(""); editalSelectedTopics.clear(); }
+    saveStudies();
+    renderEditalPanel();
+  }));
+}
+
 function renderEditalPanel() {
   renderEditalFileChips();
-  const analysis = studiesState.editalAnalysis;
+  renderEditalHistory();
+  const analysis = activeEdital();
   const resultWrap = document.getElementById("editalResult");
   const topicsWrap = document.getElementById("editalTopics");
   const actionsWrap = document.getElementById("editalTopicsActions");
@@ -2732,7 +2822,8 @@ function renderEditalPanel() {
   head.className = "edital-head";
   head.innerHTML =
     "<h3>" + escapeHtml(analysis.examName || "Análise do edital") + "</h3>" +
-    (analysis.banca ? "<span class='health-badge'>" + escapeHtml(analysis.banca) + "</span>" : "");
+    (analysis.banca ? "<span class='health-badge'>" + escapeHtml(analysis.banca) + "</span>" : "") +
+    "<small class='edital-analyzed-at'>Analisado em " + escapeHtml(new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(analysis.analyzedAt))) + "</small>";
   resultWrap.appendChild(head);
 
   if (analysis.summary) {
@@ -2760,7 +2851,7 @@ function renderEditalPanel() {
     body.className = "edital-topic-body";
     body.innerHTML =
       "<div class='edital-topic-top'>" +
-      "<span class='edital-topic-title'>" + escapeHtml(t.title) + "</span>" +
+      "<span class='edital-topic-title'>" + escapeHtml(t.title) + (t.added ? " <span class='edital-added-tag'>✓ já é tarefa</span>" : "") + "</span>" +
       "<span class='edital-priority-badge priority-" + t.priority + "'>" + editalPriorityLabel(t.priority) + "</span>" +
       "</div>" +
       "<div class='edital-topic-meta'><span class='note-subject-tag'>" + escapeHtml(t.subject) + "</span>" +
@@ -2805,11 +2896,13 @@ async function analyzeEdital() {
     if (!res.ok) throw new Error((data.error || "Erro ao analisar o edital.") + (data.detail ? " — " + data.detail : ""));
     const normalized = normalizeEditalAnalysis({ ...data, analyzedAt: Date.now() });
     if (!normalized) throw new Error("A função de IA respondeu em um formato antigo/inesperado. Rode 'supabase functions deploy assistente-estudos' para atualizar o servidor e tente de novo.");
-    studiesState.editalAnalysis = normalized;
-    editalSelectedTopics = new Set(studiesState.editalAnalysis.topics.map((_, i) => i));
+    const saved = { ...normalized, id: makeId() };
+    studiesState.editalHistory = [saved, ...studiesState.editalHistory].slice(0, EDITAL_HISTORY_MAX);
+    setActiveEdital(saved.id);
+    editalSelectedTopics = new Set(saved.topics.map((_, i) => i));
     saveStudies();
     renderEditalPanel();
-    showToast(studiesState.editalAnalysis.topics.length + " tópicos encontrados.");
+    showToast(saved.topics.length + " tópicos encontrados. A análise ficou salva em \"Editais salvos\".");
   } catch (err) {
     console.error(err);
     showToast(err.message || "Erro ao analisar o edital.");
@@ -2820,7 +2913,7 @@ async function analyzeEdital() {
 }
 
 function toggleSelectAllEditalTopics() {
-  const analysis = studiesState.editalAnalysis;
+  const analysis = activeEdital();
   if (!analysis) return;
   if (editalSelectedTopics.size === analysis.topics.length) {
     editalSelectedTopics.clear();
@@ -2839,11 +2932,12 @@ function ensureStudySubject(name) {
 }
 
 function addSelectedEditalTopics() {
-  const analysis = studiesState.editalAnalysis;
+  const analysis = activeEdital();
   if (!analysis || !editalSelectedTopics.size) { showToast("Selecione ao menos um tópico."); return; }
   let added = 0;
   analysis.topics.forEach((t, idx) => {
     if (!editalSelectedTopics.has(idx)) return;
+    t.added = true;
     const subjectId = ensureStudySubject(t.subject);
     studiesState.tasks.push({
       id: makeId(), title: t.title, subject: subjectId, date: "", done: false,
@@ -2853,6 +2947,7 @@ function addSelectedEditalTopics() {
     added++;
   });
   const addedCount = added;
+  setActiveEdital(analysis.id); // atualiza o espelho com os tópicos marcados como tarefa
   editalSelectedTopics.clear();
   studiesSubjectFilter = null;
   setStudiesTab("tasks");

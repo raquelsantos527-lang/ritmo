@@ -1301,3 +1301,19 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .backup-row .secondary-button { padding: 7px 11px; font-size: 12px; border: 0; border-radius: 8px; }
 .backup-tag { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 99px; background: var(--lavender); color: var(--purple-dark); font-size: 10px; font-weight: 600; text-transform: none; }
 .backup-empty { margin: 0; padding: 18px 4px; text-align: center; color: var(--muted); font-size: 12.5px; }
+
+/* Estudos · editais salvos */
+.edital-history { display: flex; flex-direction: column; gap: 8px; }
+.edital-history-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.edital-history-head h3 { margin: 0; font: 800 14px "Fraunces", serif; color: #2a2440; }
+.edital-history-head span { font-size: 11.5px; color: #8a87a0; }
+.edital-history-list { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; }
+.edital-history-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; border: 1px solid #f3e1c2; border-radius: 12px; background: #fff; }
+.edital-history-item.active { border-color: #f59e0b; background: #fffbeb; }
+.edital-history-open { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; text-align: left; border: 0; background: transparent; padding: 9px 12px; min-width: 0; }
+.edital-history-open strong { font: 700 13px "DM Sans", sans-serif; color: #2a2440; overflow-wrap: anywhere; }
+.edital-history-open small { font-size: 11.5px; color: #8a87a0; }
+.edital-history-delete { border: 0; background: transparent; color: #c4bca4; font-size: 18px; padding: 0 12px; border-radius: 0 12px 12px 0; }
+.edital-history-delete:hover { color: #e11d48; background: #fde8e8; }
+.edital-analyzed-at { flex-basis: 100%; font-size: 11.5px; color: #8a87a0; }
+.edital-added-tag { display: inline-block; margin-left: 4px; padding: 1px 6px; border-radius: 999px; background: #dcfce7; color: #15803d; font: 700 10px "DM Sans", sans-serif; vertical-align: middle; }
