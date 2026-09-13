@@ -3321,6 +3321,72 @@ initRitmoSaudeEvents();
 /* ============================= ESTUDOS ============================= */
 let studiesTaskFilter = "all";
 let studiesSubjectFilter = null;
+let studiesSearchQuery = "";
+
+// ---- Busca nas tarefas de estudo ----
+// Ignora maiúsculas e acentos ("revisao" encontra "Revisão").
+function normalizeSearchText(text) {
+  return String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+}
+function studyTaskMatches(task, query) {
+  const haystack = [
+    task.title,
+    task.subject ? studiesSubjectName(task.subject) : "",
+    ...STUDY_STAGE_KEYS.flatMap((k) => (task.stages[k] || []).map((i) => i.text))
+  ].map(normalizeSearchText).join("\n");
+  // Todas as palavras precisam aparecer (em qualquer ordem).
+  return query.split(/\s+/).filter(Boolean).every((word) => haystack.includes(word));
+}
+// Marca os trechos encontrados sem perder os acentos do texto original.
+function highlightSearch(text, query) {
+  const original = String(text || "");
+  const words = String(query || "").split(/\s+/).filter(Boolean);
+  if (!words.length) return escapeHtml(original);
+  const plain = normalizeSearchText(original);
+  // Normalizar pode mudar o tamanho da string (ex.: "ﬁ"); nesse caso não destaca.
+  if (plain.length !== original.length) return escapeHtml(original);
+  const marks = new Array(original.length).fill(false);
+  words.forEach((word) => {
+    let from = 0;
+    for (let at = plain.indexOf(word, from); at !== -1; at = plain.indexOf(word, from)) {
+      for (let i = at; i < at + word.length; i++) marks[i] = true;
+      from = at + word.length;
+    }
+  });
+  let html = "";
+  let open = false;
+  for (let i = 0; i < original.length; i++) {
+    if (marks[i] && !open) { html += "<mark>"; open = true; }
+    if (!marks[i] && open) { html += "</mark>"; open = false; }
+    html += escapeHtml(original[i]);
+  }
+  return html + (open ? "</mark>" : "");
+}
+
+// ---- Excluir tarefas de estudo ----
+function deleteStudyTask(id) {
+  const task = studiesState.tasks.find((t) => t.id === id);
+  if (!task) return false;
+  if (!confirm(`Excluir a tarefa de estudo "${task.title}"? Não dá para desfazer.`)) return false;
+  studiesState.tasks = studiesState.tasks.filter((t) => t.id !== id);
+  saveStudies();
+  renderStudies();
+  renderCalendar();
+  showToast("Tarefa de estudo excluída");
+  return true;
+}
+function deleteDoneStudyTasks() {
+  const done = studiesState.tasks.filter((t) => t.done && (!studiesSubjectFilter || t.subject === studiesSubjectFilter));
+  if (!done.length) return;
+  const scope = studiesSubjectFilter ? ` de ${studiesSubjectName(studiesSubjectFilter)}` : "";
+  if (!confirm(`Excluir ${done.length === 1 ? "a tarefa concluída" : `as ${done.length} tarefas concluídas`}${scope}? Não dá para desfazer.`)) return;
+  const ids = new Set(done.map((t) => t.id));
+  studiesState.tasks = studiesState.tasks.filter((t) => !ids.has(t.id));
+  saveStudies();
+  renderStudies();
+  renderCalendar();
+  showToast(done.length === 1 ? "1 tarefa excluída" : `${done.length} tarefas excluídas`);
+}
 let studiesTab = "tasks";
 let pomoInterval = null;
 
@@ -3416,6 +3482,9 @@ function renderStudies() {
   if (studiesSubjectFilter) list = list.filter((t) => t.subject === studiesSubjectFilter);
   if (studiesTaskFilter === "pending") list = list.filter((t) => !t.done);
   if (studiesTaskFilter === "done") list = list.filter((t) => t.done);
+  const beforeSearch = list.length;
+  const query = normalizeSearchText(studiesSearchQuery);
+  if (query) list = list.filter((t) => studyTaskMatches(t, query));
   list.sort((a, b) => (a.done === b.done ? (a.createdAt || 0) - (b.createdAt || 0) : a.done ? 1 : -1));
 
   const container = $("#studiesTaskList");
@@ -3426,6 +3495,20 @@ function renderStudies() {
     empty.classList.remove("hidden");
   } else {
     empty.classList.add("hidden");
+  }
+  // Estado vazio diferente quando é a busca que não achou nada.
+  empty.querySelector("h3").textContent = query ? "Nada encontrado" : "Nenhuma tarefa de estudo";
+  empty.querySelector("p").textContent = query
+    ? `Nenhuma tarefa com "${studiesSearchQuery.trim()}"${beforeSearch ? " neste filtro" : ""}. Confira a grafia ou limpe a busca.`
+    : "Use o campo acima para planejar sua primeira matéria com etapas.";
+  const countEl = $("#studiesSearchCount");
+  if (countEl) countEl.textContent = query ? (list.length === 1 ? "1 resultado" : `${list.length} resultados`) : "";
+  $("#studiesSearchClear")?.classList.toggle("hidden", !studiesSearchQuery);
+  const doneCount = studiesState.tasks.filter((t) => t.done && (!studiesSubjectFilter || t.subject === studiesSubjectFilter)).length;
+  const bulkBtn = $("#studiesDeleteDoneBtn");
+  if (bulkBtn) {
+    bulkBtn.classList.toggle("hidden", studiesTaskFilter !== "done" || doneCount === 0 || Boolean(query));
+    bulkBtn.textContent = doneCount === 1 ? "Excluir a concluída" : `Excluir as ${doneCount} concluídas`;
   }
   $("#studiesListTitle").textContent = studiesSubjectFilter
     ? "Tarefas de " + studiesSubjectName(studiesSubjectFilter)
@@ -3456,12 +3539,12 @@ function renderStudies() {
     titleWrap.className = "study-task-title-wrap";
     const title = document.createElement("h4");
     title.className = "task-name";
-    title.textContent = t.title;
+    title.innerHTML = highlightSearch(t.title, query);
     titleWrap.appendChild(title);
     if (t.subject) {
       const subB = document.createElement("span");
       subB.className = "study-subject-badge";
-      subB.textContent = "r " + studiesSubjectName(t.subject);
+      subB.innerHTML = "r " + highlightSearch(studiesSubjectName(t.subject), query);
       titleWrap.appendChild(subB);
     }
     if (t.date) {
@@ -3473,9 +3556,17 @@ function renderStudies() {
     const more = document.createElement("button");
     more.className = "more-button";
     more.textContent = "⋯";
+    more.setAttribute("aria-label", "Editar tarefa de estudo");
     more.addEventListener("click", () => openStudiesModal(t));
+    const del = document.createElement("button");
+    del.className = "study-delete-button";
+    del.title = "Excluir tarefa";
+    del.setAttribute("aria-label", `Excluir "${t.title}"`);
+    del.innerHTML = `<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    del.addEventListener("click", () => deleteStudyTask(t.id));
     top.appendChild(check);
     top.appendChild(titleWrap);
+    top.appendChild(del);
     top.appendChild(more);
     item.appendChild(top);
 
@@ -3510,7 +3601,7 @@ function renderStudies() {
           renderCalendar();
         });
         const txt = document.createElement("span");
-        txt.textContent = it.text;
+        txt.innerHTML = highlightSearch(it.text, query);
         txt.classList.toggle("struck", it.done);
         row.appendChild(cb);
         row.appendChild(txt);
@@ -3538,6 +3629,7 @@ function openStudiesModal(task) {
   $("#studiesTaskId").value = task ? task.id : "";
   $("#studiesTaskTitle").value = task ? task.title : "";
   $("#studiesTaskDate").value = task ? task.date || "" : "";
+  $("#deleteStudiesTaskBtn")?.classList.toggle("hidden", !task);
   renderStudiesSubjects();
   const subSelect = $("#studiesTaskSubject");
   if (subSelect && task && task.subject) subSelect.value = task.subject;
@@ -4571,6 +4663,29 @@ function initStudiesEvents() {
 }
 initStudiesEvents();
 initBeautyEvents();
+$("#studiesSearchInput")?.addEventListener("input", (event) => {
+  studiesSearchQuery = event.target.value;
+  renderStudies();
+});
+$("#studiesSearchInput")?.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && studiesSearchQuery) {
+    event.preventDefault();
+    event.target.value = "";
+    studiesSearchQuery = "";
+    renderStudies();
+  }
+});
+$("#studiesSearchClear")?.addEventListener("click", () => {
+  const input = $("#studiesSearchInput");
+  if (input) { input.value = ""; input.focus(); }
+  studiesSearchQuery = "";
+  renderStudies();
+});
+$("#studiesDeleteDoneBtn")?.addEventListener("click", deleteDoneStudyTasks);
+$("#deleteStudiesTaskBtn")?.addEventListener("click", () => {
+  const id = $("#studiesTaskId").value;
+  if (id && deleteStudyTask(id)) closeStudiesModal();
+});
 $("#reviewReminderTime")?.addEventListener("change", (event) => {
   studiesState.reviewReminderTime = event.target.value || "";
   saveStudies();

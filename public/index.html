@@ -320,6 +320,15 @@
                   <button class="filter" data-studies-filter="done">Concluídas</button>
                 </div>
               </div>
+              <div class="studies-search-row">
+                <label class="studies-search" for="studiesSearchInput">
+                  <svg class="studies-search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                  <input id="studiesSearchInput" type="search" placeholder="Buscar por tarefa, matéria ou item das etapas" autocomplete="off" aria-label="Buscar tarefas de estudo" />
+                  <button type="button" class="studies-search-clear hidden" id="studiesSearchClear" aria-label="Limpar busca">×</button>
+                </label>
+                <span class="studies-search-count" id="studiesSearchCount" aria-live="polite"></span>
+                <button type="button" class="studies-bulk-delete hidden" id="studiesDeleteDoneBtn">Excluir todas as concluídas</button>
+              </div>
               <div id="studiesTaskList" class="task-list"></div>
               <div class="empty-state hidden" id="studiesEmptyState">
                 <span>📚</span>
@@ -982,6 +991,7 @@
           </div>
 
           <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button class="delete-button hidden" type="button" id="deleteStudiesTaskBtn" style="margin-right: auto;">Excluir</button>
             <button class="secondary-button" type="button" id="cancelStudiesModalBtn">Cancelar</button>
             <button class="primary-button" type="submit">Salvar tarefa</button>
           </div>

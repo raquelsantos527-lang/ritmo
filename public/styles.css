@@ -1684,3 +1684,19 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
   .gcal-day li { grid-template-columns: 70px minmax(0, 1fr); }
   .gcal-open { grid-column: 2; }
 }
+
+/* Estudos: busca e exclusao de tarefas */
+.studies-search-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 2px 0 12px; }
+.studies-search { flex: 1 1 260px; display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid #f3d9a5; border-radius: 12px; padding: 0 10px; transition: border-color .15s, box-shadow .15s; }
+.studies-search:focus-within { border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, .15); }
+.studies-search-icon { color: #b45309; flex-shrink: 0; }
+.studies-search input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 10px 0; font: 500 13.5px "DM Sans", sans-serif; color: #2a2440; outline: none; }
+.studies-search input::-webkit-search-cancel-button { display: none; }
+.studies-search-clear { border: 0; background: #fdf3dd; color: #b45309; width: 22px; height: 22px; border-radius: 50%; font-size: 15px; line-height: 1; padding: 0; flex-shrink: 0; }
+.studies-search-clear:hover { background: #f59e0b; color: #fff; }
+.studies-search-count { font-size: 12px; font-weight: 600; color: #8a87a0; font-variant-numeric: tabular-nums; }
+.studies-bulk-delete { margin-left: auto; border: 0; background: #f9e6e3; color: #b23c32; font: 600 12.5px "DM Sans", sans-serif; padding: 8px 12px; border-radius: 9px; }
+.studies-bulk-delete:hover { background: #b23c32; color: #fff; }
+.study-delete-button { border: 0; background: transparent; color: #c4bca4; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; padding: 0; flex-shrink: 0; cursor: pointer; }
+.study-delete-button:hover { color: #b23c32; background: #fde8e8; }
+.study-task mark { background: #fde68a; color: inherit; border-radius: 3px; padding: 0 1px; }
