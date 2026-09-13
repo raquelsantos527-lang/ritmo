@@ -196,7 +196,18 @@ if (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.projectId) {
       // ignoreUndefinedProperties: o SDK modular (ao contrário do "compat" antigo)
       // rejeita gravações com qualquer campo "undefined" em vez de simplesmente
       // ignorá-lo — isso travava toda a sincronização silenciosamente.
-      fsDb = fb.initializeFirestore(app, { ignoreUndefinedProperties: true }, "default");
+      // Cache persistente (IndexedDB): os dados da nuvem continuam disponíveis ao
+      // abrir o app sem internet. Se o navegador não permitir (aba anônima, por
+      // exemplo), cai para o cache em memória, como era antes.
+      const firestoreSettings = { ignoreUndefinedProperties: true };
+      try {
+        if (fb.persistentLocalCache && fb.persistentMultipleTabManager) {
+          firestoreSettings.localCache = fb.persistentLocalCache({ tabManager: fb.persistentMultipleTabManager() });
+        }
+      } catch (cacheError) {
+        console.warn("Cache offline do Firestore indisponível:", cacheError);
+      }
+      fsDb = fb.initializeFirestore(app, firestoreSettings, "default");
       fbAuth = fb.getAuth(app);
     } catch (e) {
       console.error("Firebase init error:", e);
@@ -309,7 +320,7 @@ function syncHealthToCloud() {
 }
 function pullHealthFromCloud() {
   if (!fsDb) return;
-  fsPull(HEALTH_ROW_ID).then((data) => {
+  fsPullForApply(HEALTH_ROW_ID).then((data) => {
     if (data) applyHealthRemote(data);
     healthHydrated = true;
   }).catch((error) => console.warn("Health pull error:", error));
@@ -561,7 +572,7 @@ function syncStudiesToCloud() {
 
 function pullStudiesFromCloud() {
   if (!fsDb) return;
-  fsPull(STUDIES_ROW_ID).then((data) => {
+  fsPullForApply(STUDIES_ROW_ID).then((data) => {
     if (data) applyStudiesRemote(data);
     studiesHydrated = true;
   }).catch((error) => console.warn("Studies pull error:", error));
@@ -7345,6 +7356,12 @@ async function hashPassword(password) {
 function updateSyncIndicator(isOnline, text) {
   const syncStatus = $("#syncStatus");
   if (!syncStatus) return;
+  // Sem internet nada é "sincronizado", mesmo que uma gravação tenha "terminado"
+  // (ela só ficou guardada no aparelho).
+  if (isOnline && isOffline()) {
+    isOnline = false;
+    text = pendingDocs().size ? "Sem internet · alterações guardadas aqui" : "Sem internet";
+  }
   syncStatus.innerHTML = `<span class="sync-dot ${isOnline ? '' : 'offline'}"></span> ${escapeHtml(text)}`;
 }
 
@@ -7377,13 +7394,171 @@ function stableStringify(value) {
     .join(",") + "}";
 }
 
+// ===== Funcionar sem internet =====
+// Sem conexão, as gravações NÃO vão para a fila do Firestore: essa fila
+// regravaria o documento inteiro ao voltar a rede, apagando o que tivesse sido
+// feito em outro aparelho nesse meio-tempo. Em vez disso:
+//   1. a alteração fica no aparelho (localStorage, como já acontecia) e o
+//      documento é marcado como "pendente";
+//   2. guardamos a "base": a última versão que este aparelho sincronizou;
+//   3. quando a conexão volta, juntamos base + versão local + versão da nuvem
+//      (merge de três vias, item por item nas listas com id) e gravamos o
+//      resultado — as mudanças dos dois lados ficam.
+const SYNCED_DOC_IDS = [1, 2, 3, 4, 5];
+const reconcilingDocs = new Set();
+
+function syncKey(kind, id) {
+  return `ritmo-sync-${kind}:${authUser ? authUser.uid : "anon"}${id === undefined ? "" : ":" + id}`;
+}
+function pendingDocs() {
+  try { return new Set(JSON.parse(localStorage.getItem(syncKey("pending")) || "[]").map(Number)); } catch { return new Set(); }
+}
+function isDocPending(id) { return pendingDocs().has(Number(id)); }
+function setDocPending(id, pending) {
+  const set = pendingDocs();
+  if (pending) set.add(Number(id)); else set.delete(Number(id));
+  try { localStorage.setItem(syncKey("pending"), JSON.stringify([...set])); } catch {}
+  updateOfflineIndicator();
+}
+function saveSyncBase(id, serialized) {
+  try { localStorage.setItem(syncKey("base", id), serialized); }
+  catch { try { localStorage.removeItem(syncKey("base", id)); } catch {} }
+}
+function loadSyncBase(id) {
+  try { return JSON.parse(localStorage.getItem(syncKey("base", id)) || "null"); } catch { return null; }
+}
+
+function isOffline() { return typeof navigator !== "undefined" && navigator.onLine === false; }
+
+function updateOfflineIndicator() {
+  if (!passwordReady) return;
+  const pending = pendingDocs().size;
+  if (isOffline()) updateSyncIndicator(false, pending ? "Sem internet · alterações guardadas aqui" : "Sem internet");
+  else if (pending) updateSyncIndicator(false, "Sincronizando alterações…");
+}
+
+function localDocData(id) {
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  if (id === STATE_ROW_ID) return clone({ tasks, user_buckets: userBuckets, preferences: userPreferences, portraits: monthPortraits });
+  if (id === FINANCE_ROW_ID) return clone(financeState);
+  if (id === HEALTH_ROW_ID) return clone(healthState);
+  if (id === STUDIES_ROW_ID) return clone(studiesState);
+  if (id === BEAUTY_ROW_ID) return clone(beautyState);
+  return null;
+}
+function applyDocLocally(id, data) {
+  if (id === STATE_ROW_ID) applyRemoteState(data);
+  else if (id === FINANCE_ROW_ID) applyFinanceRemote(data);
+  else if (id === HEALTH_ROW_ID) applyHealthRemote(data);
+  else if (id === STUDIES_ROW_ID) applyStudiesRemote(data);
+  else if (id === BEAUTY_ROW_ID) applyBeautyRemote(data);
+}
+function markDocHydrated(id) {
+  if (id === STATE_ROW_ID) stateHydrated = true;
+  else if (id === FINANCE_ROW_ID) financeHydrated = true;
+  else if (id === HEALTH_ROW_ID) healthHydrated = true;
+  else if (id === STUDIES_ROW_ID) studiesHydrated = true;
+  else if (id === BEAUTY_ROW_ID) beautyHydrated = true;
+}
+
+// ---- Merge de três vias ----
+const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const sameValue = (a, b) => stableStringify(a) === stableStringify(b);
+function itemIdentity(item) {
+  if (!isPlainObject(item)) return null;
+  const key = item.id ?? item.key ?? item.name;
+  return key === undefined || key === null || key === "" ? null : String(key);
+}
+function mergeValue(base, local, remote) {
+  if (sameValue(local, remote)) return local;
+  if (sameValue(local, base)) return remote;   // só a nuvem mudou
+  if (sameValue(remote, base)) return local;   // só este aparelho mudou
+  if (Array.isArray(local) && Array.isArray(remote)) return mergeArrays(Array.isArray(base) ? base : [], local, remote);
+  if (isPlainObject(local) && isPlainObject(remote)) {
+    const b = isPlainObject(base) ? base : {};
+    const out = {};
+    new Set([...Object.keys(remote), ...Object.keys(local)]).forEach((key) => {
+      const value = mergeValue(b[key], local[key], remote[key]);
+      if (value !== undefined) out[key] = value;
+    });
+    return out;
+  }
+  return local; // os dois mudaram o mesmo valor simples: vale o deste aparelho
+}
+function mergeArrays(base, local, remote) {
+  const all = [...base, ...local, ...remote];
+  const byId = all.length > 0 && all.every((item) => itemIdentity(item) !== null);
+  // Listas sem id (datas de uso, registros do Pomodoro...): o item é o próprio valor.
+  const identity = byId ? itemIdentity : (item) => stableStringify(item);
+  const index = (arr) => { const map = new Map(); arr.forEach((item) => map.set(identity(item), item)); return map; };
+  const B = index(base), L = index(local), R = index(remote);
+  const order = [...R.keys()];
+  L.forEach((_, key) => { if (!R.has(key)) order.push(key); });
+  const out = [];
+  order.forEach((key) => {
+    const b = B.get(key), l = L.get(key), r = R.get(key);
+    if (l !== undefined && r !== undefined) out.push(byId ? mergeValue(b, l, r) : l);
+    else if (l !== undefined) { if (b === undefined || !sameValue(l, b)) out.push(l); }      // novo aqui, ou removido lá mas alterado aqui
+    else if (r !== undefined) { if (b === undefined || !sameValue(r, b)) out.push(r); }      // novo lá, ou removido aqui mas alterado lá
+  });
+  return out;
+}
+
+async function reconcileDoc(id, remote) {
+  if (reconcilingDocs.has(id) || isOffline() || !authUser) return;
+  reconcilingDocs.add(id);
+  try {
+    let serverData = remote;
+    if (serverData === undefined) {
+      const snap = await window.__fbModular.getDocFromServer(fsDoc(id));
+      serverData = snap.exists() ? snap.data() && snap.data().data : null;
+    }
+    const local = localDocData(id);
+    const merged = serverData == null ? local : mergeValue(loadSyncBase(id), local, serverData);
+    setDocPending(id, false);
+    markDocHydrated(id);
+    await fsSet(id, merged);
+    if (!sameValue(merged, local)) applyDocLocally(id, merged);
+    updateSyncIndicator(true, "Sincronizado");
+    showToast("Alterações feitas sem internet foram sincronizadas");
+  } catch (error) {
+    console.warn("Não foi possível sincronizar as alterações do doc " + id + ":", error);
+    setDocPending(id, true);
+  } finally {
+    reconcilingDocs.delete(id);
+  }
+}
+function reconcileAllPending() {
+  if (isOffline() || !authUser || !fsDb) return;
+  pendingDocs().forEach((id) => reconcileDoc(id));
+}
+window.addEventListener("offline", updateOfflineIndicator);
+window.addEventListener("online", () => {
+  if (!passwordReady) return;
+  updateSyncIndicator(true, "Reconectando…");
+  setTimeout(() => {
+    reconcileAllPending();
+    syncPushRemindersSoon(2000);
+    if (!pendingDocs().size) updateSyncIndicator(true, "Sincronizado");
+  }, 1500);
+});
+
 // Escreve {data, updated_at} no documento. `data` pode ser objeto ou array.
 function fsSet(id, data) {
   if (!fsDb || !window.__fbModular) return Promise.resolve();
   const ref = fsDoc(id);
   if (!ref) return Promise.resolve();
-  try { fsLastWritten.set(String(id), stableStringify(data)); } catch (e) {}
-  return window.__fbModular.setDoc(ref, { data, updated_at: new Date().toISOString() }, { merge: true });
+  const numericId = Number(id);
+  const tracked = SYNCED_DOC_IDS.includes(numericId);
+  if (tracked && !reconcilingDocs.has(numericId)) {
+    if (isOffline()) { setDocPending(numericId, true); return Promise.resolve(); }
+    // Voltou a internet mas ainda há alterações pendentes: junta antes de gravar.
+    if (isDocPending(numericId)) { reconcileDoc(numericId); return Promise.resolve(); }
+  }
+  let serialized = "";
+  try { serialized = stableStringify(data); fsLastWritten.set(String(id), serialized); } catch (e) {}
+  return window.__fbModular.setDoc(ref, { data, updated_at: new Date().toISOString() }, { merge: true })
+    .then((result) => { if (tracked && serialized) saveSyncBase(numericId, serialized); return result; });
 }
 
 function fsPull(id) {
@@ -7393,22 +7568,53 @@ function fsPull(id) {
   return window.__fbModular.getDoc(ref).then((snap) => (snap.exists() ? snap.data() && snap.data().data : null));
 }
 
+// Leitura usada para APLICAR os dados na tela ao entrar. Se este aparelho tem
+// alterações pendentes nesse documento, não sobrescreve: devolve null (os
+// chamadores só marcam como carregado) e agenda a junção.
+function fsPullForApply(id) {
+  if (isDocPending(id)) {
+    markDocHydrated(Number(id));
+    reconcileDoc(Number(id));
+    return Promise.resolve(null);
+  }
+  return fsPull(id);
+}
+
 // Assina resposta em tempo real de um documento. Retorna função de desinscrição.
 function fsWatch(id, onData) {
   if (!fsDb || !window.__fbModular) return null;
   const ref = fsDoc(id);
   if (!ref) return null;
+  const numericId = Number(id);
   return window.__fbModular.onSnapshot(
     ref,
+    { includeMetadataChanges: false },
     (snap) => {
-      if (!snap.exists()) return;
+      if (!snap.exists()) {
+        if (isDocPending(numericId) && !snap.metadata.fromCache) reconcileDoc(numericId, null);
+        return;
+      }
+      // Com internet, espera a versão do servidor: o cache pode estar atrás do
+      // que outro aparelho gravou, e aplicá-lo liberaria gravações por cima.
+      // Sem internet, o cache é o que temos — e permite usar o app offline.
+      if (snap.metadata.fromCache && !isOffline()) return;
       const incoming = snap.data() && snap.data().data;
+      let serialized = "";
+      try { serialized = stableStringify(incoming); } catch (e) {}
+      // Alterações deste aparelho ainda não enviadas: não deixa a versão da
+      // nuvem (ou do cache) apagá-las — junta quando houver resposta do servidor.
+      if (SYNCED_DOC_IDS.includes(numericId) && isDocPending(numericId)) {
+        markDocHydrated(numericId);
+        if (!snap.metadata.fromCache) reconcileDoc(numericId, incoming);
+        return;
+      }
+      if (SYNCED_DOC_IDS.includes(numericId) && serialized && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites) {
+        saveSyncBase(numericId, serialized);
+      }
       // Eco da nossa própria gravação: o conteúdo é idêntico ao que acabamos de
       // enviar, então não há nada novo para aplicar — e redesenhar aqui só
       // atrapalharia quem está preenchendo a tela.
-      try {
-        if (stableStringify(incoming) === fsLastWritten.get(String(id))) return;
-      } catch (e) {}
+      if (serialized && serialized === fsLastWritten.get(String(id))) return;
       onData(incoming);
     },
     (err) => {
@@ -7507,6 +7713,9 @@ async function pruneCloudBackups(manifests) {
 // o outro). Uma leitura por dia por aparelho: o marcador local evita repetir.
 async function runDailyCloudBackup() {
   if (backupRunning || !authUser || !fsDb || !window.__fbModular) return;
+  // Sem internet ou com alterações ainda não sincronizadas, a cópia sairia com
+  // dados desatualizados: fica para a próxima rodada (de hora em hora).
+  if (isOffline() || pendingDocs().size) return;
   const uid = authUser.uid;
   const day = today();
   const markerKey = "ritmo-cloud-backup-day:" + uid;
@@ -7659,7 +7868,7 @@ function listenToFinance() {
 
 function pullFinanceFromCloud() {
   if (!fsDb || isSyncingFinanceFromCloud) return;
-  fsPull(FINANCE_ROW_ID).then((data) => {
+  fsPullForApply(FINANCE_ROW_ID).then((data) => {
     if (data) applyFinanceRemote(data);
     financeHydrated = true;
   }).catch((error) => console.warn("Finance pull error:", error));
@@ -7672,7 +7881,7 @@ function listenToFirestore() {
   fsUnsubscribeAll();
 
   // 1) Pull inicial do estado salvo
-  fsPull(STATE_ROW_ID).then((data) => {
+  fsPullForApply(STATE_ROW_ID).then((data) => {
     if (data) applyRemoteState(data);
     else { stateHydrated = true; updateSyncIndicator(true, "Pronto para sincronizar"); }
   }).catch(() => {
@@ -7807,6 +8016,7 @@ async function completeUnlock(user) {
   listenToFirestore();
   seedFirestoreFromLocal();
   updateSyncIndicator(true, "Conectado");
+  updateOfflineIndicator();
   // Espera a sincronização inicial (e uma eventual migração) assentar antes
   // de copiar o estado do servidor para o backup do dia.
   setTimeout(runDailyCloudBackup, 20000);

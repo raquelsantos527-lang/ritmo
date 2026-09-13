@@ -1,8 +1,14 @@
 ﻿// Service Worker para Ritmo - PWA
 // IMPORTANTE: sempre que fizer deploy de mudanças em app.js/index.html/etc,
 // mude o número da versão abaixo. Isso força todo mundo a baixar os arquivos novos.
-const CACHE_VERSION = 'v79'; // <-- Mude este número a cada novo deploy
+const CACHE_VERSION = 'v80'; // <-- Mude este número a cada novo deploy
 const CACHE_NAME = `ritmo-${CACHE_VERSION}`;
+// Cache separado para o SDK do Firebase: não muda a cada deploy do app, só
+// quando a versão do SDK (no index.html) mudar.
+const FIREBASE_SDK_VERSION = '10.7.1';
+const SDK_CACHE = `ritmo-firebase-sdk-${FIREBASE_SDK_VERSION}`;
+const SDK_ASSETS = ['firebase-app.js', 'firebase-firestore.js', 'firebase-auth.js']
+  .map((file) => `https://www.gstatic.com/firebasejs/${FIREBASE_SDK_VERSION}/${file}`);
 
 const ASSETS_TO_CACHE = [
   '/',
@@ -20,9 +26,11 @@ const ASSETS_TO_CACHE = [
 self.addEventListener('install', (event) => {
   console.log('ðŸ”§ Service Worker instalado:', CACHE_NAME);
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE);
-    })
+    Promise.all([
+      caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE)),
+      // Se o gstatic falhar agora, o SDK é guardado no primeiro carregamento.
+      caches.open(SDK_CACHE).then((cache) => cache.addAll(SDK_ASSETS)).catch(() => {})
+    ])
   );
   self.skipWaiting(); // ativa a nova versÃ£o imediatamente
 });
@@ -34,7 +42,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames
-          .filter((name) => name !== CACHE_NAME)
+          .filter((name) => name !== CACHE_NAME && name !== SDK_CACHE)
           .map((name) => {
             console.log('ðŸ—‘ï¸ Removendo cache antigo:', name);
             return caches.delete(name);
@@ -50,6 +58,20 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
 
   if (request.method !== 'GET') return;
+
+  // SDK do Firebase (arquivos versionados e imutáveis no gstatic): guardado no
+  // cache para o app conseguir abrir sem internet.
+  if (url.origin === 'https://www.gstatic.com' && url.pathname.startsWith('/firebasejs/')) {
+    event.respondWith(
+      caches.open(SDK_CACHE).then((cache) =>
+        cache.match(request).then((hit) => hit || fetch(request).then((response) => {
+          if (response && response.ok) cache.put(request, response.clone());
+          return response;
+        }))
+      )
+    );
+    return;
+  }
 
   // Qualquer coisa fora deste domínio (Firestore, Firebase Auth, gstatic,
   // Supabase...) passa direto, SEM interceptação. O Firestore em tempo real e
