@@ -1,7 +1,7 @@
 ﻿// Service Worker para Ritmo - PWA
 // IMPORTANTE: sempre que fizer deploy de mudanças em app.js/index.html/etc,
 // mude o número da versão abaixo. Isso força todo mundo a baixar os arquivos novos.
-const CACHE_VERSION = 'v78'; // <-- Mude este número a cada novo deploy
+const CACHE_VERSION = 'v79'; // <-- Mude este número a cada novo deploy
 const CACHE_NAME = `ritmo-${CACHE_VERSION}`;
 
 const ASSETS_TO_CACHE = [
@@ -95,6 +95,7 @@ self.addEventListener('push', (event) => {
 function deepLinkForTag(tag) {
   const id = String(tag || '').replace(/^ritmo-/, '');
   if (id.startsWith('weekly-review-')) return 'revisao-semanal';
+  if (id.startsWith('month-portrait-')) return 'retrato';
   if (id.startsWith('studies-reviews-')) return 'revisoes';
   if (id.startsWith('fin-')) return 'financas';
   if (id.startsWith('beauty-')) return 'beleza';
