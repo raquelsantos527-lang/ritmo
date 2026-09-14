@@ -5,6 +5,11 @@ const BUDGET_THRESHOLDS = [80, 100];
 // vir antes de `let financeState/studiesState = (() => ...)()`, que rodam no
 // carregamento: uma `const` declarada depois ainda não existe nesse momento.
 const EDITAL_HISTORY_MAX = 40;
+// Estudos · Jurisprudência e Provas (também lidos no carregamento).
+const JURIS_COURTS = ["STF", "STJ", "TST", "TSE", "STM", "TCU", "TNU", "TRF", "TJ", "TRT", "TCE"];
+const JURIS_TYPES = ["Súmula", "Súmula vinculante", "Repercussão geral (tema)", "Recurso repetitivo (tema)", "Informativo", "Acórdão", "IRDR / IAC", "Orientação jurisprudencial", "Enunciado", "Outro"];
+const JURIS_STATUSES = [["estudar", "Para estudar"], ["revisar", "Revisar"], ["dominado", "Dominado"]];
+const EXAM_KINDS = ["Prova oficial", "Prova anterior", "Simulado", "Lista de questões"];
 const MIGRATION_KEY = "ritmo-board-migration-v1";
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -130,6 +135,7 @@ let financeHydrated = false;
 let healthHydrated = false;
 let studiesHydrated = false;
 let beautyHydrated = false;
+let studyLibHydrated = false;
 
 // Documento de marcadores da conta (não guarda dados do usuário, só sinalizações
 // como "a limpeza inicial desta conta já foi feita"). Fica na nuvem para valer
@@ -167,6 +173,7 @@ function resetSyncGuards() {
   healthHydrated = false;
   studiesHydrated = false;
   beautyHydrated = false;
+  studyLibHydrated = false;
   fsLastWritten.clear();
   deferredRemoteApplies.forEach((timer) => clearTimeout(timer));
   deferredRemoteApplies.clear();
@@ -353,6 +360,113 @@ let studiesState = (() => {
   } catch {}
   return defaultStudiesState();
 })();
+
+// ---- Estudos · Jurisprudência e Provas ----
+// Documento próprio no Firestore (não dentro de Estudos): teses e julgados
+// podem ocupar bastante espaço (limite de 1 MB por documento) e, separado, um
+// aparelho com versão antiga do app não apaga esses dados ao salvar Estudos.
+const STUDY_LIB_STORAGE_KEY = "ritmo-study-lib-v1";
+const STUDY_LIB_ROW_ID = 6;
+
+function defaultStudyLibState() {
+  return { jurisprudence: [], exams: [] };
+}
+function normalizeStudyLib(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const str = (v, max) => String(v == null ? "" : v).slice(0, max);
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const int = (v) => Math.max(0, Math.round(num(v)));
+  const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "");
+  const statusKeys = JURIS_STATUSES.map((s) => s[0]);
+  return {
+    jurisprudence: (Array.isArray(r.jurisprudence) ? r.jurisprudence : []).map((j) => ({
+      id: str(j && j.id, 80) || makeId(),
+      court: str(j && j.court, 40).trim(),
+      type: JURIS_TYPES.includes(j && j.type) ? j.type : "Outro",
+      reference: str(j && j.reference, 160).trim(),
+      organ: str(j && j.organ, 80),
+      date: isoDate(j && j.date),
+      subject: str(j && j.subject, 120).trim(),
+      thesis: str(j && j.thesis, 6000),
+      keywords: (Array.isArray(j && j.keywords) ? j.keywords : []).map((k) => str(k, 40).trim()).filter(Boolean).slice(0, 20),
+      link: /^https?:\/\//i.test(String((j && j.link) || "")) ? str(j.link, 500) : "",
+      notes: str(j && j.notes, 3000),
+      status: statusKeys.includes(j && j.status) ? j.status : "estudar",
+      favorite: Boolean(j && j.favorite),
+      reviewTopicId: str(j && j.reviewTopicId, 80),
+      createdAt: num(j && j.createdAt) || Date.now()
+    })).filter((j) => j.reference || j.thesis),
+    exams: (Array.isArray(r.exams) ? r.exams : []).map((e) => {
+      const total = int(e && e.total);
+      const correct = Math.min(total || Infinity, int(e && e.correct));
+      const wrong = Math.min(Math.max(0, (total || Infinity) - correct), int(e && e.wrong));
+      return {
+        id: str(e && e.id, 80) || makeId(),
+        status: e && e.status === "agendada" ? "agendada" : "realizada",
+        kind: EXAM_KINDS.includes(e && e.kind) ? e.kind : "Simulado",
+        name: str(e && e.name, 160).trim(),
+        board: str(e && e.board, 80).trim(),
+        date: isoDate(e && e.date),
+        time: /^\d{2}:\d{2}$/.test(String((e && e.time) || "")) ? e.time : "",
+        place: str(e && e.place, 160),
+        editalId: str(e && e.editalId, 80),
+        total, correct, wrong,
+        minutes: int(e && e.minutes),
+        cutoff: Math.min(100, Math.max(0, num(e && e.cutoff))),
+        cebraspe: Boolean(e && e.cebraspe),
+        subjects: (Array.isArray(e && e.subjects) ? e.subjects : []).map((s) => {
+          const sTotal = int(s && s.total);
+          return { id: str(s && s.id, 80) || makeId(), name: str(s && s.name, 120).trim(), total: sTotal, correct: Math.min(sTotal, int(s && s.correct)) };
+        }).filter((s) => s.name && s.total > 0),
+        notes: str(e && e.notes, 3000),
+        createdAt: num(e && e.createdAt) || Date.now()
+      };
+    }).filter((e) => e.name)
+  };
+}
+let studyLibState = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STUDY_LIB_STORAGE_KEY) || "null");
+    if (stored) return normalizeStudyLib(stored);
+  } catch {}
+  return defaultStudyLibState();
+})();
+
+function saveStudyLib() {
+  try { localStorage.setItem(STUDY_LIB_STORAGE_KEY, JSON.stringify(studyLibState)); }
+  catch (e) { console.warn("localStorage jurisprudência/provas cheio:", e); }
+  syncStudyLibToCloud();
+  syncPushRemindersSoon();
+}
+function syncStudyLibToCloud() {
+  if (!passwordReady || !fsDb || !studyLibHydrated) return;
+  // O Firestore recusa documentos acima de 1 MB: avisa antes de chegar lá.
+  try {
+    const size = new Blob([JSON.stringify(studyLibState)]).size;
+    if (size > 900000) showToast("Jurisprudência e provas estão perto do limite de espaço. Resuma teses longas.");
+  } catch {}
+  fsSet(STUDY_LIB_ROW_ID, studyLibState).catch((error) => console.warn("Study lib sync error:", error));
+}
+function applyStudyLibRemote(data) {
+  studyLibHydrated = true;
+  if (!data) return;
+  if (isTypingNow()) { retryRemoteApplyLater("studyLib", () => applyStudyLibRemote(data)); return; }
+  studyLibState = normalizeStudyLib(data);
+  localStorage.setItem(STUDY_LIB_STORAGE_KEY, JSON.stringify(studyLibState));
+  if (currentView === "studies" && (studiesTab === "juris" || studiesTab === "exams")) {
+    const scrollBefore = window.scrollY;
+    renderStudies();
+    if (scrollBefore > 0) window.scrollTo({ top: scrollBefore });
+  }
+  syncPushRemindersSoon();
+}
+function listenToStudyLib() {
+  if (!fsDb) return;
+  return fsWatch(STUDY_LIB_ROW_ID, (data) => {
+    if (data) applyStudyLibRemote(data);
+    else studyLibHydrated = true;
+  });
+}
 
 function defaultStudiesState() {
   return {
@@ -3470,6 +3584,576 @@ function deleteStudyTask(id) {
   showToast("Tarefa de estudo excluída");
   return true;
 }
+// ==================== Estudos · Jurisprudência ====================
+const jurisFilters = { query: "", court: "", type: "", subject: "", status: "", favorites: false, training: false };
+const jurisRevealed = new Set();
+let jurisEditingId = null;
+
+function jurisSubjects() {
+  const names = new Set(studiesState.subjects.map((s) => s.name));
+  studyLibState.jurisprudence.forEach((j) => { if (j.subject) names.add(j.subject); });
+  return [...names].sort((a, b) => a.localeCompare(b, "pt-BR"));
+}
+function jurisCourts() {
+  const courts = new Set(JURIS_COURTS);
+  studyLibState.jurisprudence.forEach((j) => { if (j.court) courts.add(j.court); });
+  return [...courts];
+}
+function jurisMatches(j, query) {
+  const haystack = [j.court, j.type, j.reference, j.organ, j.subject, j.thesis, j.notes, ...j.keywords].map(normalizeSearchText).join("\n");
+  return query.split(/\s+/).filter(Boolean).every((word) => haystack.includes(word));
+}
+function reviewTopicExists(id) {
+  return Boolean(id) && studiesState.reviewTopics.some((t) => t.id === id);
+}
+
+function renderJurisPanel() {
+  const panel = $("#studiesPanelJuris");
+  if (!panel) return;
+  const all = studyLibState.jurisprudence;
+  const query = normalizeSearchText(jurisFilters.query);
+  let list = all.filter((j) =>
+    (!jurisFilters.court || j.court === jurisFilters.court) &&
+    (!jurisFilters.type || j.type === jurisFilters.type) &&
+    (!jurisFilters.subject || j.subject === jurisFilters.subject) &&
+    (!jurisFilters.status || j.status === jurisFilters.status) &&
+    (!jurisFilters.favorites || j.favorite) &&
+    (!query || jurisMatches(j, query)));
+  list.sort((a, b) => Number(b.favorite) - Number(a.favorite) || (b.date || "").localeCompare(a.date || "") || b.createdAt - a.createdAt);
+  const counts = Object.fromEntries(JURIS_STATUSES.map(([key]) => [key, all.filter((j) => j.status === key).length]));
+  const option = (value, label, selected) => `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+  const usedCourts = jurisCourts().filter((c) => all.some((j) => j.court === c));
+
+  // A barra de filtros só é criada uma vez, para não roubar o foco da busca.
+  if (!panel.querySelector(".juris-toolbar")) {
+    panel.innerHTML = `
+      <div class="studies-top">
+        <div class="studies-brand">
+          <span class="studies-r lg">⚖</span>
+          <div>
+            <h2>Jurisprudência</h2>
+            <p>Súmulas, temas e julgados que você precisa saber, com busca, treino e revisão espaçada.</p>
+          </div>
+        </div>
+        <div class="studies-top-actions">
+          <button type="button" class="new-month-btn" data-juris="new">＋ Julgado</button>
+        </div>
+      </div>
+      <div class="juris-stats" id="jurisStats"></div>
+      <div class="juris-toolbar">
+        <label class="studies-search" for="jurisSearchInput">
+          <svg class="studies-search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <input id="jurisSearchInput" type="search" placeholder="Buscar por número, tese, palavra-chave..." autocomplete="off" aria-label="Buscar jurisprudência" />
+        </label>
+        <div class="juris-filters" id="jurisFilterSelects"></div>
+      </div>
+      <div class="juris-list" id="jurisList"></div>`;
+    $("#jurisSearchInput").value = jurisFilters.query;
+  }
+
+  $("#jurisStats").innerHTML = `
+    <span><b>${all.length}</b> ${all.length === 1 ? "julgado" : "julgados"}</span>
+    ${JURIS_STATUSES.map(([key, label]) => `<button type="button" class="juris-stat-chip${jurisFilters.status === key ? " active" : ""}" data-juris-status-filter="${key}"><b>${counts[key]}</b> ${escapeHtml(label.toLowerCase())}</button>`).join("")}
+    <button type="button" class="juris-stat-chip${jurisFilters.favorites ? " active" : ""}" data-juris="toggle-favorites">★ favoritos</button>
+    <label class="juris-training"><input type="checkbox" data-juris="training" ${jurisFilters.training ? "checked" : ""} /> Modo treino</label>`;
+
+  $("#jurisFilterSelects").innerHTML = `
+    <select data-juris-filter="court" aria-label="Tribunal">${option("", "Todos os tribunais", !jurisFilters.court)}${usedCourts.map((c) => option(c, c, jurisFilters.court === c)).join("")}</select>
+    <select data-juris-filter="type" aria-label="Tipo">${option("", "Todos os tipos", !jurisFilters.type)}${JURIS_TYPES.filter((t) => all.some((j) => j.type === t)).map((t) => option(t, t, jurisFilters.type === t)).join("")}</select>
+    <select data-juris-filter="subject" aria-label="Matéria">${option("", "Todas as matérias", !jurisFilters.subject)}${jurisSubjects().filter((s) => all.some((j) => j.subject === s)).map((s) => option(s, s, jurisFilters.subject === s)).join("")}</select>
+    ${jurisFilters.court || jurisFilters.type || jurisFilters.subject || jurisFilters.status || jurisFilters.favorites || jurisFilters.query ? `<button type="button" class="juris-clear" data-juris="clear-filters">Limpar filtros</button>` : ""}`;
+
+  const listEl = $("#jurisList");
+  if (!all.length) {
+    listEl.innerHTML = `<div class="empty-state"><span>⚖</span><h3>Nenhum julgado cadastrado</h3><p>Cadastre súmulas, temas de repercussão geral e repetitivos para estudar e revisar.</p></div>`;
+    return;
+  }
+  if (!list.length) {
+    listEl.innerHTML = `<div class="empty-state"><span>🔍</span><h3>Nada encontrado</h3><p>Nenhum julgado com esses filtros. Limpe os filtros ou mude a busca.</p></div>`;
+    return;
+  }
+  const dateFmt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
+  listEl.innerHTML = `<p class="juris-result-count">${list.length === all.length ? "" : `${list.length} de ${all.length}`}</p>` + list.map((j) => {
+    const hidden = jurisFilters.training && !jurisRevealed.has(j.id);
+    const inReview = reviewTopicExists(j.reviewTopicId);
+    return `
+    <article class="juris-card status-${j.status}" data-juris-id="${escapeHtml(j.id)}">
+      <header class="juris-card-head">
+        <div class="juris-ident">
+          ${j.court ? `<span class="juris-court">${escapeHtml(j.court)}</span>` : ""}
+          <span class="juris-type">${escapeHtml(j.type)}</span>
+          <h3>${highlightSearch(j.reference || "Sem identificação", query)}</h3>
+        </div>
+        <button type="button" class="juris-fav${j.favorite ? " on" : ""}" data-juris="favorite" aria-pressed="${j.favorite}" aria-label="${j.favorite ? "Tirar dos favoritos" : "Marcar como favorito"}">★</button>
+      </header>
+      <p class="juris-meta">${[j.subject ? highlightSearch(j.subject, query) : "", j.organ ? escapeHtml(j.organ) : "", j.date ? escapeHtml(dateFmt.format(dateOfIsoSafe(j.date))) : ""].filter(Boolean).join(" · ")}</p>
+      ${hidden
+        ? `<button type="button" class="juris-reveal" data-juris="reveal">Mostrar a tese</button>`
+        : `<p class="juris-thesis">${highlightSearch(j.thesis, query)}</p>
+           ${jurisFilters.training ? `<div class="juris-train-actions"><span>Você sabia?</span><button type="button" class="secondary-button" data-juris="knew">Sabia ✓</button><button type="button" class="secondary-button" data-juris="didnt">Não sabia</button></div>` : ""}`}
+      ${!hidden && j.notes ? `<p class="juris-notes"><b>Minhas notas:</b> ${highlightSearch(j.notes, query)}</p>` : ""}
+      ${j.keywords.length ? `<div class="juris-tags">${j.keywords.map((k) => `<button type="button" class="juris-tag" data-juris-tag="${escapeHtml(k)}">#${highlightSearch(k, query)}</button>`).join("")}</div>` : ""}
+      <footer class="juris-card-foot">
+        <div class="juris-status" role="group" aria-label="Situação do estudo">
+          ${JURIS_STATUSES.map(([key, label]) => `<button type="button" data-juris-status="${key}" aria-pressed="${j.status === key}">${escapeHtml(label)}</button>`).join("")}
+        </div>
+        <div class="juris-actions">
+          ${j.link ? `<a href="${escapeHtml(j.link)}" target="_blank" rel="noopener">Inteiro teor</a>` : ""}
+          <button type="button" class="juris-link" data-juris="review">${inReview ? "🔁 Na revisão" : "🔁 Revisão espaçada"}</button>
+          <button type="button" class="juris-link" data-juris="edit">Editar</button>
+          <button type="button" class="study-delete-button" data-juris="delete" aria-label="Excluir julgado" title="Excluir"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+      </footer>
+    </article>`;
+  }).join("");
+}
+function dateOfIsoSafe(iso) {
+  const [y, m, d] = String(iso).split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+function openJurisModal(item) {
+  jurisEditingId = item ? item.id : null;
+  const f = $("#jurisForm");
+  if (!f) return;
+  const field = (name) => f.elements.namedItem(name);
+  $("#jurisModalTitle").textContent = item ? "Editar julgado" : "Novo julgado";
+  $("#jurisCourtOptions").innerHTML = jurisCourts().map((c) => `<option value="${escapeHtml(c)}"></option>`).join("");
+  $("#jurisSubjectOptions").innerHTML = jurisSubjects().map((s) => `<option value="${escapeHtml(s)}"></option>`).join("");
+  field("court").value = item ? item.court : (jurisFilters.court || "");
+  field("type").value = item ? item.type : (jurisFilters.type || "Súmula");
+  field("reference").value = item ? item.reference : "";
+  field("organ").value = item ? item.organ : "";
+  field("date").value = item ? item.date : "";
+  field("subject").value = item ? item.subject : (jurisFilters.subject || "");
+  field("thesis").value = item ? item.thesis : "";
+  field("keywords").value = item ? item.keywords.join(", ") : "";
+  field("link").value = item ? item.link : "";
+  field("notes").value = item ? item.notes : "";
+  field("status").value = item ? item.status : "estudar";
+  $("#jurisDeleteBtn").classList.toggle("hidden", !item);
+  $("#jurisBackdrop").classList.remove("hidden");
+  setTimeout(() => field("court").focus(), 30);
+}
+function closeJurisModal() {
+  $("#jurisBackdrop")?.classList.add("hidden");
+  jurisEditingId = null;
+}
+function submitJuris(event) {
+  event.preventDefault();
+  const f = event.currentTarget;
+  const value = (name) => String(f.elements.namedItem(name).value || "").trim();
+  const data = {
+    court: value("court").toUpperCase().length <= 5 ? value("court").toUpperCase() : value("court"),
+    type: value("type"), reference: value("reference"), organ: value("organ"), date: value("date"),
+    subject: value("subject"), thesis: value("thesis"),
+    keywords: value("keywords").split(/[,;\n]+/).map((k) => k.trim().replace(/^#/, "")).filter(Boolean),
+    link: value("link"), notes: value("notes"), status: value("status")
+  };
+  if (!data.reference && !data.thesis) { alert("Informe ao menos a identificação ou a tese."); return; }
+  const existing = studyLibState.jurisprudence.find((j) => j.id === jurisEditingId);
+  if (existing) Object.assign(existing, data);
+  else studyLibState.jurisprudence.unshift({ id: makeId(), favorite: false, reviewTopicId: "", createdAt: Date.now(), ...data });
+  studyLibState = normalizeStudyLib(studyLibState);
+  saveStudyLib();
+  closeJurisModal();
+  renderJurisPanel();
+  showToast(existing ? "Julgado atualizado" : "Julgado cadastrado");
+}
+function deleteJuris(id) {
+  const item = studyLibState.jurisprudence.find((j) => j.id === id);
+  if (!item || !confirm(`Excluir "${[item.court, item.reference].filter(Boolean).join(" ") || "este julgado"}"? A revisão espaçada ligada a ele, se houver, continua.`)) return false;
+  studyLibState.jurisprudence = studyLibState.jurisprudence.filter((j) => j.id !== id);
+  saveStudyLib();
+  renderJurisPanel();
+  showToast("Julgado excluído");
+  return true;
+}
+function addJurisToReview(item) {
+  if (reviewTopicExists(item.reviewTopicId)) {
+    setStudiesTab("reviews");
+    return;
+  }
+  const studyDate = today();
+  const intervals = [1, 7, 15, 30, 60];
+  const topic = {
+    id: makeId(),
+    subject: item.subject || "Jurisprudência",
+    title: [item.court, item.reference].filter(Boolean).join(" · ") || item.thesis.slice(0, 80),
+    studyDate,
+    difficulty: "medium",
+    cycleModel: "classic",
+    customIntervals: intervals,
+    reviews: generateReviewSchedule(studyDate, intervals),
+    notes: item.thesis.slice(0, 1500),
+    createdAt: new Date().toISOString()
+  };
+  studiesState.reviewTopics.unshift(topic);
+  item.reviewTopicId = topic.id;
+  saveStudies();
+  saveStudyLib();
+  renderJurisPanel();
+  showToast("Entrou na revisão espaçada: 1, 7, 15, 30 e 60 dias");
+}
+
+function initJurisPanel() {
+  const panel = $("#studiesPanelJuris");
+  if (!panel) return;
+  panel.addEventListener("input", (e) => {
+    if (e.target.id !== "jurisSearchInput") return;
+    jurisFilters.query = e.target.value;
+    renderJurisPanel();
+  });
+  panel.addEventListener("change", (e) => {
+    const el = e.target;
+    if (el.dataset.jurisFilter) { jurisFilters[el.dataset.jurisFilter] = el.value; renderJurisPanel(); }
+    if (el.dataset.juris === "training") { jurisFilters.training = el.checked; jurisRevealed.clear(); renderJurisPanel(); }
+  });
+  panel.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const card = btn.closest("[data-juris-id]");
+    const item = card ? studyLibState.jurisprudence.find((j) => j.id === card.dataset.jurisId) : null;
+    const action = btn.dataset.juris;
+    if (action === "new") return openJurisModal(null);
+    if (action === "toggle-favorites") { jurisFilters.favorites = !jurisFilters.favorites; return renderJurisPanel(); }
+    if (action === "clear-filters") {
+      Object.assign(jurisFilters, { query: "", court: "", type: "", subject: "", status: "", favorites: false });
+      const input = $("#jurisSearchInput"); if (input) input.value = "";
+      return renderJurisPanel();
+    }
+    if (btn.dataset.jurisStatusFilter) {
+      jurisFilters.status = jurisFilters.status === btn.dataset.jurisStatusFilter ? "" : btn.dataset.jurisStatusFilter;
+      return renderJurisPanel();
+    }
+    if (btn.dataset.jurisTag) {
+      jurisFilters.query = btn.dataset.jurisTag;
+      const input = $("#jurisSearchInput"); if (input) input.value = jurisFilters.query;
+      return renderJurisPanel();
+    }
+    if (!item) return;
+    if (btn.dataset.jurisStatus) { item.status = btn.dataset.jurisStatus; saveStudyLib(); return renderJurisPanel(); }
+    if (action === "favorite") { item.favorite = !item.favorite; saveStudyLib(); return renderJurisPanel(); }
+    if (action === "reveal") { jurisRevealed.add(item.id); return renderJurisPanel(); }
+    if (action === "knew" || action === "didnt") {
+      item.status = action === "knew" ? "dominado" : "revisar";
+      jurisRevealed.delete(item.id);
+      saveStudyLib();
+      renderJurisPanel();
+      return showToast(action === "knew" ? "Marcado como dominado" : "Marcado para revisar");
+    }
+    if (action === "review") return addJurisToReview(item);
+    if (action === "edit") return openJurisModal(item);
+    if (action === "delete") return deleteJuris(item.id);
+  });
+  $("#jurisForm")?.addEventListener("submit", submitJuris);
+  $("#jurisClose")?.addEventListener("click", closeJurisModal);
+  $("#jurisCancel")?.addEventListener("click", closeJurisModal);
+  $("#jurisDeleteBtn")?.addEventListener("click", () => { if (jurisEditingId && deleteJuris(jurisEditingId)) closeJurisModal(); });
+  $("#jurisBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeJurisModal(); });
+}
+
+// ==================== Estudos · Provas ====================
+let examEditingId = null;
+
+function examScore(e) {
+  if (!e.total) return null;
+  const net = e.cebraspe ? Math.max(0, e.correct - e.wrong) : e.correct;
+  return (net / e.total) * 100;
+}
+function examBlank(e) { return Math.max(0, e.total - e.correct - e.wrong); }
+function daysUntil(iso) {
+  const now = new Date();
+  return Math.round((dateOfIsoSafe(iso) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+}
+function formatPct(value) { return value == null ? "–" : value.toFixed(1).replace(".", ",") + "%"; }
+
+function examEvolutionChart(done) {
+  const points = done.filter((e) => e.date && examScore(e) != null).sort((a, b) => a.date.localeCompare(b.date)).slice(-12);
+  if (points.length < 2) return `<p class="exam-muted">O gráfico aparece a partir de duas provas com data e questões registradas.</p>`;
+  const W = 600, H = 190, left = 36, right = 12, top = 14, bottom = 30;
+  const x = (i) => left + (i * (W - left - right)) / (points.length - 1);
+  const y = (v) => top + ((100 - v) * (H - top - bottom)) / 100;
+  const grid = [0, 25, 50, 75, 100].map((v) => `<line x1="${left}" x2="${W - right}" y1="${y(v)}" y2="${y(v)}" class="exam-grid"/><text x="${left - 6}" y="${y(v) + 4}" class="exam-axis" text-anchor="end">${v}%</text>`).join("");
+  const line = points.map((e, i) => `${x(i)},${y(examScore(e))}`).join(" ");
+  const cutoffs = points.map((e, i) => (e.cutoff ? `<line x1="${x(i) - 7}" x2="${x(i) + 7}" y1="${y(e.cutoff)}" y2="${y(e.cutoff)}" class="exam-cutoff-mark"><title>Nota de corte: ${formatPct(e.cutoff)}</title></line>` : "")).join("");
+  const dots = points.map((e, i) => {
+    const s = examScore(e);
+    const passed = e.cutoff ? s >= e.cutoff : null;
+    return `<circle cx="${x(i)}" cy="${y(s)}" r="4.5" class="exam-dot${passed === false ? " below" : ""}"><title>${escapeHtml(e.name)} (${escapeHtml(formatShortDateBR(e.date))}): ${formatPct(s)}</title></circle>`;
+  }).join("");
+  const labels = points.map((e, i) => (points.length <= 6 || i % 2 === 0 || i === points.length - 1) ? `<text x="${x(i)}" y="${H - 10}" class="exam-axis" text-anchor="middle">${escapeHtml(formatShortDateBR(e.date).slice(0, 5))}</text>` : "").join("");
+  return `<svg class="exam-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução do aproveitamento nas últimas provas">${grid}<polyline points="${line}" class="exam-line"/>${cutoffs}${dots}${labels}</svg>
+    <p class="exam-legend"><span class="exam-legend-dot"></span> aproveitamento <span class="exam-legend-cut"></span> nota de corte (quando informada)</p>`;
+}
+function formatShortDateBR(iso) {
+  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" }).format(dateOfIsoSafe(iso));
+}
+
+function renderExamsPanel() {
+  const panel = $("#studiesPanelExams");
+  if (!panel) return;
+  const exams = studyLibState.exams;
+  const upcoming = exams.filter((e) => e.status === "agendada").sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
+  const done = exams.filter((e) => e.status === "realizada").sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.createdAt - a.createdAt);
+  const scored = done.filter((e) => examScore(e) != null);
+  const lastFive = [...scored].sort((a, b) => (b.date || "").localeCompare(a.date || "")).slice(0, 5);
+  const avgLast = lastFive.length ? lastFive.reduce((n, e) => n + examScore(e), 0) / lastFive.length : null;
+  const best = scored.length ? Math.max(...scored.map(examScore)) : null;
+  const questions = done.reduce((n, e) => n + e.total, 0);
+
+  const bySubject = {};
+  done.forEach((e) => e.subjects.forEach((s) => {
+    const key = normalizeSearchText(s.name);
+    bySubject[key] = bySubject[key] || { name: s.name, total: 0, correct: 0 };
+    bySubject[key].total += s.total;
+    bySubject[key].correct += s.correct;
+  }));
+  const subjectRows = Object.values(bySubject).map((s) => ({ ...s, pct: (s.correct / s.total) * 100 })).sort((a, b) => a.pct - b.pct);
+  const editalName = (id) => { const ed = studiesState.editalHistory.find((h) => h.id === id); return ed ? editalDisplayName(ed) : ""; };
+
+  panel.innerHTML = `
+    <div class="studies-top">
+      <div class="studies-brand">
+        <span class="studies-r lg">✎</span>
+        <div>
+          <h2>Provas</h2>
+          <p>Agende provas, registre resultados de provas e simulados e veja onde estão os pontos fracos.</p>
+        </div>
+      </div>
+      <div class="studies-top-actions">
+        <button type="button" class="new-month-btn secondary" data-exam="new-scheduled">＋ Agendar prova</button>
+        <button type="button" class="new-month-btn" data-exam="new-result">＋ Resultado</button>
+      </div>
+    </div>
+
+    ${upcoming.length ? `
+      <section class="exam-section">
+        <h3 class="exam-section-title">Próximas provas</h3>
+        <div class="exam-upcoming">${upcoming.map((e) => {
+          const d = e.date ? daysUntil(e.date) : null;
+          const when = d === null ? "Sem data" : d > 1 ? `Faltam ${d} dias` : d === 1 ? "É amanhã" : d === 0 ? "É hoje" : `Foi há ${-d} ${d === -1 ? "dia" : "dias"}`;
+          return `
+          <article class="exam-upcoming-card${d !== null && d < 0 ? " past" : d !== null && d <= 7 ? " soon" : ""}" data-exam-id="${escapeHtml(e.id)}">
+            <div class="exam-countdown"><b>${d !== null && d >= 0 ? d : "–"}</b><span>${d === null || d < 0 ? "" : d === 1 ? "dia" : "dias"}</span></div>
+            <div class="exam-upcoming-body">
+              <strong>${escapeHtml(e.name)}</strong>
+              <small>${[e.board, e.date ? formatShortDateBR(e.date) + (e.time ? " às " + e.time : "") : "", e.place].filter(Boolean).map(escapeHtml).join(" · ")}</small>
+              <span class="exam-when">${when}${e.editalId && editalName(e.editalId) ? ` · edital: <button type="button" class="exam-link" data-exam="open-edital">${escapeHtml(editalName(e.editalId))}</button>` : ""}</span>
+            </div>
+            <div class="exam-upcoming-actions">
+              ${d !== null && d <= 0 ? `<button type="button" class="secondary-button" data-exam="register">Registrar resultado</button>` : ""}
+              <button type="button" class="exam-link" data-exam="edit">Editar</button>
+            </div>
+          </article>`;
+        }).join("")}</div>
+      </section>` : ""}
+
+    <div class="stats-grid exam-stats">
+      <div class="stat-card"><span class="stat-label">Provas e simulados</span><b>${done.length}</b><span class="stat-sub">${questions} questões resolvidas</span></div>
+      <div class="stat-card"><span class="stat-label">Média das últimas 5</span><b>${formatPct(avgLast)}</b><span class="stat-sub">aproveitamento</span></div>
+      <div class="stat-card"><span class="stat-label">Melhor resultado</span><b>${formatPct(best)}</b><span class="stat-sub">até agora</span></div>
+      <div class="stat-card"><span class="stat-label">Agendadas</span><b>${upcoming.filter((e) => !e.date || daysUntil(e.date) >= 0).length}</b><span class="stat-sub">${upcoming.length && upcoming[0].date && daysUntil(upcoming[0].date) >= 0 ? `próxima em ${daysUntil(upcoming[0].date)} dias` : "nenhuma próxima"}</span></div>
+    </div>
+
+    ${done.length ? `
+      <div class="exam-grid-2">
+        <section class="exam-card">
+          <h3 class="exam-section-title">Evolução</h3>
+          ${examEvolutionChart(done)}
+        </section>
+        <section class="exam-card">
+          <h3 class="exam-section-title">Matérias com menor aproveitamento</h3>
+          ${subjectRows.length ? `<ul class="exam-subjects">${subjectRows.slice(0, 8).map((s) => `
+            <li>
+              <span class="exam-subject-name">${escapeHtml(s.name)}</span>
+              <div class="exam-subject-bar ${s.pct < 50 ? "low" : s.pct < 70 ? "mid" : "high"}"><span style="width:${Math.max(2, s.pct)}%"></span></div>
+              <span class="exam-subject-pct">${formatPct(s.pct)} <small>${s.correct}/${s.total}</small></span>
+            </li>`).join("")}</ul>`
+            : `<p class="exam-muted">Informe o desempenho por matéria ao registrar um resultado para ver aqui onde focar.</p>`}
+        </section>
+      </div>
+
+      <section class="exam-section">
+        <h3 class="exam-section-title">Resultados</h3>
+        <div class="exam-results">${done.map((e) => {
+          const s = examScore(e);
+          const passed = e.cutoff && s != null ? s >= e.cutoff : null;
+          return `
+          <article class="exam-result" data-exam-id="${escapeHtml(e.id)}">
+            <div class="exam-result-score ${passed === true ? "pass" : passed === false ? "fail" : ""}">
+              <b>${formatPct(s)}</b>
+              <small>${e.cutoff ? `corte ${formatPct(e.cutoff)}` : e.cebraspe ? "líquido" : "acertos"}</small>
+            </div>
+            <div class="exam-result-body">
+              <strong>${escapeHtml(e.name)}</strong>
+              <small>${[e.kind, e.board, e.date ? formatShortDateBR(e.date) : ""].filter(Boolean).map(escapeHtml).join(" · ")}</small>
+              ${e.total ? `<span class="exam-result-counts">✓ ${e.correct} · ✗ ${e.wrong} · em branco ${examBlank(e)} de ${e.total}${e.cebraspe ? ` · nota líquida ${Math.max(0, e.correct - e.wrong)}` : ""}${e.minutes ? ` · ${formatMinutes(e.minutes)}` : ""}</span>` : ""}
+              ${passed !== null ? `<span class="exam-verdict ${passed ? "pass" : "fail"}">${passed ? "Acima da nota de corte" : `Faltaram ${formatPct(e.cutoff - s)} para o corte`}</span>` : ""}
+              ${e.notes ? `<p class="exam-notes">${escapeHtml(e.notes)}</p>` : ""}
+            </div>
+            <div class="exam-result-actions">
+              <button type="button" class="exam-link" data-exam="edit">Editar</button>
+              <button type="button" class="study-delete-button" data-exam="delete" aria-label="Excluir resultado" title="Excluir"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            </div>
+          </article>`;
+        }).join("")}</div>
+      </section>`
+      : `<div class="empty-state"><span>✎</span><h3>Nenhum resultado registrado</h3><p>Registre provas anteriores, simulados ou listas de questões para acompanhar sua evolução.</p></div>`}`;
+}
+
+function examSubjectRow(s = {}) {
+  return `<div class="exam-subject-row">
+    <input type="text" class="exam-sub-name" list="examSubjectOptions" placeholder="Matéria" value="${escapeHtml(s.name || "")}" aria-label="Matéria" />
+    <input type="number" class="exam-sub-total" min="0" placeholder="Questões" value="${s.total || ""}" aria-label="Questões" />
+    <input type="number" class="exam-sub-correct" min="0" placeholder="Acertos" value="${s.total ? s.correct : ""}" aria-label="Acertos" />
+    <button type="button" class="study-stage-remove" data-exam-form="remove-subject" aria-label="Remover matéria">×</button>
+  </div>`;
+}
+function syncExamFormMode() {
+  const f = $("#examForm");
+  if (!f) return;
+  const status = f.elements.namedItem("status").value;
+  $("#examResultFields").classList.toggle("hidden", status !== "realizada");
+  $("#examScheduleFields").classList.toggle("hidden", status !== "agendada");
+  const total = Number(f.elements.namedItem("total").value) || 0;
+  const correct = Number(f.elements.namedItem("correct").value) || 0;
+  const wrong = Number(f.elements.namedItem("wrong").value) || 0;
+  const cebraspe = f.elements.namedItem("cebraspe").checked;
+  const summary = $("#examFormSummary");
+  if (summary) {
+    if (!total) summary.textContent = "";
+    else if (correct + wrong > total) summary.textContent = "Acertos + erros passam do total de questões.";
+    else {
+      const net = cebraspe ? Math.max(0, correct - wrong) : correct;
+      summary.textContent = `Em branco: ${total - correct - wrong} · aproveitamento ${formatPct((net / total) * 100)}${cebraspe ? ` (nota líquida ${correct - wrong})` : ""}`;
+    }
+  }
+}
+function openExamModal(exam, preset = {}) {
+  examEditingId = exam ? exam.id : null;
+  const f = $("#examForm");
+  if (!f) return;
+  const e = { status: "realizada", kind: "Simulado", subjects: [], ...(exam || {}), ...preset };
+  const field = (name) => f.elements.namedItem(name);
+  $("#examModalTitle").textContent = exam ? (preset.status === "realizada" && exam.status === "agendada" ? "Registrar resultado" : "Editar prova") : (e.status === "agendada" ? "Agendar prova" : "Registrar resultado");
+  $("#examSubjectOptions").innerHTML = jurisSubjects().map((s) => `<option value="${escapeHtml(s)}"></option>`).join("");
+  $("#examEditalSelect").innerHTML = `<option value="">Nenhum</option>` + studiesState.editalHistory.map((h) => `<option value="${escapeHtml(h.id)}">${escapeHtml(editalDisplayName(h))}</option>`).join("");
+  field("status").value = e.status;
+  field("kind").value = e.kind;
+  field("name").value = e.name || "";
+  field("board").value = e.board || "";
+  field("date").value = e.date || (e.status === "realizada" && !exam ? today() : "");
+  field("time").value = e.time || "";
+  field("place").value = e.place || "";
+  field("editalId").value = e.editalId || "";
+  field("total").value = e.total || "";
+  field("correct").value = e.total ? e.correct : "";
+  field("wrong").value = e.total ? e.wrong : "";
+  field("minutes").value = e.minutes || "";
+  field("cutoff").value = e.cutoff || "";
+  field("cebraspe").checked = Boolean(e.cebraspe || /cebraspe|cespe/i.test(e.board || ""));
+  field("notes").value = e.notes || "";
+  $("#examSubjectRows").innerHTML = (e.subjects.length ? e.subjects : [{}]).map(examSubjectRow).join("");
+  $("#examDeleteBtn").classList.toggle("hidden", !exam);
+  syncExamFormMode();
+  $("#examBackdrop").classList.remove("hidden");
+  setTimeout(() => field("name").focus(), 30);
+}
+function closeExamModal() {
+  $("#examBackdrop")?.classList.add("hidden");
+  examEditingId = null;
+}
+function submitExam(event) {
+  event.preventDefault();
+  const f = event.currentTarget;
+  const value = (name) => String(f.elements.namedItem(name).value || "").trim();
+  const data = {
+    status: value("status"), kind: value("kind"), name: value("name"), board: value("board"),
+    date: value("date"), time: value("time"), place: value("place"), editalId: value("editalId"),
+    total: Number(value("total")) || 0, correct: Number(value("correct")) || 0, wrong: Number(value("wrong")) || 0,
+    minutes: Number(value("minutes")) || 0, cutoff: Number(value("cutoff").replace(",", ".")) || 0,
+    cebraspe: f.elements.namedItem("cebraspe").checked, notes: value("notes"),
+    subjects: [...f.querySelectorAll(".exam-subject-row")].map((row) => ({
+      name: row.querySelector(".exam-sub-name").value.trim(),
+      total: Number(row.querySelector(".exam-sub-total").value) || 0,
+      correct: Number(row.querySelector(".exam-sub-correct").value) || 0
+    })).filter((s) => s.name && s.total > 0)
+  };
+  if (!data.name) { alert("Dê um nome à prova ou simulado."); return; }
+  if (data.status === "realizada" && data.correct + data.wrong > data.total && data.total) { alert("Acertos + erros não podem passar do total de questões."); return; }
+  const bad = data.subjects.find((s) => s.correct > s.total);
+  if (bad) { alert(`Em "${bad.name}", os acertos passam do número de questões.`); return; }
+  const existing = studyLibState.exams.find((e) => e.id === examEditingId);
+  if (existing) Object.assign(existing, data);
+  else studyLibState.exams.unshift({ id: makeId(), createdAt: Date.now(), ...data });
+  studyLibState = normalizeStudyLib(studyLibState);
+  saveStudyLib();
+  closeExamModal();
+  renderExamsPanel();
+  showToast(data.status === "agendada" ? "Prova agendada" : "Resultado registrado");
+}
+function deleteExam(id) {
+  const exam = studyLibState.exams.find((e) => e.id === id);
+  if (!exam || !confirm(`Excluir "${exam.name}"? Não dá para desfazer.`)) return false;
+  studyLibState.exams = studyLibState.exams.filter((e) => e.id !== id);
+  saveStudyLib();
+  renderExamsPanel();
+  showToast("Prova excluída");
+  return true;
+}
+function initExamsPanel() {
+  const panel = $("#studiesPanelExams");
+  panel?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const card = btn.closest("[data-exam-id]");
+    const exam = card ? studyLibState.exams.find((x) => x.id === card.dataset.examId) : null;
+    const action = btn.dataset.exam;
+    if (action === "new-scheduled") return openExamModal(null, { status: "agendada", kind: "Prova oficial" });
+    if (action === "new-result") return openExamModal(null, { status: "realizada" });
+    if (!exam) return;
+    if (action === "edit") return openExamModal(exam);
+    if (action === "register") return openExamModal(exam, { status: "realizada" });
+    if (action === "delete") return deleteExam(exam.id);
+    if (action === "open-edital") {
+      setActiveEdital(exam.editalId);
+      saveStudies();
+      return setStudiesTab("edital");
+    }
+  });
+  const form = $("#examForm");
+  form?.addEventListener("submit", submitExam);
+  form?.addEventListener("input", syncExamFormMode);
+  form?.addEventListener("change", syncExamFormMode);
+  form?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-exam-form]");
+    if (!btn) return;
+    if (btn.dataset.examForm === "add-subject") {
+      $("#examSubjectRows").insertAdjacentHTML("beforeend", examSubjectRow());
+      $("#examSubjectRows .exam-subject-row:last-child .exam-sub-name")?.focus();
+    }
+    if (btn.dataset.examForm === "remove-subject") btn.closest(".exam-subject-row")?.remove();
+  });
+  $("#examClose")?.addEventListener("click", closeExamModal);
+  $("#examCancel")?.addEventListener("click", closeExamModal);
+  $("#examDeleteBtn")?.addEventListener("click", () => { if (examEditingId && deleteExam(examEditingId)) closeExamModal(); });
+  $("#examBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeExamModal(); });
+}
+
+// Aviso push 7 dias antes (9h) e na véspera (19h) de cada prova agendada.
+function buildExamReminders(now) {
+  const items = [];
+  studyLibState.exams.forEach((e) => {
+    if (e.status !== "agendada" || !e.date) return;
+    const day = dateOfIsoSafe(e.date);
+    const detail = [e.time ? "às " + e.time : "", e.place].filter(Boolean).join(" · ");
+    items.push({ taskId: `exam-${e.id}-7`, title: `📝 Faltam 7 dias: ${e.name}`, body: [e.board, detail].filter(Boolean).join(" · ") || "Hora de apertar as revisões.", fireAt: new Date(day.getFullYear(), day.getMonth(), day.getDate() - 7, 9, 0) });
+    items.push({ taskId: `exam-${e.id}-1`, title: `📝 Amanhã: ${e.name}`, body: detail || "Separe documento, caneta e descanse.", fireAt: new Date(day.getFullYear(), day.getMonth(), day.getDate() - 1, 19, 0) });
+  });
+  return items.filter((r) => r.fireAt.getTime() > now.getTime());
+}
+
 function deleteDoneStudyTasks() {
   const done = studiesState.tasks.filter((t) => t.done && (!studiesSubjectFilter || t.subject === studiesSubjectFilter));
   if (!done.length) return;
@@ -3563,6 +4247,10 @@ function renderStudies() {
   $("#studiesPanelStats").classList.toggle("hidden", studiesTab !== "stats");
   $("#studiesPanelNotes").classList.toggle("hidden", studiesTab !== "notes");
   $("#studiesPanelEdital").classList.toggle("hidden", studiesTab !== "edital");
+  $("#studiesPanelJuris")?.classList.toggle("hidden", studiesTab !== "juris");
+  $("#studiesPanelExams")?.classList.toggle("hidden", studiesTab !== "exams");
+  if (studiesTab === "juris") { renderJurisPanel(); return; }
+  if (studiesTab === "exams") { renderExamsPanel(); return; }
   if (studiesTab === "reviews") { renderReviewTopicsTab(); return; }
   if (studiesTab === "pomodoro") { renderPomodoro(); return; }
   if (studiesTab === "stats") { renderStudyStats(); return; }
@@ -4758,6 +5446,8 @@ function initStudiesEvents() {
 }
 initStudiesEvents();
 initBeautyEvents();
+initJurisPanel();
+initExamsPanel();
 $("#studiesSearchInput")?.addEventListener("input", (event) => {
   studiesSearchQuery = event.target.value;
   renderStudies();
@@ -6325,7 +7015,7 @@ function buildPushReminders() {
       const when = minutesBefore ? `às ${task.time} (em ${minutesBefore} min)` : `agora, às ${task.time}`;
       return { taskId: task.id, title: "⏰ " + task.title, body: "Tarefa " + when, fireAt };
     })
-    .concat(buildBeautyPushReminders(new Date()), buildStudiesPushReminders(new Date()), buildFinancePushReminders(new Date()), buildMorningSummaryReminders(new Date()), buildWeeklyReviewReminders(new Date()), buildMonthPortraitReminders(new Date()))
+    .concat(buildBeautyPushReminders(new Date()), buildStudiesPushReminders(new Date()), buildFinancePushReminders(new Date()), buildMorningSummaryReminders(new Date()), buildWeeklyReviewReminders(new Date()), buildMonthPortraitReminders(new Date()), buildExamReminders(new Date()))
     .filter((r) => !Number.isNaN(r.fireAt.getTime()) && r.fireAt.getTime() > now && r.fireAt.getTime() < horizon)
     .sort((a, b) => a.fireAt - b.fireAt)
     .slice(0, 500)
@@ -7245,6 +7935,7 @@ function openDeepLink(target) {
   const views = { financas: "finance", beleza: "beauty", revisoes: "studies", hoje: "today" };
   if (target === "revisao-semanal") { currentView = "today"; render(); openWeeklyReview(); return; }
   if (target === "retrato") { currentView = "overview"; render(); openPortrait(); return; }
+  if (target === "provas") { currentView = "studies"; studiesTab = "exams"; render(); return; }
   if (target === "agenda") {
     currentView = "calendar";
     render();
@@ -7393,7 +8084,8 @@ function exportTasks() {
     finance: financeState,
     health: healthState,
     studies: studiesState,
-    beauty: beautyState
+    beauty: beautyState,
+    jurisprudenceAndExams: studyLibState
   };
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
@@ -7800,7 +8492,7 @@ function stableStringify(value) {
 //   3. quando a conexão volta, juntamos base + versão local + versão da nuvem
 //      (merge de três vias, item por item nas listas com id) e gravamos o
 //      resultado — as mudanças dos dois lados ficam.
-const SYNCED_DOC_IDS = [1, 2, 3, 4, 5];
+const SYNCED_DOC_IDS = [1, 2, 3, 4, 5, 6];
 const reconcilingDocs = new Set();
 
 function syncKey(kind, id) {
@@ -7840,6 +8532,7 @@ function localDocData(id) {
   if (id === HEALTH_ROW_ID) return clone(healthState);
   if (id === STUDIES_ROW_ID) return clone(studiesState);
   if (id === BEAUTY_ROW_ID) return clone(beautyState);
+  if (id === STUDY_LIB_ROW_ID) return clone(studyLibState);
   return null;
 }
 function applyDocLocally(id, data) {
@@ -7848,6 +8541,7 @@ function applyDocLocally(id, data) {
   else if (id === HEALTH_ROW_ID) applyHealthRemote(data);
   else if (id === STUDIES_ROW_ID) applyStudiesRemote(data);
   else if (id === BEAUTY_ROW_ID) applyBeautyRemote(data);
+  else if (id === STUDY_LIB_ROW_ID) applyStudyLibRemote(data);
 }
 function markDocHydrated(id) {
   if (id === STATE_ROW_ID) stateHydrated = true;
@@ -7855,6 +8549,7 @@ function markDocHydrated(id) {
   else if (id === HEALTH_ROW_ID) healthHydrated = true;
   else if (id === STUDIES_ROW_ID) studiesHydrated = true;
   else if (id === BEAUTY_ROW_ID) beautyHydrated = true;
+  else if (id === STUDY_LIB_ROW_ID) studyLibHydrated = true;
 }
 
 // ---- Merge de três vias ----
@@ -8038,7 +8733,8 @@ const BACKUP_SECTIONS = [
   { id: FINANCE_ROW_ID, label: "Finanças" },
   { id: HEALTH_ROW_ID, label: "Saúde" },
   { id: STUDIES_ROW_ID, label: "Estudos" },
-  { id: BEAUTY_ROW_ID, label: "Beleza" }
+  { id: BEAUTY_ROW_ID, label: "Beleza" },
+  { id: STUDY_LIB_ROW_ID, label: "Jurisprudência e provas" }
 ];
 const BACKUP_KEEP_DAYS = 30;
 const BACKUP_KEEP_MIN = 7;
@@ -8054,6 +8750,7 @@ function backupSectionSummary(id, data) {
   if (id === STATE_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " tarefas";
   if (id === FINANCE_ROW_ID) return (Array.isArray(data.months) ? data.months.length : 0) + " meses";
   if (id === STUDIES_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " tarefas de estudo";
+  if (id === STUDY_LIB_ROW_ID) return (Array.isArray(data.jurisprudence) ? data.jurisprudence.length : 0) + " julgados, " + (Array.isArray(data.exams) ? data.exams.length : 0) + " provas";
   if (id === BEAUTY_ROW_ID) return (Array.isArray(data.products) ? data.products.length : 0) + " produtos, " + (Array.isArray(data.perfumes) ? data.perfumes.length : 0) + " perfumes";
   return "salvo";
 }
@@ -8187,7 +8884,8 @@ async function restoreCloudBackup(manifest) {
       [FINANCE_ROW_ID]: applyFinanceRemote,
       [HEALTH_ROW_ID]: applyHealthRemote,
       [STUDIES_ROW_ID]: applyStudiesRemote,
-      [BEAUTY_ROW_ID]: applyBeautyRemote
+      [BEAUTY_ROW_ID]: applyBeautyRemote,
+      [STUDY_LIB_ROW_ID]: applyStudyLibRemote
     };
     for (const s of manifest.sections || []) {
       const snap = await fb.getDoc(fb.doc(col, manifest.id + "__" + s.rowId));
@@ -8301,6 +8999,8 @@ function listenToFirestore() {
   if (unHealth) unsubscribeFirestore.push(unHealth);
   const unBeauty = listenToBeauty();
   if (unBeauty) unsubscribeFirestore.push(unBeauty);
+  const unStudyLib = listenToStudyLib();
+  if (unStudyLib) unsubscribeFirestore.push(unStudyLib);
 }
 
 function setAuthMessage(message, isError = true) {
@@ -8382,7 +9082,7 @@ async function completeUnlock(user) {
       // usuário. Só limpa conta comprovadamente sem nada.
       if (!skipCleanup) {
         const existing = await Promise.all(
-          [STATE_ROW_ID, FINANCE_ROW_ID, STUDIES_ROW_ID, HEALTH_ROW_ID, BEAUTY_ROW_ID].map((id) => fsPull(id))
+          [STATE_ROW_ID, FINANCE_ROW_ID, STUDIES_ROW_ID, HEALTH_ROW_ID, BEAUTY_ROW_ID, STUDY_LIB_ROW_ID].map((id) => fsPull(id))
         );
         if (existing.some((doc) => doc !== null && doc !== undefined)) skipCleanup = true;
       }
@@ -8435,6 +9135,8 @@ function prepareLocalStateForUser(uid) {
     studiesState = defaultStudiesState();
     healthState = defaultHealthState();
     beautyState = defaultBeautyState();
+    studyLibState = defaultStudyLibState();
+    localStorage.removeItem(STUDY_LIB_STORAGE_KEY);
     userPreferences = normalizePreferences(null);
     localStorage.removeItem(PREFERENCES_STORAGE_KEY);
     localStorage.removeItem(STORAGE_KEY);
@@ -8452,7 +9154,7 @@ function prepareLocalStateForUser(uid) {
 function preserveLegacyState() {
   if (localStorage.getItem(LEGACY_STATE_KEY)) return;
   try {
-    localStorage.setItem(LEGACY_STATE_KEY, JSON.stringify({ tasks, userBuckets, financeState, studiesState, healthState, beautyState }));
+    localStorage.setItem(LEGACY_STATE_KEY, JSON.stringify({ tasks, userBuckets, financeState, studiesState, healthState, beautyState, studyLibState }));
   } catch (error) {
     console.warn("Não foi possível preservar os dados locais antigos:", error);
   }
@@ -8465,6 +9167,8 @@ function resetCurrentUserData() {
   studiesState = defaultStudiesState();
   healthState = defaultHealthState();
   beautyState = defaultBeautyState();
+  studyLibState = defaultStudyLibState();
+  localStorage.removeItem(STUDY_LIB_STORAGE_KEY);
   userPreferences = normalizePreferences(null);
   localStorage.removeItem(PREFERENCES_STORAGE_KEY);
   localStorage.removeItem(STORAGE_KEY);
@@ -8477,7 +9181,7 @@ function resetCurrentUserData() {
 
 async function clearUserDataForAccount() {
   if (!fsDb || !window.__fbModular || !authUser) return;
-  await Promise.all([STATE_ROW_ID, FINANCE_ROW_ID, STUDIES_ROW_ID, HEALTH_ROW_ID, BEAUTY_ROW_ID].map((id) => {
+  await Promise.all([STATE_ROW_ID, FINANCE_ROW_ID, STUDIES_ROW_ID, HEALTH_ROW_ID, BEAUTY_ROW_ID, STUDY_LIB_ROW_ID].map((id) => {
     const ref = fsDoc(id);
     return ref ? window.__fbModular.deleteDoc(ref).catch(() => {}) : Promise.resolve();
   }));
@@ -8494,6 +9198,8 @@ function restoreLegacyState() {
     healthState = normalizeHealth(legacy.healthState || defaultHealthState());
     beautyState = normalizeBeauty(legacy.beautyState || defaultBeautyState());
     localStorage.setItem(BEAUTY_STORAGE_KEY, JSON.stringify(beautyState));
+    studyLibState = normalizeStudyLib(legacy.studyLibState || defaultStudyLibState());
+    localStorage.setItem(STUDY_LIB_STORAGE_KEY, JSON.stringify(studyLibState));
     localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
     localStorage.setItem(BUCKETS_STORAGE_KEY, JSON.stringify(userBuckets));
     localStorage.setItem(FINANCE_STORAGE_KEY, JSON.stringify(financeState));
@@ -8536,7 +9242,8 @@ function seedFirestoreFromLocal() {
     { id: FINANCE_ROW_ID, data: financeState },
     { id: STUDIES_ROW_ID, data: studiesState },
     { id: HEALTH_ROW_ID, data: healthState },
-    { id: BEAUTY_ROW_ID, data: beautyState }
+    { id: BEAUTY_ROW_ID, data: beautyState },
+    { id: STUDY_LIB_ROW_ID, data: studyLibState }
   ];
   seeds.forEach((s) => {
     window.__fbModular.getDoc(fsDoc(s.id)).then((snap) => {

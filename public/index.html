@@ -278,6 +278,8 @@
           <div class="studies-tabs" id="studiesTabs" role="tablist">
             <button type="button" class="studies-tab active" data-studies-tab="tasks" role="tab">📚 Tarefas</button>
             <button type="button" class="studies-tab" data-studies-tab="reviews" role="tab">🔁 Revisões <b class="count-badge hidden" id="reviewsTabBadge">0</b></button>
+            <button type="button" class="studies-tab" data-studies-tab="juris" role="tab">⚖️ Jurisprudência</button>
+            <button type="button" class="studies-tab" data-studies-tab="exams" role="tab">📝 Provas</button>
             <button type="button" class="studies-tab" data-studies-tab="pomodoro" role="tab">🍅 Pomodoro</button>
             <button type="button" class="studies-tab" data-studies-tab="edital" role="tab">🎯 Edital</button>
             <button type="button" class="studies-tab" data-studies-tab="stats" role="tab">📊 Estatísticas</button>
@@ -459,6 +461,9 @@
             </div>
           </div>
 
+          <div class="studies-panel hidden" id="studiesPanelJuris"></div>
+          <div class="studies-panel hidden" id="studiesPanelExams"></div>
+
           <div class="studies-panel hidden" id="studiesPanelNotes">
             <div class="studies-top">
               <div class="studies-brand">
@@ -533,6 +538,137 @@
           <div class="beauty-panel" id="beautyPanel"></div>
         </section>
       </main>
+    </div>
+
+    <!-- Estudos: julgado -->
+    <div class="modal-backdrop hidden" id="jurisBackdrop">
+      <section class="task-modal juris-modal" role="dialog" aria-modal="true" aria-labelledby="jurisModalTitle">
+        <div class="modal-header">
+          <h2 id="jurisModalTitle">Novo julgado</h2>
+          <button class="icon-button" type="button" id="jurisClose" aria-label="Fechar">×</button>
+        </div>
+        <form id="jurisForm">
+          <div class="form-grid">
+            <label>Tribunal
+              <input name="court" list="jurisCourtOptions" maxlength="40" placeholder="Ex.: STF, STJ, TJMG" />
+              <datalist id="jurisCourtOptions"></datalist>
+            </label>
+            <label>Tipo
+              <select name="type">
+                <option>Súmula</option><option>Súmula vinculante</option><option>Repercussão geral (tema)</option><option>Recurso repetitivo (tema)</option>
+                <option>Informativo</option><option>Acórdão</option><option>IRDR / IAC</option><option>Orientação jurisprudencial</option><option>Enunciado</option><option>Outro</option>
+              </select>
+            </label>
+          </div>
+          <label>Identificação
+            <input name="reference" maxlength="160" placeholder="Ex.: Súmula 473 · Tema 1.199 · RE 1.234.567" />
+          </label>
+          <div class="form-grid">
+            <label>Matéria
+              <input name="subject" list="jurisSubjectOptions" maxlength="120" placeholder="Ex.: Direito Administrativo" />
+              <datalist id="jurisSubjectOptions"></datalist>
+            </label>
+            <label>Data do julgamento
+              <input name="date" type="date" />
+            </label>
+          </div>
+          <label>Órgão julgador
+            <input name="organ" maxlength="80" placeholder="Ex.: Plenário, 1ª Turma, 2ª Seção" />
+          </label>
+          <label>Tese / enunciado
+            <textarea name="thesis" maxlength="6000" rows="5" placeholder="Cole ou escreva a tese fixada ou o enunciado da súmula"></textarea>
+          </label>
+          <label>Palavras-chave
+            <input name="keywords" maxlength="400" placeholder="Separe por vírgula: autotutela, anulação, ato administrativo" />
+          </label>
+          <div class="form-grid">
+            <label>Link do inteiro teor
+              <input name="link" type="url" maxlength="500" placeholder="https://" />
+            </label>
+            <label>Situação
+              <select name="status"><option value="estudar">Para estudar</option><option value="revisar">Revisar</option><option value="dominado">Dominado</option></select>
+            </label>
+          </div>
+          <label>Minhas notas
+            <textarea name="notes" maxlength="3000" rows="3" placeholder="Como cai em prova, pegadinhas, distinção de outro tema..."></textarea>
+          </label>
+          <div class="modal-actions">
+            <button class="delete-button hidden" type="button" id="jurisDeleteBtn">Excluir</button>
+            <span></span>
+            <button class="secondary-button" type="button" id="jurisCancel">Cancelar</button>
+            <button class="primary-button studies-primary" type="submit">Salvar</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <!-- Estudos: prova -->
+    <div class="modal-backdrop hidden" id="examBackdrop">
+      <section class="task-modal exam-modal" role="dialog" aria-modal="true" aria-labelledby="examModalTitle">
+        <div class="modal-header">
+          <h2 id="examModalTitle">Registrar resultado</h2>
+          <button class="icon-button" type="button" id="examClose" aria-label="Fechar">×</button>
+        </div>
+        <form id="examForm">
+          <div class="form-grid">
+            <label>Situação
+              <select name="status"><option value="realizada">Já fiz (registrar resultado)</option><option value="agendada">Agendada (ainda vou fazer)</option></select>
+            </label>
+            <label>Tipo
+              <select name="kind"><option>Prova oficial</option><option>Prova anterior</option><option>Simulado</option><option>Lista de questões</option></select>
+            </label>
+          </div>
+          <label>Nome
+            <input name="name" maxlength="160" required placeholder="Ex.: TJMG 2025 · Oficial Judiciário" />
+          </label>
+          <div class="form-grid">
+            <label>Banca
+              <input name="board" maxlength="80" placeholder="Ex.: FGV, Cebraspe, FCC" />
+            </label>
+            <label>Data
+              <input name="date" type="date" />
+            </label>
+          </div>
+
+          <div id="examScheduleFields" class="exam-form-group">
+            <div class="form-grid">
+              <label>Horário <input name="time" type="time" /></label>
+              <label>Edital salvo <select name="editalId" id="examEditalSelect"></select></label>
+            </div>
+            <label>Local <input name="place" maxlength="160" placeholder="Ex.: Escola Estadual X, sala 12" /></label>
+            <p class="exam-form-hint">Você recebe um aviso 7 dias antes e na véspera (com os lembretes ativados no aparelho).</p>
+          </div>
+
+          <div id="examResultFields" class="exam-form-group">
+            <div class="exam-numbers">
+              <label>Questões <input name="total" type="number" min="0" inputmode="numeric" /></label>
+              <label>Acertos <input name="correct" type="number" min="0" inputmode="numeric" /></label>
+              <label>Erros <input name="wrong" type="number" min="0" inputmode="numeric" /></label>
+              <label>Tempo (min) <input name="minutes" type="number" min="0" inputmode="numeric" /></label>
+            </div>
+            <div class="form-grid">
+              <label>Nota de corte (%) <input name="cutoff" inputmode="decimal" maxlength="6" placeholder="Opcional" /></label>
+              <label class="exam-check"><input name="cebraspe" type="checkbox" /> Uma errada anula uma certa (Cebraspe)</label>
+            </div>
+            <p class="exam-form-summary" id="examFormSummary" aria-live="polite"></p>
+            <div class="exam-subjects-editor">
+              <div class="exam-subjects-head"><span>Desempenho por matéria</span><button type="button" class="add-list-btn" data-exam-form="add-subject" aria-label="Adicionar matéria">+</button></div>
+              <div id="examSubjectRows"></div>
+              <datalist id="examSubjectOptions"></datalist>
+            </div>
+          </div>
+
+          <label>Observações
+            <textarea name="notes" maxlength="3000" rows="3" placeholder="Temas que errou, o que revisar, como foi a prova..."></textarea>
+          </label>
+          <div class="modal-actions">
+            <button class="delete-button hidden" type="button" id="examDeleteBtn">Excluir</button>
+            <span></span>
+            <button class="secondary-button" type="button" id="examCancel">Cancelar</button>
+            <button class="primary-button studies-primary" type="submit">Salvar</button>
+          </div>
+        </form>
+      </section>
     </div>
 
     <!-- Lembretes -->
