@@ -608,8 +608,9 @@ const BEAUTY_STORAGE_KEY = "ritmo-beauty-v1";
 const BEAUTY_ROW_ID = 5;
 const BEAUTY_WEEKDAYS = ["D", "S", "T", "Q", "Q", "S", "S"];
 const BEAUTY_WEEKDAY_NAMES = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
-const BEAUTY_CATEGORIES = ["Limpeza", "Tônico", "Sérum", "Hidratante", "Protetor solar", "Esfoliante", "Máscara", "Área dos olhos", "Demaquilante", "Outro"];
+const BEAUTY_CATEGORIES = ["Limpeza", "Tônico", "Sérum", "Hidratante", "Protetor solar", "Esfoliante", "Máscara", "Área dos olhos", "Demaquilante", "Cabelo", "Outro"];
 const BEAUTY_LEVELS = [["cheio", "Cheio"], ["metade", "Metade"], ["fim", "No fim"]];
+const BEAUTY_HAIR_ACTIONS = ["Lavar cabelo", "Hidratação", "Nutrição", "Reconstrução", "Umectação", "Finalização"];
 const PERFUME_FAMILIES = ["Cítrico", "Aquático", "Verde", "Floral", "Frutado", "Fougère", "Chipre", "Amadeirado", "Oriental / Âmbar", "Gourmand", "Couro", "Especiado"];
 const PERFUME_CONCENTRATIONS = ["Body splash", "Colônia", "EDT", "EDP", "Parfum", "Extrait"];
 const PERFUME_FORMATS = [["frasco", "Frasco"], ["decant", "Decant"], ["amostra", "Amostra"]];
@@ -631,6 +632,8 @@ function defaultBeautyState() {
     ],
     routineLog: {},
     nightReminder: "",
+    hairLog: {},
+    depilation: { lastDate: "", intervalDays: 30, method: "", notes: "" },
     products: [],
     trials: [],
     perfumes: [],
@@ -663,10 +666,24 @@ function normalizeBeauty(raw) {
     if (isoDate(date) && date >= cutoff && Array.isArray(ids)) routineLog[date] = ids.map((id) => str(id, 80)).filter(Boolean);
   });
 
+  const hairLog = {};
+  Object.entries(raw.hairLog && typeof raw.hairLog === "object" ? raw.hairLog : {}).forEach(([date, actions]) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(date) && Array.isArray(actions)) {
+      hairLog[date] = actions.filter((action) => BEAUTY_HAIR_ACTIONS.includes(action));
+    }
+  });
+  const depilation = raw.depilation && typeof raw.depilation === "object" ? raw.depilation : {};
   return {
     steps,
     routineLog,
     nightReminder: /^\d{2}:\d{2}$/.test(String(raw.nightReminder || "")) ? raw.nightReminder : "",
+    hairLog,
+    depilation: {
+      lastDate: isoDate(depilation.lastDate),
+      intervalDays: Math.max(1, Math.min(365, Math.round(num(depilation.intervalDays) || 30))),
+      method: str(depilation.method, 80),
+      notes: str(depilation.notes, 300)
+    },
     products: (Array.isArray(raw.products) ? raw.products : []).map((p) => ({
       id: str(p && p.id, 80) || makeId(),
       name: str(p && p.name, 120).trim(),
@@ -886,12 +903,62 @@ function renderBeauty() {
   if (!panel) return;
   const renderers = {
     routine: renderBeautyRoutine,
+    hair: renderBeautyHair,
     closet: renderBeautyCloset,
     trials: renderBeautyTrials,
     perfumes: renderBeautyPerfumes,
     wishlist: renderBeautyWishlist
   };
   panel.innerHTML = (renderers[beautyTab] || renderBeautyRoutine)();
+}
+
+function beautyAddDays(iso, days) {
+  const date = beautyDateFromIso(iso);
+  date.setDate(date.getDate() + Number(days || 0));
+  return beautyIsoDay(date);
+}
+
+function renderBeautyHair() {
+  const iso = today();
+  const done = new Set(beautyState.hairLog[iso] || []);
+  const depilation = beautyState.depilation || {};
+  const nextDate = depilation.lastDate ? beautyAddDays(depilation.lastDate, depilation.intervalDays || 30) : "";
+  const daysToNext = nextDate ? Math.round((beautyDateFromIso(nextDate) - beautyDateFromIso(iso)) / 86400000) : null;
+  const hairProducts = beautyState.products.filter((p) => p.category === "Cabelo");
+  const depilationStatus = !nextDate ? "Ainda não há uma data registrada." : daysToNext < 0 ? `Atrasada há ${Math.abs(daysToNext)} dias.` : daysToNext === 0 ? "Está prevista para hoje." : `Próxima em ${daysToNext} dias.`;
+
+  return `
+    <div class="beauty-panel-head">
+      <div><h2>Cabelo &amp; corpo</h2><p>Cuidados capilares e acompanhamento da depilação em um só lugar.</p></div>
+    </div>
+    <div class="beauty-grid-2">
+      <article class="beauty-card beauty-hair-care">
+        <header class="beauty-card-head"><h3>💆 Cuidados com o cabelo</h3><span class="beauty-progress">${done.size}/${BEAUTY_HAIR_ACTIONS.length}</span></header>
+        <p class="beauty-muted">Marque o que você fez hoje para acompanhar sua rotina.</p>
+        <ul class="beauty-checklist">${BEAUTY_HAIR_ACTIONS.map((action) => `
+          <li><label class="beauty-check${done.has(action) ? " done" : ""}">
+            <input type="checkbox" data-beauty-hair-care="${escapeHtml(action)}" ${done.has(action) ? "checked" : ""} />
+            <span>${escapeHtml(action)}</span>
+          </label></li>`).join("")}</ul>
+      </article>
+      <form class="beauty-card beauty-depilation" id="beautyDepilationForm">
+        <header class="beauty-card-head"><h3>✨ Depilação</h3><span class="beauty-progress">${nextDate ? formatShortDate(nextDate) : "Sem data"}</span></header>
+        <p class="beauty-muted">${depilationStatus}</p>
+        <div class="beauty-inline-fields">
+          <label>Última depilação<input name="lastDate" type="date" value="${escapeHtml(depilation.lastDate || "")}" /></label>
+          <label>Intervalo em dias<input name="intervalDays" type="number" min="1" max="365" value="${depilation.intervalDays || 30}" /></label>
+        </div>
+        <label>Método
+          <select name="method"><option value="">Não informado</option>${["Cera", "Lâmina", "Creme depilatório", "Laser", "Linha", "Outro"].map((method) => `<option${depilation.method === method ? " selected" : ""}>${method}</option>`).join("")}</select>
+        </label>
+        <label>Observações<textarea name="notes" maxlength="300" placeholder="Ex.: pernas, axilas, próxima sessão...">${escapeHtml(depilation.notes || "")}</textarea></label>
+        <button type="submit" class="primary-button beauty-primary">Salvar depilação</button>
+      </form>
+    </div>
+    <section class="beauty-group beauty-hair-products">
+      <div class="beauty-panel-head"><div><h3 class="beauty-group-title">Produtos de cabelo no armário</h3><p class="beauty-muted">Shampoos, máscaras, óleos e finalizadores ficam junto dos demais produtos.</p></div><button type="button" class="primary-button beauty-primary" data-beauty-action="new-hair-product">+ Produto de cabelo</button></div>
+      ${hairProducts.length ? `<div class="beauty-cards">${hairProducts.map((p) => `<article class="beauty-card beauty-item"><div class="beauty-item-top"><div class="beauty-item-name"><strong>${escapeHtml(p.name)}</strong>${p.brand ? `<small>${escapeHtml(p.brand)}</small>` : ""}</div><button type="button" class="beauty-link" data-beauty-edit-product="${escapeHtml(p.id)}">Editar</button></div><div class="beauty-chips">${beautyExpiryChip(p)}${p.active ? `<span class="beauty-chip">${escapeHtml(p.active)}</span>` : ""}</div><div class="beauty-item-foot"><div class="beauty-seg" role="group" aria-label="Quanto resta de ${escapeHtml(p.name)}">${BEAUTY_LEVELS.map(([key, label]) => `<button type="button" data-beauty-level="${key}" data-product-id="${escapeHtml(p.id)}" aria-pressed="${p.level === key}">${label}</button>`).join("")}</div>${p.openedAt ? "" : `<button type="button" class="beauty-link" data-beauty-opened="${escapeHtml(p.id)}">Abri hoje</button>`}</div></article>`).join("")}</div>` : `<div class="beauty-empty"><strong>Nenhum produto de cabelo cadastrado</strong><p>Adicione shampoo, máscara, óleo, creme ou outro produto pela opção acima.</p></div>`}
+    </section>`;
 }
 
 function renderBeautyRoutine() {
@@ -1322,6 +1389,11 @@ function initBeautyEvents() {
     if (d.beautyAction === "open-routine-editor") { beautyEditingRoutine = true; return renderBeauty(); }
     if (d.beautyAction === "close-routine-editor") { beautyEditingRoutine = false; return renderBeauty(); }
     if (d.beautyAction === "new-product") return openBeautyProductModal(null);
+    if (d.beautyAction === "new-hair-product") {
+      openBeautyProductModal(null);
+      $("#beautyProductForm")?.elements.namedItem("category") && ($("#beautyProductForm").elements.namedItem("category").value = "Cabelo");
+      return;
+    }
     if (d.beautyAction === "new-perfume") return openBeautyPerfumeModal(null);
     if (d.beautyAction === "start-trial") {
       const productId = $("#beautyTrialProduct")?.value;
@@ -1470,6 +1542,14 @@ function initBeautyEvents() {
 
   panel.addEventListener("change", (event) => {
     const el = event.target;
+    if (el.dataset.beautyHairCare) {
+      const iso = today();
+      const done = new Set(beautyState.hairLog[iso] || []);
+      if (el.checked) done.add(el.dataset.beautyHairCare); else done.delete(el.dataset.beautyHairCare);
+      beautyState.hairLog[iso] = [...done];
+      saveBeauty();
+      return renderBeauty();
+    }
     if (el.dataset.beautyStep) {
       const iso = today();
       const done = new Set(beautyDoneIds(iso));
@@ -1496,6 +1576,21 @@ function initBeautyEvents() {
   });
 
   panel.addEventListener("submit", (event) => {
+    if (event.target.id === "beautyDepilationForm") {
+      event.preventDefault();
+      const form = event.target;
+      beautyState.depilation = {
+        lastDate: form.elements.namedItem("lastDate").value,
+        intervalDays: Math.max(1, Math.min(365, Number(form.elements.namedItem("intervalDays").value) || 30)),
+        method: form.elements.namedItem("method").value,
+        notes: form.elements.namedItem("notes").value.trim()
+      };
+      beautyState = normalizeBeauty(beautyState);
+      saveBeauty();
+      renderBeauty();
+      showToast("Data de depilação salva.");
+      return;
+    }
     if (event.target.id !== "beautyWishForm") return;
     event.preventDefault();
     const f = event.target;
@@ -8607,4 +8702,3 @@ function scheduleNextMidnight() {
   }, delay);
 }
 scheduleNextMidnight();
-

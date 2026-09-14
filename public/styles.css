@@ -1442,9 +1442,18 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .beauty-stars button[aria-pressed="true"] { color: #d99a1e; }
 .beauty-wish-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .beauty-form-hint { margin: -4px 0 0; font-size: 11.5px; color: #7e7289; }
+.beauty-inline-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.beauty-inline-fields label, .beauty-depilation > label { display: grid; gap: 5px; color: #646174; font-size: 12px; font-weight: 600; }
+.beauty-depilation input, .beauty-depilation select, .beauty-depilation textarea { width: 100%; border: 1px solid #ddd3e3; border-radius: 8px; padding: 8px 10px; background: #fff; color: var(--b-ink); font-size: 13px; font-family: "DM Sans", sans-serif; }
+.beauty-depilation textarea { min-height: 58px; resize: vertical; }
+.beauty-depilation input:focus, .beauty-depilation select:focus, .beauty-depilation textarea:focus { outline: 2px solid #ead7f2; border-color: var(--b-accent); }
+.beauty-hair-products { margin-top: 2px; }
+.beauty-hair-products .beauty-panel-head { align-items: center; }
+.beauty-hair-products .beauty-panel-head h3 { margin: 0; }
 
 @media (max-width: 760px) {
   .beauty-grid-2 { grid-template-columns: 1fr; }
+  .beauty-inline-fields { grid-template-columns: 1fr; }
   .beauty-step-row { grid-template-columns: 1fr auto; }
   .beauty-step-row .beauty-weekdays { grid-column: 1 / -1; grid-row: 2; }
   .beauty-list-row { flex-wrap: wrap; }
