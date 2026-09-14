@@ -10,7 +10,6 @@ const JURIS_COURTS = ["STF", "STJ", "TST", "TSE", "STM", "TCU", "TNU", "TRF", "T
 const JURIS_TYPES = ["Súmula", "Súmula vinculante", "Repercussão geral (tema)", "Recurso repetitivo (tema)", "Informativo", "Acórdão", "IRDR / IAC", "Orientação jurisprudencial", "Enunciado", "Outro"];
 const JURIS_STATUSES = [["estudar", "Para estudar"], ["revisar", "Revisar"], ["dominado", "Dominado"]];
 const EXAM_KINDS = ["Prova oficial", "Prova anterior", "Simulado", "Lista de questões"];
-const MIGRATION_KEY = "ritmo-board-migration-v1";
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
@@ -117,7 +116,6 @@ let fbAuth = null;
 let authUser = null;
 let authMode = "login";
 const ADMIN_EMAILS = new Set(["raquelsantos527@gmail.com"]);
-const EMPTY_ACCOUNT_EMAILS = new Set(["pedrocorrea.jor@gmail.com"]);
 const AUTH_LOCAL_UID_KEY = "ritmo-active-user-v1";
 const LEGACY_STATE_KEY = "ritmo-legacy-local-backup-v1";
 let unsubscribeFirestore = [];
@@ -1857,22 +1855,9 @@ function onTaskCompleted(task) {
   if (next) showToast(`Próxima ocorrência criada para ${formatFullDate(next.date)}`);
 }
 
-function migrateBoardTasks() {
-  if (localStorage.getItem(MIGRATION_KEY) || !Array.isArray(window.RITMO_IMPORTED_TASKS)) return [];
-  const migrated = window.RITMO_IMPORTED_TASKS.map((source) => normalizeTask({
-    sourceId: source.sourceId,
-    title: source.title,
-    bucket: source.bucket,
-    date: source.due || "",
-    done: source.done,
-    notes: source.notes,
-    steps: source.steps,
-    priority: "medium"
-  }));
-  localStorage.setItem(MIGRATION_KEY, "done");
-  return migrated;
-}
-
+// (A importação única das tarefas do painel antigo — imported-data.js — já foi
+// feita e as tarefas estão na nuvem; o arquivo saiu do site por conter dados
+// pessoais que ficavam abertos a quem acessasse o endereço.)
 let tasks = (() => {
   try {
     const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
@@ -1881,12 +1866,6 @@ let tasks = (() => {
     return [];
   }
 })();
-
-const migratedTasks = migrateBoardTasks();
-if (migratedTasks.length) {
-  const existingSources = new Set(tasks.map((task) => task.sourceId).filter(Boolean));
-  tasks = [...tasks.filter((task) => !task.demo), ...migratedTasks.filter((task) => !existingSources.has(task.sourceId))];
-}
 
 function save() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
@@ -9068,37 +9047,8 @@ async function completeUnlock(user) {
   passwordReady = true;
   flushPendingWeather();
   await fsReady;
-  // Limpeza única de conta: o marcador PRECISA ficar na nuvem. Quando ele vivia
-  // só no localStorage, cada navegador/aparelho novo (ou depois de limpar dados
-  // do site) achava que a limpeza ainda não tinha sido feita e apagava TUDO da
-  // conta na nuvem de novo — foi isso que fez os dados sumirem entre navegadores.
-  if (EMPTY_ACCOUNT_EMAILS.has((user.email || "").toLowerCase()) && !localStorage.getItem("ritmo-empty-account-clean-v1:" + user.uid)) {
-    let skipCleanup = false;
-    try {
-      const flags = await fsPull(ACCOUNT_FLAGS_ROW_ID);
-      skipCleanup = Boolean(flags && flags.emptyAccountCleaned);
-      // Segunda trava, e a mais importante: se a conta JÁ TEM dados na nuvem,
-      // ela não é mais uma conta "vazia" — apagar aqui destruiria o trabalho do
-      // usuário. Só limpa conta comprovadamente sem nada.
-      if (!skipCleanup) {
-        const existing = await Promise.all(
-          [STATE_ROW_ID, FINANCE_ROW_ID, STUDIES_ROW_ID, HEALTH_ROW_ID, BEAUTY_ROW_ID, STUDY_LIB_ROW_ID].map((id) => fsPull(id))
-        );
-        if (existing.some((doc) => doc !== null && doc !== undefined)) skipCleanup = true;
-      }
-    } catch (error) {
-      // Sem certeza do estado da nuvem: NÃO apaga nada (falha para o lado seguro).
-      console.warn("Não foi possível verificar o estado da conta:", error);
-      skipCleanup = true;
-    }
-    if (!skipCleanup) {
-      preserveLegacyState();
-      await clearUserDataForAccount();
-      resetCurrentUserData();
-      await fsSet(ACCOUNT_FLAGS_ROW_ID, { emptyAccountCleaned: true, at: new Date().toISOString() });
-    }
-    localStorage.setItem("ritmo-empty-account-clean-v1:" + user.uid, "true");
-  }
+  // (A limpeza única da conta que começou vazia foi feita em set/2026 e ficou
+  // registrada na nuvem; o código e o e-mail da conta saíram do app.)
   const isAdmin = ADMIN_EMAILS.has((user.email || "").toLowerCase());
   document.body.dataset.role = isAdmin ? "admin" : "user";
   if (isNewUser && isAdmin && localStorage.getItem(LEGACY_STATE_KEY) && !(await fsPull(STATE_ROW_ID))) {
@@ -9158,33 +9108,6 @@ function preserveLegacyState() {
   } catch (error) {
     console.warn("Não foi possível preservar os dados locais antigos:", error);
   }
-}
-
-function resetCurrentUserData() {
-  tasks = [];
-  userBuckets = sanitizeBuckets(structuredClone(DEFAULT_BUCKETS));
-  financeState = defaultFinanceState();
-  studiesState = defaultStudiesState();
-  healthState = defaultHealthState();
-  beautyState = defaultBeautyState();
-  studyLibState = defaultStudyLibState();
-  localStorage.removeItem(STUDY_LIB_STORAGE_KEY);
-  userPreferences = normalizePreferences(null);
-  localStorage.removeItem(PREFERENCES_STORAGE_KEY);
-  localStorage.removeItem(STORAGE_KEY);
-  localStorage.removeItem(BUCKETS_STORAGE_KEY);
-  localStorage.removeItem(FINANCE_STORAGE_KEY);
-  localStorage.removeItem(STUDIES_STORAGE_KEY);
-  localStorage.removeItem(HEALTH_STORAGE_KEY);
-  localStorage.removeItem(BEAUTY_STORAGE_KEY);
-}
-
-async function clearUserDataForAccount() {
-  if (!fsDb || !window.__fbModular || !authUser) return;
-  await Promise.all([STATE_ROW_ID, FINANCE_ROW_ID, STUDIES_ROW_ID, HEALTH_ROW_ID, BEAUTY_ROW_ID, STUDY_LIB_ROW_ID].map((id) => {
-    const ref = fsDoc(id);
-    return ref ? window.__fbModular.deleteDoc(ref).catch(() => {}) : Promise.resolve();
-  }));
 }
 
 function restoreLegacyState() {

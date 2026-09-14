@@ -29,7 +29,6 @@
       "styles.css",
       "app.js",
       "firebase-config.js",
-      "imported-data.js",
       "service-worker.js",
       "manifest.json",
       "package.json",

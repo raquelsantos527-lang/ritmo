@@ -10,7 +10,6 @@ const ASSETS_TO_CACHE = [
   '/styles.css',
   '/app.js',
   '/supabase-config.js',
-  '/imported-data.js',
   '/manifest.json',
   '/fonts/DMSans.woff2',
   '/fonts/Fraunces.woff2'
