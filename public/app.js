@@ -209,7 +209,13 @@ if (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.projectId) {
       // Cache persistente (IndexedDB): os dados da nuvem continuam disponíveis ao
       // abrir o app sem internet. Se o navegador não permitir (aba anônima, por
       // exemplo), cai para o cache em memória, como era antes.
-      const firestoreSettings = { ignoreUndefinedProperties: true };
+      // experimentalAutoDetectLongPolling: o Firestore fala com o servidor por
+      // uma conexão contínua (WebChannel). Alguns navegadores, redes e
+      // extensões de privacidade bloqueiam esse tipo de conexão — nesses casos
+      // o app só lia o cache e NADA subia para a nuvem, sem erro nenhum na
+      // tela. Com esta opção o SDK detecta o bloqueio e troca para requisições
+      // comuns (long polling), que passam em qualquer rede.
+      const firestoreSettings = { ignoreUndefinedProperties: true, experimentalAutoDetectLongPolling: true };
       try {
         if (fb.persistentLocalCache && fb.persistentMultipleTabManager) {
           firestoreSettings.localCache = fb.persistentLocalCache({ tabManager: fb.persistentMultipleTabManager() });
@@ -325,7 +331,8 @@ function saveHealth() {
   syncHealthToCloud();
 }
 function syncHealthToCloud() {
-  if (!passwordReady || !fsDb || !healthHydrated) return;
+  if (!passwordReady || !fsDb) return;
+  if (!healthHydrated) return deferCloudWrite(HEALTH_ROW_ID);
   fsSet(HEALTH_ROW_ID, healthState).catch((error) => console.warn("Health sync error:", error));
 }
 function pullHealthFromCloud() {
@@ -442,7 +449,8 @@ function saveStudyLib() {
   syncPushRemindersSoon();
 }
 function syncStudyLibToCloud() {
-  if (!passwordReady || !fsDb || !studyLibHydrated) return;
+  if (!passwordReady || !fsDb) return;
+  if (!studyLibHydrated) return deferCloudWrite(STUDY_LIB_ROW_ID);
   // O Firestore recusa documentos acima de 1 MB: avisa antes de chegar lá.
   try {
     const size = new Blob([JSON.stringify(studyLibState)]).size;
@@ -683,7 +691,8 @@ function saveStudies() {
 }
 
 function syncStudiesToCloud() {
-  if (!passwordReady || !fsDb || !studiesHydrated) return;
+  if (!passwordReady || !fsDb) return;
+  if (!studiesHydrated) return deferCloudWrite(STUDIES_ROW_ID);
   fsSet(STUDIES_ROW_ID, studiesState).catch((error) => console.error("Studies sync error:", error));
 }
 
@@ -873,7 +882,8 @@ function saveBeauty() {
 }
 
 function syncBeautyToCloud() {
-  if (!passwordReady || !fsDb || !beautyHydrated) return;
+  if (!passwordReady || !fsDb) return;
+  if (!beautyHydrated) return deferCloudWrite(BEAUTY_ROW_ID);
   fsSet(BEAUTY_ROW_ID, beautyState).catch((error) => console.warn("Beauty sync error:", error));
 }
 
@@ -2142,7 +2152,8 @@ function saveFinance() {
   syncPushRemindersSoon();
 }
 function syncFinanceToCloud() {
-  if (!passwordReady || !fsDb || !financeHydrated) return;
+  if (!passwordReady || !fsDb) return;
+  if (!financeHydrated) return deferCloudWrite(FINANCE_ROW_ID);
   fsSet(FINANCE_ROW_ID, financeState).catch((error) => console.error("Finance sync error:", error));
 }
 function applyFinanceRemote(data) {
@@ -8515,6 +8526,67 @@ async function forceSyncAllDocs() {
   if (!failed.length) updateSyncIndicator(true, "Sincronizado");
 }
 
+// Rede de segurança contra o pior defeito possível aqui: um documento que
+// nunca recebe a resposta do servidor nunca é liberado para gravar, então
+// tudo o que é feito neste aparelho fica só nele — em silêncio. Se depois de
+// alguns segundos ainda faltar resposta, perguntamos direto ao servidor. Se a
+// pergunta funcionar, o documento é liberado; se falhar, o motivo aparece no
+// painel "Estado da sincronização" em vez de sumir no console.
+let hydrationWatchdogTimer = null;
+async function ensureDocsHydrated() {
+  if (!authUser || !fsDb || !window.__fbModular || isOffline()) return;
+  const missing = SYNCED_DOC_IDS.filter((id) => !docHydrated(id));
+  if (!missing.length) return;
+  for (const id of missing) {
+    const ref = fsDoc(id);
+    if (!ref) continue;
+    try {
+      const snap = await window.__fbModular.getDocFromServer(ref);
+      const data = snap.exists() ? snap.data() && snap.data().data : null;
+      syncErrors.delete(String(id));
+      if (isDocPending(id)) { markDocHydrated(id); reconcileDoc(id, data); continue; }
+      if (data) {
+        let serialized = "";
+        try { serialized = stableStringify(data); } catch (e) {}
+        if (serialized && hasUnsyncedLocalChanges(id, serialized)) {
+          markDocHydrated(id);
+          fsLastApplied.set(String(id), serialized);
+          reconcileDoc(id, data);
+          continue;
+        }
+        if (serialized) { saveSyncBase(id, serialized); fsLastApplied.set(String(id), serialized); }
+        applyDocLocally(id, data);
+      }
+      markDocHydrated(id);
+    } catch (error) {
+      syncErrors.set(String(id), { message: (error && error.message) || String(error), at: Date.now() });
+      updateSyncIndicator(false, "Erro de sincronização");
+    }
+  }
+  renderSyncDiagnostics();
+}
+// Alteração feita antes de a nuvem responder (os primeiros segundos depois de
+// abrir o app, ou uma conexão lenta): antes a gravação era simplesmente
+// descartada em silêncio e só subia se houvesse OUTRA alteração depois. Agora
+// a seção fica marcada como pendente — quando a resposta chega, o conteúdo é
+// juntado com o da nuvem e enviado.
+function deferCloudWrite(id) {
+  if (!passwordReady || !fsDb || !authUser) return;
+  setDocPending(id, true);
+  scheduleHydrationWatchdog(3000);
+}
+function scheduleHydrationWatchdog(delay) {
+  clearTimeout(hydrationWatchdogTimer);
+  hydrationWatchdogTimer = setTimeout(() => { ensureDocsHydrated(); }, delay || 10000);
+}
+// Voltar para o app depois de um tempo com ele em segundo plano é quando a
+// conexão em tempo real costuma ter morrido sem aviso.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !passwordReady) return;
+  scheduleHydrationWatchdog(3000);
+  reconcileAllPending();
+});
+
 function syncKey(kind, id) {
   return `ritmo-sync-${kind}:${authUser ? authUser.uid : "anon"}${id === undefined ? "" : ":" + id}`;
 }
@@ -8577,7 +8649,10 @@ const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArr
 const sameValue = (a, b) => stableStringify(a) === stableStringify(b);
 function itemIdentity(item) {
   if (!isPlainObject(item)) return null;
-  const key = item.id ?? item.key ?? item.name;
+  // `stage` cobre as etapas de revisão (R1, R7, R15...), que não têm id: sem
+  // isso, concluir uma revisão em um aparelho criava uma etapa repetida ao
+  // juntar com a nuvem, em vez de atualizar a que já existia.
+  const key = item.id ?? item.key ?? item.name ?? item.stage;
   return key === undefined || key === null || key === "" ? null : String(key);
 }
 function mergeValue(base, local, remote) {
@@ -8650,6 +8725,7 @@ window.addEventListener("online", () => {
   setTimeout(() => {
     reconcileAllPending();
     syncPushRemindersSoon(2000);
+    scheduleHydrationWatchdog(4000);
     if (!pendingDocs().size) updateSyncIndicator(true, "Sincronizado");
   }, 1500);
 });
@@ -8668,7 +8744,11 @@ function fsSet(id, data) {
   }
   let serialized = "";
   try { serialized = stableStringify(data); fsLastWritten.set(String(id), serialized); } catch (e) {}
-  return window.__fbModular.setDoc(ref, { data, updated_at: new Date().toISOString() }, { merge: true })
+  // Sem { merge: true }: todas as gravações mandam a seção inteira, e o merge
+  // do Firestore junta mapa por mapa — ou seja, uma chave APAGADA aqui (um
+  // orçamento excluído, um dia antigo do diário de rotina, um retrato do mês)
+  // continuava existindo na nuvem e voltava para os outros aparelhos.
+  return window.__fbModular.setDoc(ref, { data, updated_at: new Date().toISOString() })
     .then((result) => {
       if (tracked && serialized) saveSyncBase(numericId, serialized);
       syncErrors.delete(String(id));
@@ -8805,6 +8885,13 @@ function fsWatch(id, onData) {
     },
     (err) => {
       console.warn("Firestore watch error (doc " + id + "):", err.message || err);
+      // O erro do listener também deixa de ser invisível: aparece no painel
+      // "Estado da sincronização" e dispara a pergunta direta ao servidor.
+      if (tracked) {
+        syncErrors.set(String(id), { message: (err && err.message) || String(err), at: Date.now() });
+        updateSyncIndicator(false, "Erro de sincronização");
+        scheduleHydrationWatchdog(2000);
+      }
     }
   );
 }
@@ -9016,7 +9103,8 @@ async function restoreCloudBackup(manifest) {
 }
 
 function syncStateToCloud() {
-  if (isSyncingFromCloud || !passwordReady || !fsDb || !stateHydrated) return;
+  if (isSyncingFromCloud || !passwordReady || !fsDb) return;
+  if (!stateHydrated) return deferCloudWrite(STATE_ROW_ID);
   updateSyncIndicator(true, "Salvando...");
 
   clearTimeout(cloudSyncTimeout);
@@ -9110,6 +9198,10 @@ function listenToFirestore() {
   if (unBeauty) unsubscribeFirestore.push(unBeauty);
   const unStudyLib = listenToStudyLib();
   if (unStudyLib) unsubscribeFirestore.push(unStudyLib);
+
+  // Se em 10 s alguma seção ainda não tiver recebido resposta do servidor,
+  // pergunta direto (ver ensureDocsHydrated).
+  scheduleHydrationWatchdog(10000);
 }
 
 function setAuthMessage(message, isError = true) {
