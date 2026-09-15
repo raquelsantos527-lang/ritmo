@@ -144,6 +144,9 @@ const ACCOUNT_FLAGS_ROW_ID = 9;
 // reconhecer e ignorar o "eco" da própria escrita quando ele volta pelo listener
 // de tempo real (ver fsSet/fsWatch).
 const fsLastWritten = new Map();
+// Último conteúdo de cada documento já entregue à tela pelo listener (para
+// ignorar eventos que só mudam a metadata, sem reaplicar nem redesenhar).
+const fsLastApplied = new Map();
 
 // Atualizações vindas de outro navegador não podem ser aplicadas enquanto a
 // pessoa digita (sobrescreveriam o que ela está escrevendo). Antes elas eram
@@ -173,6 +176,8 @@ function resetSyncGuards() {
   beautyHydrated = false;
   studyLibHydrated = false;
   fsLastWritten.clear();
+  fsLastApplied.clear();
+  sessionSyncedDocs.clear();
   deferredRemoteApplies.forEach((timer) => clearTimeout(timer));
   deferredRemoteApplies.clear();
 }
@@ -8590,7 +8595,7 @@ async function reconcileDoc(id, remote) {
     await fsSet(id, merged);
     if (!sameValue(merged, local)) applyDocLocally(id, merged);
     updateSyncIndicator(true, "Sincronizado");
-    showToast("Alterações feitas sem internet foram sincronizadas");
+    showToast("Alterações deste aparelho foram sincronizadas com a nuvem");
   } catch (error) {
     console.warn("Não foi possível sincronizar as alterações do doc " + id + ":", error);
     setDocPending(id, true);
@@ -8647,7 +8652,38 @@ function fsPullForApply(id) {
     reconcileDoc(Number(id));
     return Promise.resolve(null);
   }
-  return fsPull(id);
+  if (!fsDb || !window.__fbModular) return Promise.resolve(null);
+  const ref = fsDoc(id);
+  if (!ref) return Promise.resolve(null);
+  return window.__fbModular.getDoc(ref).then((snap) => {
+    const data = snap.exists() ? snap.data() && snap.data().data : null;
+    if (data && !snap.metadata.fromCache) {
+      let serialized = "";
+      try { serialized = stableStringify(data); } catch (e) {}
+      if (serialized && hasUnsyncedLocalChanges(Number(id), serialized)) {
+        markDocHydrated(Number(id));
+        reconcileDoc(Number(id), data);
+        return null;
+      }
+    }
+    return data;
+  });
+}
+
+// Mudanças locais que nunca subiram: o estado local difere da última versão
+// sincronizada ("base") e da nuvem. Checado uma vez por documento por sessão,
+// na primeira resposta do servidor. Sem base (navegador que nunca sincronizou
+// esse documento), vale a nuvem, como antes.
+const sessionSyncedDocs = new Set();
+function hasUnsyncedLocalChanges(id, serverSerialized) {
+  if (sessionSyncedDocs.has(id)) return false;
+  sessionSyncedDocs.add(id);
+  let baseStr = null;
+  try { baseStr = localStorage.getItem(syncKey("base", id)); } catch (e) {}
+  if (baseStr === null) return false;
+  let localStr = "";
+  try { localStr = stableStringify(localDocData(id)); } catch (e) { return false; }
+  return localStr !== baseStr && localStr !== serverSerialized;
 }
 
 // Assina resposta em tempo real de um documento. Retorna função de desinscrição.
@@ -8656,31 +8692,63 @@ function fsWatch(id, onData) {
   const ref = fsDoc(id);
   if (!ref) return null;
   const numericId = Number(id);
+  const tracked = SYNCED_DOC_IDS.includes(numericId);
   return window.__fbModular.onSnapshot(
     ref,
-    { includeMetadataChanges: false },
+    // includeMetadataChanges: true é essencial. Com o cache persistente, o
+    // primeiro retrato vem do cache; se o servidor confirma o MESMO conteúdo,
+    // só a metadata muda (fromCache: true → false). Sem esta opção esse aviso
+    // nunca chegava: o documento não era marcado como carregado e as
+    // alterações deste navegador não subiam para a nuvem (bug v80–v85, só nos
+    // navegadores que conseguiam guardar o cache).
+    { includeMetadataChanges: true },
     (snap) => {
+      const fromServer = !snap.metadata.fromCache;
       if (!snap.exists()) {
-        if (isDocPending(numericId) && !snap.metadata.fromCache) reconcileDoc(numericId, null);
+        if (!fromServer && !isOffline()) return;
+        if (tracked && isDocPending(numericId)) {
+          if (fromServer) reconcileDoc(numericId, null);
+          return;
+        }
+        // O servidor confirmou que o documento ainda não existe: libera as
+        // gravações (a primeira gravação cria o documento).
+        if (tracked) markDocHydrated(numericId);
         return;
       }
       // Com internet, espera a versão do servidor: o cache pode estar atrás do
       // que outro aparelho gravou, e aplicá-lo liberaria gravações por cima.
       // Sem internet, o cache é o que temos — e permite usar o app offline.
-      if (snap.metadata.fromCache && !isOffline()) return;
+      if (!fromServer && !isOffline()) return;
       const incoming = snap.data() && snap.data().data;
       let serialized = "";
       try { serialized = stableStringify(incoming); } catch (e) {}
       // Alterações deste aparelho ainda não enviadas: não deixa a versão da
       // nuvem (ou do cache) apagá-las — junta quando houver resposta do servidor.
-      if (SYNCED_DOC_IDS.includes(numericId) && isDocPending(numericId)) {
+      if (tracked && isDocPending(numericId)) {
         markDocHydrated(numericId);
-        if (!snap.metadata.fromCache) reconcileDoc(numericId, incoming);
+        if (fromServer) reconcileDoc(numericId, incoming);
         return;
       }
-      if (SYNCED_DOC_IDS.includes(numericId) && serialized && !snap.metadata.fromCache && !snap.metadata.hasPendingWrites) {
+      // Primeira resposta do servidor nesta sessão: se este navegador tem
+      // mudanças que nunca subiram (ex.: feitas durante o bug v80–v85), junta
+      // em vez de sobrescrever.
+      if (tracked && fromServer && hasUnsyncedLocalChanges(numericId, serialized)) {
+        markDocHydrated(numericId);
+        fsLastApplied.set(String(id), serialized);
+        reconcileDoc(numericId, incoming);
+        return;
+      }
+      if (tracked && serialized && fromServer && !snap.metadata.hasPendingWrites) {
         saveSyncBase(numericId, serialized);
       }
+      // Eventos só de metadata (ex.: confirmação de gravação, ou o servidor
+      // confirmando o que já estava no cache) repetem um conteúdo já tratado:
+      // basta garantir que o documento está liberado para gravar.
+      if (serialized && serialized === fsLastApplied.get(String(id))) {
+        if (tracked) markDocHydrated(numericId);
+        return;
+      }
+      fsLastApplied.set(String(id), serialized);
       // Eco da nossa própria gravação: o conteúdo é idêntico ao que acabamos de
       // enviar, então não há nada novo para aplicar — e redesenhar aqui só
       // atrapalharia quem está preenchendo a tela.
@@ -8696,6 +8764,7 @@ function fsWatch(id, onData) {
 function fsUnsubscribeAll() {
   unsubscribeFirestore.forEach((unsub) => { try { if (unsub) unsub(); } catch (e) {} });
   unsubscribeFirestore = [];
+  fsLastApplied.clear();
 }
 
 // ===== Backup diário na nuvem =====
