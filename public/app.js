@@ -8478,6 +8478,42 @@ function stableStringify(value) {
 //      resultado — as mudanças dos dois lados ficam.
 const SYNCED_DOC_IDS = [1, 2, 3, 4, 5, 6];
 const reconcilingDocs = new Set();
+const syncErrors = new Map();
+const syncSuccessAt = new Map();
+const SYNC_DOC_LABELS = { 1: "Tarefas e listas", 2: "Finanças", 3: "Saúde", 4: "Estudos", 5: "Beleza", 6: "Jurisprudência e provas" };
+
+function docHydrated(id) {
+  return ({ 1: stateHydrated, 2: financeHydrated, 3: healthHydrated, 4: studiesHydrated, 5: beautyHydrated, 6: studyLibHydrated })[Number(id)] === true;
+}
+
+// Usado pelo painel "Estado da sincronização" (dentro de Backups).
+function syncDiagnostics() {
+  return SYNCED_DOC_IDS.map((id) => {
+    const error = syncErrors.get(String(id));
+    const okAt = syncSuccessAt.get(String(id));
+    let status = "ok";
+    let detail = okAt ? "Enviado nesta sessão" : "Sem alterações nesta sessão";
+    if (error) { status = "error"; detail = "Erro ao salvar: " + error.message; }
+    else if (isDocPending(id)) { status = "pending"; detail = isOffline() ? "Alterações guardadas aqui (sem internet)" : "Alterações guardadas aqui, aguardando envio"; }
+    else if (!docHydrated(id)) { status = "waiting"; detail = "Aguardando a resposta da nuvem"; }
+    return { id, label: SYNC_DOC_LABELS[id] || ("Documento " + id), status, detail };
+  });
+}
+
+// "Forçar envio agora": junta o que está neste aparelho com o que está na
+// nuvem e grava, mesmo que o documento ainda não tenha sido liberado.
+async function forceSyncAllDocs() {
+  if (!authUser || !fsDb) { showToast("Entre na sua conta para sincronizar."); return; }
+  if (isOffline()) { showToast("Sem internet: as alterações sobem sozinhas quando a conexão voltar."); return; }
+  updateSyncIndicator(true, "Enviando alterações…");
+  for (const id of SYNCED_DOC_IDS) {
+    try { await reconcileDoc(id); } catch (error) { console.warn("Força de envio falhou no doc " + id + ":", error); }
+  }
+  renderSyncDiagnostics();
+  const failed = syncDiagnostics().filter((d) => d.status === "error");
+  showToast(failed.length ? `Não foi possível enviar: ${failed.map((d) => d.label).join(", ")}` : "Tudo enviado para a nuvem");
+  if (!failed.length) updateSyncIndicator(true, "Sincronizado");
+}
 
 function syncKey(kind, id) {
   return `ritmo-sync-${kind}:${authUser ? authUser.uid : "anon"}${id === undefined ? "" : ":" + id}`;
@@ -8633,7 +8669,19 @@ function fsSet(id, data) {
   let serialized = "";
   try { serialized = stableStringify(data); fsLastWritten.set(String(id), serialized); } catch (e) {}
   return window.__fbModular.setDoc(ref, { data, updated_at: new Date().toISOString() }, { merge: true })
-    .then((result) => { if (tracked && serialized) saveSyncBase(numericId, serialized); return result; });
+    .then((result) => {
+      if (tracked && serialized) saveSyncBase(numericId, serialized);
+      syncErrors.delete(String(id));
+      syncSuccessAt.set(String(id), Date.now());
+      return result;
+    })
+    .catch((error) => {
+      // Erros de gravação ficavam só no console: agora aparecem no painel
+      // "Estado da sincronização" (dentro de Backups) e no indicador do menu.
+      syncErrors.set(String(id), { message: (error && error.message) || String(error), at: Date.now() });
+      updateSyncIndicator(false, "Erro ao salvar na nuvem");
+      throw error;
+    });
 }
 
 function fsPull(id) {
@@ -8882,10 +8930,23 @@ function formatBackupDate(manifest) {
   return new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
+function renderSyncDiagnostics() {
+  const wrap = $("#syncDiagnostics");
+  if (!wrap) return;
+  const icons = { ok: "✓", waiting: "…", pending: "↑", error: "!" };
+  wrap.innerHTML = syncDiagnostics().map((d) => `
+    <li class="sync-diag-row is-${d.status}">
+      <span class="sync-diag-mark" aria-hidden="true">${icons[d.status]}</span>
+      <span class="sync-diag-label">${escapeHtml(d.label)}</span>
+      <span class="sync-diag-detail">${escapeHtml(d.detail)}</span>
+    </li>`).join("");
+}
+
 async function openBackupsModal() {
   const backdrop = $("#backupsBackdrop");
   const list = $("#backupsList");
   if (!backdrop || !list) return;
+  renderSyncDiagnostics();
   backdrop.classList.remove("hidden");
   $(".sidebar")?.classList.remove("open");
   if (!authUser) { list.innerHTML = `<p class="backup-empty">Entre na sua conta para ver os backups.</p>`; return; }
@@ -9277,6 +9338,7 @@ $("#modalBackdrop").addEventListener("click", (event) => { if (event.target === 
 $("#menuBtn").addEventListener("click", () => $(".sidebar").classList.toggle("open"));
 $("#exportBtn").addEventListener("click", exportTasks);
 $("#backupsBtn")?.addEventListener("click", openBackupsModal);
+$("#forceSyncBtn")?.addEventListener("click", forceSyncAllDocs);
 initRemindersPanel();
 initWeeklyReview();
 initOverview();

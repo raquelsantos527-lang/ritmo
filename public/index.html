@@ -1077,6 +1077,14 @@
           <h2 id="backupsTitle">Backups diários</h2>
           <button class="icon-button" id="closeBackupsBtn" aria-label="Fechar">×</button>
         </div>
+        <section class="sync-diag">
+          <div class="sync-diag-head">
+            <h3>Estado da sincronização</h3>
+            <button type="button" class="secondary-button" id="forceSyncBtn">Forçar envio agora</button>
+          </div>
+          <ul class="sync-diag-list" id="syncDiagnostics"></ul>
+        </section>
+
         <p class="backup-help">Uma cópia de todas as seções é guardada na nuvem uma vez por dia em que o app é aberto, e fica disponível por 30 dias.</p>
         <div class="backup-list" id="backupsList"></div>
       </section>

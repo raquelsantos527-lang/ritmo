@@ -1843,3 +1843,17 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
   .juris-training { margin-left: 0; }
 }
 .juris-toolbar .studies-search { flex: none; }
+
+/* Estado da sincronizacao (dentro de Backups) */
+.sync-diag { margin: -6px 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.sync-diag-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.sync-diag-head h3 { margin: 0; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.sync-diag-head .secondary-button { padding: 7px 11px; font-size: 12px; }
+.sync-diag-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.sync-diag-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 2px 8px; align-items: baseline; font-size: 13px; color: var(--ink); }
+.sync-diag-mark { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font: 700 11px "DM Sans", sans-serif; background: #e6f6ee; color: #1f7a4d; grid-row: span 2; }
+.sync-diag-row.is-waiting .sync-diag-mark { background: #f4f0f6; color: #6f6c84; }
+.sync-diag-row.is-pending .sync-diag-mark { background: #fdf0d9; color: #9a5b08; }
+.sync-diag-row.is-error .sync-diag-mark { background: #fbe4e1; color: #b23c32; }
+.sync-diag-detail { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.sync-diag-row.is-error .sync-diag-detail { color: #b23c32; }
