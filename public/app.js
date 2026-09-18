@@ -741,6 +741,7 @@ const PERFUME_FAMILIES = ["Cítrico", "Aquático", "Verde", "Floral", "Frutado",
 const PERFUME_CONCENTRATIONS = ["Body splash", "Colônia", "EDT", "EDP", "Parfum", "Extrait"];
 const PERFUME_FORMATS = [["frasco", "Frasco"], ["decant", "Decant"], ["amostra", "Amostra"]];
 const TRIAL_DAYS = 28;
+const SHOPPING_CATEGORIES = ["Skin care", "Cabelo", "Corpo", "Maquiagem", "Perfume", "Unhas", "Outro"];
 const TRIAL_METRICS = [["oil", "Oleosidade"], ["irritation", "Irritação"], ["breakouts", "Espinhas"]];
 let beautyTab = "routine";
 let beautyEditingRoutine = false;
@@ -763,7 +764,9 @@ function defaultBeautyState() {
     products: [],
     trials: [],
     perfumes: [],
-    wishlist: []
+    wishlist: [],
+    shopping: [],
+    shoppingSkip: []
   };
 }
 
@@ -861,7 +864,27 @@ function normalizeBeauty(raw) {
       tested: Boolean(w && w.tested),
       rating: Math.max(0, Math.min(5, Math.round(num(w && w.rating)))),
       notes: str(w && w.notes, 300)
-    })).filter((w) => w.name)
+    })).filter((w) => w.name),
+    // Lista de compras. productId/perfumeId ligam o item ao armário/coleção:
+    // ao marcar como comprado, o produto volta a "Cheio".
+    shopping: (Array.isArray(raw.shopping) ? raw.shopping : []).map((i) => ({
+      id: str(i && i.id, 80) || makeId(),
+      name: str(i && i.name, 120).trim(),
+      brand: str(i && i.brand, 80),
+      category: oneOf(i && i.category, SHOPPING_CATEGORIES, "Outro"),
+      qty: Math.max(1, Math.min(99, Math.round(num(i && i.qty)) || 1)),
+      price: Math.max(0, num(i && i.price)),
+      store: str(i && i.store, 80).trim(),
+      productId: str(i && i.productId, 80),
+      perfumeId: str(i && i.perfumeId, 80),
+      done: Boolean(i && i.done),
+      doneAt: isoDate(i && i.doneAt),
+      launched: Boolean(i && i.launched),
+      createdAt: num(i && i.createdAt) || Date.now()
+    })).filter((i) => i.name),
+    // Sugestões que a pessoa dispensou ("não vou recomprar"). A chave inclui o
+    // motivo, então a sugestão volta se o produto acabar de novo no futuro.
+    shoppingSkip: [...new Set((Array.isArray(raw.shoppingSkip) ? raw.shoppingSkip : []).map((k) => str(k, 200)).filter(Boolean))].slice(-200)
   };
 }
 
@@ -1026,6 +1049,11 @@ function renderBeauty() {
     t.classList.toggle("active", active);
     t.setAttribute("aria-selected", active ? "true" : "false");
   });
+  const shopTab = $("#beautyTabs [data-beauty-tab='shopping']");
+  if (shopTab) {
+    const n = beautyShoppingPendingCount();
+    shopTab.innerHTML = "Compras" + (n ? ` <span class="beauty-tab-count">${n}</span>` : "");
+  }
   const panel = $("#beautyPanel");
   if (!panel) return;
   const renderers = {
@@ -1034,7 +1062,8 @@ function renderBeauty() {
     closet: renderBeautyCloset,
     trials: renderBeautyTrials,
     perfumes: renderBeautyPerfumes,
-    wishlist: renderBeautyWishlist
+    wishlist: renderBeautyWishlist,
+    shopping: renderBeautyShopping
   };
   panel.innerHTML = (renderers[beautyTab] || renderBeautyRoutine)();
 }
@@ -1167,7 +1196,7 @@ function renderBeautyCloset() {
     </div>
     ${restock.length ? `
       <article class="beauty-card beauty-restock">
-        <header class="beauty-card-head"><h3>🛒 Lista de recompra</h3><span class="beauty-progress">${restock.length}</span></header>
+        <header class="beauty-card-head"><h3>🛒 Lista de recompra</h3><button type="button" class="beauty-link" data-beauty-goto="shopping">Ver lista de compras →</button></header>
         <ul class="beauty-list">${restock.map((p) => `
           <li class="beauty-list-row">
             <div><strong>${escapeHtml(p.name)}</strong><small>${[p.brand, p.price ? formatMoneyBRL(p.price) : "", p.store].filter(Boolean).map(escapeHtml).join(" · ") || "Sem preço ou loja anotados"}</small></div>
@@ -1478,6 +1507,142 @@ function deleteBeautyPerfume() {
   renderBeauty();
 }
 
+// ---- Lista de compras ----
+// Sugestões automáticas: produtos do armário no fim, vencidos ou perto de
+// vencer, e perfumes (frasco) no fim — que ainda não estejam na lista.
+function beautyShoppingSuggestions() {
+  const pending = beautyState.shopping.filter((i) => !i.done);
+  const listed = (key, id) => pending.some((i) => i[key] === id);
+  const skip = new Set(beautyState.shoppingSkip);
+  const out = [];
+  beautyState.products.forEach((p) => {
+    if (listed("productId", p.id)) return;
+    const exp = beautyProductExpiry(p);
+    let key = "";
+    let reason = "";
+    if (p.level === "fim") { key = `p:${p.id}:fim`; reason = "No fim"; }
+    else if (exp && exp.days < 0) { key = `p:${p.id}:${exp.expiresAt}`; reason = "Vencido"; }
+    else if (exp && exp.days <= 30) { key = `p:${p.id}:${exp.expiresAt}`; reason = exp.days === 0 ? "Vence hoje" : `Vence em ${exp.days} ${exp.days === 1 ? "dia" : "dias"}`; }
+    if (!key || skip.has(key)) return;
+    out.push({ key, reason, name: p.name, brand: p.brand, category: p.category === "Cabelo" ? "Cabelo" : "Skin care", price: p.price, store: p.store, productId: p.id, perfumeId: "" });
+  });
+  beautyState.perfumes.forEach((p) => {
+    const key = `f:${p.id}:fim`;
+    if (p.level !== "fim" || p.format !== "frasco" || listed("perfumeId", p.id) || skip.has(key)) return;
+    out.push({ key, reason: "Perfume no fim", name: p.name, brand: p.brand, category: "Perfume", price: p.price, store: "", productId: "", perfumeId: p.id });
+  });
+  return out;
+}
+function beautyShoppingPendingCount() {
+  return beautyState.shopping.filter((i) => !i.done).length;
+}
+function beautyShoppingItemFrom(src) {
+  return {
+    id: makeId(), name: src.name, brand: src.brand || "", category: src.category || "Outro", qty: 1,
+    price: src.price || 0, store: src.store || "", productId: src.productId || "", perfumeId: src.perfumeId || "",
+    done: false, doneAt: "", launched: false, createdAt: Date.now()
+  };
+}
+function renderBeautyShopping() {
+  const items = beautyState.shopping;
+  const pending = items.filter((i) => !i.done);
+  const bought = items.filter((i) => i.done).sort((a, b) => (b.doneAt || "").localeCompare(a.doneAt || ""));
+  const total = (list) => list.reduce((n, i) => n + i.price * i.qty, 0);
+  const suggestions = beautyShoppingSuggestions();
+  const toLaunch = bought.filter((i) => i.price > 0 && !i.launched);
+  const byStore = {};
+  pending.forEach((i) => { (byStore[i.store] = byStore[i.store] || []).push(i); });
+  const stores = Object.keys(byStore).sort((a, b) => (a === "") - (b === "") || a.localeCompare(b));
+  const storeNames = [...new Set([...items.map((i) => i.store), ...beautyState.products.map((x) => x.store)].filter(Boolean))].sort();
+
+  const row = (i) => `
+    <li class="shop-row">
+      <label class="beauty-check${i.done ? " done" : ""}">
+        <input type="checkbox" data-shop-check="${escapeHtml(i.id)}" ${i.done ? "checked" : ""} />
+        <span>${i.qty > 1 ? `<b class="shop-qty">${i.qty}×</b> ` : ""}${escapeHtml(i.name)}
+          <small class="shop-meta">${[i.brand, i.category, i.price ? formatMoneyBRL(i.price * i.qty) : ""].filter(Boolean).map(escapeHtml).join(" · ")}</small>
+        </span>
+      </label>
+      <button type="button" class="icon-button" data-shop-remove="${escapeHtml(i.id)}" aria-label="Remover ${escapeHtml(i.name)}">×</button>
+    </li>`;
+
+  return `
+    <div class="beauty-panel-head">
+      <div><h2>Lista de compras</h2><p>${pending.length ? `${pending.length} ${pending.length === 1 ? "item" : "itens"} para comprar${total(pending) ? ` · cerca de ${formatMoneyBRL(total(pending))}` : ""}` : "Nada pendente por aqui."}</p></div>
+    </div>
+    <form class="beauty-card beauty-inline-form shop-form" id="beautyShopForm">
+      <label class="shop-name">Item<input name="name" maxlength="120" required placeholder="Ex.: Protetor solar FPS 50" /></label>
+      <label>Marca<input name="brand" maxlength="80" placeholder="Ex.: La Roche-Posay" /></label>
+      <label>Categoria<select name="category">${SHOPPING_CATEGORIES.map((c) => `<option>${escapeHtml(c)}</option>`).join("")}</select></label>
+      <label class="shop-small">Qtd.<input name="qty" type="number" min="1" max="99" value="1" inputmode="numeric" /></label>
+      <label class="shop-small">Preço (R$)<input name="price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0,00" /></label>
+      <label>Loja<input name="store" maxlength="80" list="shopStoreList" placeholder="Ex.: farmácia" /></label>
+      <datalist id="shopStoreList">${storeNames.map((n) => `<option value="${escapeHtml(n)}"></option>`).join("")}</datalist>
+      <button type="submit" class="primary-button beauty-primary">Adicionar</button>
+    </form>
+    ${suggestions.length ? `
+      <article class="beauty-card beauty-restock">
+        <header class="beauty-card-head"><h3>💡 Sugestões do armário</h3>${suggestions.length > 1 ? `<button type="button" class="beauty-link" data-shop-add-all>Adicionar todas</button>` : ""}</header>
+        <ul class="beauty-list">${suggestions.map((sg) => `
+          <li class="beauty-list-row">
+            <div><strong>${escapeHtml(sg.name)}</strong><small>${[sg.reason, sg.brand, sg.price ? formatMoneyBRL(sg.price) : ""].filter(Boolean).map(escapeHtml).join(" · ")}</small></div>
+            <div class="beauty-wish-tools">
+              <button type="button" class="beauty-link" data-shop-skip="${escapeHtml(sg.key)}">Não recomprar</button>
+              <button type="button" class="secondary-button" data-shop-suggest="${escapeHtml(sg.key)}">+ Lista</button>
+            </div>
+          </li>`).join("")}</ul>
+      </article>` : ""}
+    ${pending.length ? stores.map((store) => `
+      <article class="beauty-card">
+        <header class="beauty-card-head"><h3>${store ? "🏬 " + escapeHtml(store) : "🛒 Sem loja definida"}</h3><span class="beauty-progress">${byStore[store].length}</span></header>
+        <ul class="beauty-checklist">${byStore[store].sort((a, b) => SHOPPING_CATEGORIES.indexOf(a.category) - SHOPPING_CATEGORIES.indexOf(b.category) || a.name.localeCompare(b.name)).map(row).join("")}</ul>
+      </article>`).join("")
+    : `<div class="beauty-empty"><strong>Lista vazia</strong><p>Anote o que precisa comprar — skin care, cabelo, maquiagem, perfume. Os produtos do armário que estão no fim ou perto de vencer aparecem como sugestão.</p></div>`}
+    ${bought.length ? `
+      <article class="beauty-card shop-bought">
+        <header class="beauty-card-head"><h3>✓ Comprados</h3><span class="beauty-progress">${bought.length}</span></header>
+        <ul class="beauty-checklist">${bought.map(row).join("")}</ul>
+        <div class="shop-bought-tools">
+          ${toLaunch.length ? `<button type="button" class="secondary-button" data-shop-launch>Lançar ${formatMoneyBRL(total(toLaunch))} em Finanças</button>` : ""}
+          <button type="button" class="beauty-link" data-shop-clear>Limpar comprados</button>
+        </div>
+      </article>` : ""}`;
+}
+function beautyShoppingToggle(id, done) {
+  const item = beautyState.shopping.find((i) => i.id === id);
+  if (!item) return;
+  item.done = done;
+  item.doneAt = done ? today() : "";
+  let note = "";
+  if (done && item.productId) {
+    const product = beautyState.products.find((x) => x.id === item.productId);
+    if (product) { product.level = "cheio"; product.openedAt = ""; note = " No armário ele voltou para \"Cheio\"."; }
+  }
+  if (done && item.perfumeId) {
+    const perfume = beautyState.perfumes.find((x) => x.id === item.perfumeId);
+    if (perfume) { perfume.level = "cheio"; note = " Na coleção ele voltou para \"Cheio\"."; }
+  }
+  saveBeauty();
+  renderBeauty();
+  if (done) showToast(`"${item.name}" comprado.${note}`);
+}
+function beautyShoppingLaunch() {
+  const list = beautyState.shopping.filter((i) => i.done && i.price > 0 && !i.launched);
+  if (!list.length) return;
+  const sum = list.reduce((n, i) => n + i.price * i.qty, 0);
+  const month = financeActiveMonth();
+  if (!isMonthEditable(month)) { showToast("O mês atual de Finanças não está editável; nada foi lançado."); return; }
+  if (!confirm(`Lançar ${list.length} ${list.length === 1 ? "compra" : "compras"} (${formatMoneyBRL(sum)}) nos gastos variáveis deste mês, na categoria Beleza?`)) return;
+  list.forEach((i) => {
+    month.variable.push({ id: makeId(), name: "Beleza · " + (i.qty > 1 ? i.qty + "× " : "") + i.name, value: Math.round(i.price * i.qty * 100) / 100, paid: true, category: "Beleza" });
+    i.launched = true;
+  });
+  saveFinance();
+  saveBeauty();
+  renderBeauty();
+  showToast("Compras lançadas em Finanças.");
+}
+
 // ---- Ações ----
 function beautyMarkBought(product) {
   if (product.price > 0 && confirm(`Lançar ${formatMoneyBRL(product.price)} em Finanças, nos gastos variáveis deste mês?`)) {
@@ -1660,6 +1825,34 @@ function initBeautyEvents() {
       openBeautyPerfumeModal(beautyState.perfumes.find((p) => p.id === perfume.id));
       return showToast("Foi para a coleção. Complete família e notas.");
     }
+    if (d.shopSuggest !== undefined || d.shopAddAll !== undefined) {
+      const all = beautyShoppingSuggestions();
+      const chosen = d.shopAddAll !== undefined ? all : all.filter((sg) => sg.key === d.shopSuggest);
+      if (!chosen.length) return;
+      chosen.forEach((sg) => beautyState.shopping.push(beautyShoppingItemFrom(sg)));
+      saveBeauty();
+      renderBeauty();
+      return showToast(chosen.length === 1 ? `"${chosen[0].name}" foi para a lista.` : `${chosen.length} itens foram para a lista.`);
+    }
+    if (d.shopSkip) {
+      beautyState.shoppingSkip.push(d.shopSkip);
+      saveBeauty();
+      return renderBeauty();
+    }
+    if (d.shopRemove) {
+      beautyState.shopping = beautyState.shopping.filter((i) => i.id !== d.shopRemove);
+      saveBeauty();
+      return renderBeauty();
+    }
+    if (d.shopClear !== undefined) {
+      const pendingLaunch = beautyState.shopping.some((i) => i.done && i.price > 0 && !i.launched);
+      if (pendingLaunch && !confirm("Alguns comprados ainda não foram lançados em Finanças. Limpar mesmo assim?")) return;
+      beautyState.shopping = beautyState.shopping.filter((i) => !i.done);
+      saveBeauty();
+      return renderBeauty();
+    }
+    if (d.shopLaunch !== undefined) return beautyShoppingLaunch();
+    if (d.beautyGoto) { beautyTab = d.beautyGoto; return renderBeauty(); }
     if (d.wishRemove) {
       beautyState.wishlist = beautyState.wishlist.filter((x) => x.id !== d.wishRemove);
       saveBeauty();
@@ -1669,6 +1862,7 @@ function initBeautyEvents() {
 
   panel.addEventListener("change", (event) => {
     const el = event.target;
+    if (el.dataset.shopCheck) return beautyShoppingToggle(el.dataset.shopCheck, el.checked);
     if (el.dataset.beautyHairCare) {
       const iso = today();
       const done = new Set(beautyState.hairLog[iso] || []);
@@ -1716,6 +1910,28 @@ function initBeautyEvents() {
       saveBeauty();
       renderBeauty();
       showToast("Data de depilação salva.");
+      return;
+    }
+    if (event.target.id === "beautyShopForm") {
+      event.preventDefault();
+      const f = event.target;
+      const name = f.elements.namedItem("name").value.trim();
+      if (!name) return;
+      const item = beautyShoppingItemFrom({
+        name,
+        brand: f.elements.namedItem("brand").value.trim(),
+        category: f.elements.namedItem("category").value,
+        price: Math.max(0, Number(f.elements.namedItem("price").value) || 0),
+        store: f.elements.namedItem("store").value.trim()
+      });
+      item.qty = Math.max(1, Math.min(99, Math.round(Number(f.elements.namedItem("qty").value)) || 1));
+      const category = item.category;
+      beautyState.shopping.push(item);
+      beautyState = normalizeBeauty(beautyState);
+      saveBeauty();
+      renderBeauty();
+      const form = $("#beautyShopForm");
+      if (form) { form.elements.namedItem("category").value = category; form.elements.namedItem("name").focus(); }
       return;
     }
     if (event.target.id !== "beautyWishForm") return;

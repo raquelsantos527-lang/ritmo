@@ -1857,3 +1857,19 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .sync-diag-row.is-error .sync-diag-mark { background: #fbe4e1; color: #b23c32; }
 .sync-diag-detail { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
 .sync-diag-row.is-error .sync-diag-detail { color: #b23c32; }
+
+/* ===== Beleza · Lista de compras ===== */
+.beauty-tab-count { display: inline-block; min-width: 18px; margin-left: 4px; padding: 1px 6px; border-radius: 999px; font-size: 11px; line-height: 16px; background: var(--b-accent-soft); color: var(--b-accent); }
+.beauty-tab.active .beauty-tab-count { background: rgba(255, 255, 255, .25); color: #fff; }
+.shop-form .shop-name { flex: 2 1 220px; }
+.shop-form .shop-small { flex: 0 1 96px; }
+.shop-row { display: flex; align-items: center; gap: 6px; }
+.shop-row .beauty-check { flex: 1; min-width: 0; grid-template-columns: 20px minmax(0, 1fr); }
+.shop-row .beauty-check span { overflow-wrap: anywhere; }
+.shop-row .icon-button { flex: none; width: 28px; height: 28px; font-size: 16px; }
+.shop-meta { display: block; margin-top: 2px; }
+.beauty-check.done .shop-meta { text-decoration: none; }
+.shop-qty { font-weight: 700; color: var(--b-accent); }
+.shop-bought { background: #fbf9fc; }
+.shop-bought-tools { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid #f3ecf6; }
+@media (max-width: 520px) { .shop-form .shop-small { flex: 1 1 40%; } }
