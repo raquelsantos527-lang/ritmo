@@ -161,6 +161,30 @@ function workoutLoadHistory() {
   });
   return [...map.values()].filter((e) => e.loads.length > 1).sort((a, b) => a.name.localeCompare(b.name));
 }
+// Exercícios cuja carga subiu no período: compara a última carga antes do
+// período com a última dentro dele. Carga é texto ("20 kg", "12,5"); só entra
+// quando as duas têm número.
+function workoutLoadNumber(load) {
+  const m = String(load || "").replace(",", ".").match(/\d+(\.\d+)?/);
+  return m ? Number(m[0]) : null;
+}
+function workoutLoadIncreases(startIso, endIso) {
+  const before = new Map();
+  const within = new Map();
+  [...workoutState.logs].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt).forEach((l) => {
+    if (l.date > endIso) return;
+    const target = l.date < startIso ? before : within;
+    l.exercises.forEach((e) => {
+      if (e.done && workoutLoadNumber(e.load) != null) target.set(e.name.toLowerCase(), { name: e.name, load: e.load });
+    });
+  });
+  const ups = [];
+  within.forEach((now, key) => {
+    const prev = before.get(key);
+    if (prev && workoutLoadNumber(now.load) > workoutLoadNumber(prev.load)) ups.push({ name: now.name, from: prev.load, to: now.load });
+  });
+  return ups.sort((a, b) => a.name.localeCompare(b.name));
+}
 function workoutMinutesLabel(min) {
   if (!min) return "";
   const h = Math.floor(min / 60);

@@ -833,6 +833,30 @@ function workoutLoadHistory() {
   });
   return [...map.values()].filter((e) => e.loads.length > 1).sort((a, b) => a.name.localeCompare(b.name));
 }
+// Exercícios cuja carga subiu no período: compara a última carga antes do
+// período com a última dentro dele. Carga é texto ("20 kg", "12,5"); só entra
+// quando as duas têm número.
+function workoutLoadNumber(load) {
+  const m = String(load || "").replace(",", ".").match(/\d+(\.\d+)?/);
+  return m ? Number(m[0]) : null;
+}
+function workoutLoadIncreases(startIso, endIso) {
+  const before = new Map();
+  const within = new Map();
+  [...workoutState.logs].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt).forEach((l) => {
+    if (l.date > endIso) return;
+    const target = l.date < startIso ? before : within;
+    l.exercises.forEach((e) => {
+      if (e.done && workoutLoadNumber(e.load) != null) target.set(e.name.toLowerCase(), { name: e.name, load: e.load });
+    });
+  });
+  const ups = [];
+  within.forEach((now, key) => {
+    const prev = before.get(key);
+    if (prev && workoutLoadNumber(now.load) > workoutLoadNumber(prev.load)) ups.push({ name: now.name, from: prev.load, to: now.load });
+  });
+  return ups.sort((a, b) => a.name.localeCompare(b.name));
+}
 function workoutMinutesLabel(min) {
   if (!min) return "";
   const h = Math.floor(min / 60);
@@ -7480,6 +7504,7 @@ function render() {
   if (weatherCard) {
     weatherCard.classList.toggle("hidden", currentView !== "today");
   }
+  renderYourDay();
   const inModule = currentView === "finance" || currentView === "studies" || currentView === "beauty" || currentView === "overview" || currentView === "vault" || currentView === "workout";
   const focusCard = $(".focus-card");
   const quickAdd = $(".quick-add");
@@ -8010,7 +8035,8 @@ function buildMorningSummaryReminders(now) {
     const rain = forecast && Number(forecast.rainProbability) >= 40 ? Number(forecast.rainProbability) : 0;
     // Eventos da agenda Google que não vieram de tarefas do Ritmo.
     const googleEvents = gcalEventsOn(iso);
-    if (!dayTasks.length && !reviews && !bills.length && !rain && !googleEvents.length) continue;
+    const workouts = workoutPlansOn(at).filter((p) => workoutPlanStatus(p, iso).state === "pending");
+    if (!dayTasks.length && !reviews && !bills.length && !rain && !googleEvents.length && !workouts.length) continue;
 
     const lines = [];
     if (googleEvents.length) {
@@ -8020,6 +8046,7 @@ function buildMorningSummaryReminders(now) {
       const names = dayTasks.slice(0, 3).map((t) => (t.time ? t.time + " " : "") + t.title);
       lines.push(names.join(" · ") + (dayTasks.length > 3 ? ` e mais ${dayTasks.length - 3}` : ""));
     }
+    if (workouts.length) lines.push("🏋️ " + workouts.map((p) => (p.time ? p.time + " " : "") + p.name).join(" · "));
     if (reviews) lines.push(`🔁 ${reviews === 1 ? "1 revisão" : reviews + " revisões"}`);
     if (bills.length) lines.push("💸 Vence hoje: " + bills.map((b) => b.name || "conta").join(", "));
     if (rain) lines.push(`🌧 ${rain}% de chuva${forecast.max != null ? `, máx. ${Math.round(forecast.max)}°` : ""}`);
@@ -8343,11 +8370,19 @@ function periodStats(startIso, endIso) {
   const topPerfume = Object.entries(wears).sort((a, b) => b[1] - a[1])[0] || null;
   const productsOpened = beautyState.products.filter((p) => p.openedAt >= startIso && p.openedAt <= endIso).length;
 
+  const workoutLogs = workoutState.logs.filter((l) => l.date >= startIso && l.date <= endIso);
+  const workoutMinutesByDay = days.map((iso) => workoutLogs.filter((l) => l.date === iso).reduce((n, l) => n + l.minutes, 0));
+  const workoutPlanned = days.reduce((n, iso) => n + workoutPlansOn(dateOfIso(iso)).length, 0);
+
   return {
     days, doneTasks: doneTasks.length, doneByDay, pending: pendingInRange.length, byList,
     focusMinutes: focusByDay.reduce((a, b) => a + b, 0), focusByDay, reviewsDone, reviewsPending, topicsCreated,
     routineAm: routine("am"), routinePm: routine("pm"),
-    perfumeWears: Object.values(wears).reduce((a, b) => a + b, 0), topPerfume, productsOpened
+    perfumeWears: Object.values(wears).reduce((a, b) => a + b, 0), topPerfume, productsOpened,
+    workoutsDone: workoutLogs.length, workoutPlanned, workoutMinutesByDay,
+    workoutMinutes: workoutLogs.reduce((n, l) => n + l.minutes, 0),
+    workoutDays: new Set(workoutLogs.map((l) => l.date)).size,
+    workoutLoadUps: workoutLoadIncreases(startIso, endIso)
   };
 }
 
@@ -8434,6 +8469,15 @@ function renderOverview() {
       </article>
 
       <article class="ov-card">
+        <header><h3>Treinos</h3>${s.workoutPlanned ? `<span class="ov-muted">${plural(s.workoutPlanned, "planejado", "planejados")}</span>` : ""}</header>
+        ${s.workoutsDone || s.workoutPlanned ? `
+          <div class="ov-big"><b>${s.workoutsDone}</b><span>${s.workoutsDone === 1 ? "treino feito" : "treinos feitos"}${s.workoutMinutes ? ` · ${escapeHtml(formatMinutes(s.workoutMinutes))}` : ""}</span></div>
+          ${miniBars(s.workoutMinutesByDay, labels, formatMinutes)}
+          ${s.workoutLoadUps.length ? `<p class="ov-sub">Carga subiu: ${s.workoutLoadUps.slice(0, 3).map((u) => `<b>${escapeHtml(u.name)}</b> ${escapeHtml(u.from)} → ${escapeHtml(u.to)}`).join(" · ")}</p>` : ""}`
+          : `<p class="ov-sub">Monte seu cronograma em Treinos para acompanhar aqui.</p>`}
+      </article>
+
+      <article class="ov-card">
         <header><h3>Beleza</h3></header>
         ${hasRoutine ? `
           <div class="ov-routine"><span>☀ Manhã</span>${routineDots(s.routineAm, labels)}<b>${amDays}/7</b></div>
@@ -8491,6 +8535,11 @@ function computePortrait(monthKey) {
     perfumeWears: s.perfumeWears,
     topPerfume: s.topPerfume,
     productsOpened: s.productsOpened,
+    workoutsDone: s.workoutsDone,
+    workoutMinutes: s.workoutMinutes,
+    workoutDays: s.workoutDays,
+    workoutPlanned: s.workoutPlanned,
+    workoutLoadUps: s.workoutLoadUps,
     finance: fin ? {
       income: fin.income, fixed: fin.fixed, variable: fin.variable, total: fin.total, remain: fin.remain,
       topCategories: fin.categories.slice(0, 3), overBudget: fin.overBudget, paidFixed: fin.paidFixed, fixedCount: fin.month.fixed.length
@@ -8506,7 +8555,7 @@ function ensureClosedMonthPortrait() {
   const previousKey = previousMonthKeyOf(currentMonthKey());
   if (monthPortraits[previousKey]) return;
   const portrait = computePortrait(previousKey);
-  const hasContent = portrait.tasksDone || portrait.focusMinutes || portrait.reviewsDone || portrait.finance || portrait.perfumeWears || portrait.routineAmDays || portrait.routinePmDays;
+  const hasContent = portrait.tasksDone || portrait.workoutsDone || portrait.focusMinutes || portrait.reviewsDone || portrait.finance || portrait.perfumeWears || portrait.routineAmDays || portrait.routinePmDays;
   if (!hasContent) return;
   portrait.savedAt = new Date().toISOString();
   monthPortraits[previousKey] = portrait;
@@ -8585,6 +8634,18 @@ function renderPortrait() {
       ${p.topicsCreated ? `<p class="pt-line">${plural(p.topicsCreated, "tópico novo", "tópicos novos")} na revisão espaçada</p>` : ""}
     </section>
 
+    ${p.workoutsDone != null && (p.workoutsDone || p.workoutPlanned) ? `
+    <section class="pt-section">
+      <h3>Treinos</h3>
+      <div class="pt-stats">
+        ${stat(p.workoutsDone, p.workoutsDone === 1 ? "treino feito" : "treinos feitos")}
+        ${stat(escapeHtml(formatMinutes(p.workoutMinutes)), "de treino")}
+        ${stat(p.workoutDays, p.workoutDays === 1 ? "dia ativo" : "dias ativos")}
+      </div>
+      ${p.workoutPlanned ? `<p class="pt-line">${p.workoutsDone} de ${p.workoutPlanned} treinos planejados</p>` : ""}
+      ${(p.workoutLoadUps || []).length ? `<p class="pt-line">Carga subiu em: ${p.workoutLoadUps.map((u) => `<b>${escapeHtml(u.name)}</b> (${escapeHtml(u.from)} → ${escapeHtml(u.to)})`).join(", ")}</p>` : ""}
+    </section>` : ""}
+
     <section class="pt-section">
       <h3>Beleza</h3>
       <div class="pt-stats">
@@ -8605,6 +8666,7 @@ function buildMonthPortraitReminders(now) {
   const s = periodStats(`${currentMonthKey()}-01`, isoOfDate(last));
   const bits = [plural(s.doneTasks, "tarefa concluída", "tarefas concluídas")];
   if (s.focusMinutes) bits.push(formatMinutes(s.focusMinutes) + " de foco");
+  if (s.workoutsDone) bits.push(plural(s.workoutsDone, "treino", "treinos"));
   return [{
     taskId: "month-portrait-" + currentMonthKey(),
     title: `📸 ${label} termina hoje`,
@@ -8613,6 +8675,167 @@ function buildMonthPortraitReminders(now) {
   }];
 }
 
+// ===== Cartão "Seu dia" (tela Hoje) =====
+// Junta num lugar só o que está espalhado por cinco telas: treino do dia,
+// rotina de skin care, perfume sugerido, revisões que vencem e contas e
+// parcelas do dia, com os botões para resolver ali mesmo.
+function yourDayItems() {
+  const iso = today();
+  const now = new Date();
+  const items = [];
+
+  workoutPlansOn(now).forEach((plan) => {
+    const status = workoutPlanStatus(plan, iso);
+    if (status.state === "skipped") return;
+    items.push({
+      icon: WORKOUT_TYPE_ICONS[plan.type] || "💪",
+      text: plan.name + (plan.time ? " às " + plan.time : ""),
+      done: status.state === "done",
+      doneText: "Treino feito",
+      action: status.state === "done" ? null : { label: "Registrar treino", yd: "workout", id: plan.id }
+    });
+  });
+
+  [["am", "☀️", "Rotina da manhã"], ["pm", "🌙", "Rotina da noite"]].forEach(([period, icon, label]) => {
+    const steps = beautyStepsFor(period, now);
+    if (!steps.length) return;
+    const done = beautyDoneIds(iso);
+    const count = steps.filter((s) => done.includes(s.id)).length;
+    const complete = count === steps.length;
+    items.push({
+      icon,
+      text: `${label} · ${count}/${steps.length}`,
+      done: complete,
+      doneText: label + " completa",
+      action: complete ? null : { label: "Marquei a rotina", yd: "routine", id: period }
+    });
+  });
+
+  const wornToday = beautyState.perfumes.find((p) => p.wears.includes(iso));
+  if (wornToday) {
+    items.push({ icon: "🌸", done: true, doneText: "Perfume de hoje: " + wornToday.name });
+  } else {
+    const suggestion = perfumeSuggestions();
+    const pick = suggestion.list[0];
+    if (pick) {
+      items.push({
+        icon: "🌸",
+        text: `Perfume: ${pick.name} · dia de ${suggestion.band.label}, ${Math.round(suggestion.temp)}°${suggestion.fromDay ? " de média" : ""}`,
+        action: { label: "Usei hoje", yd: "perfume", id: pick.id }
+      });
+    }
+  }
+
+  const dueToday = pendingReviewsOn(iso);
+  const overdue = studiesState.reviewTopics.reduce((n, topic) => n + topic.reviews.filter((r) => !r.done && r.dueDate && r.dueDate < iso).length, 0);
+  if (dueToday || overdue) {
+    items.push({
+      icon: "🔁",
+      text: plural(dueToday + overdue, "revisão", "revisões") + (overdue ? ` (${plural(overdue, "atrasada", "atrasadas")})` : ""),
+      action: { label: "Revisar", yd: "reviews" }
+    });
+  }
+
+  const month = financeState.months.find((m) => m.key === currentMonthKey());
+  if (month) {
+    month.fixed.forEach((e) => {
+      if (!e.dueDay || e.paid) return;
+      const due = toIsoDate(dueDateFor(month.key, e.dueDay));
+      if (due > iso) return;
+      items.push({
+        icon: "💸",
+        text: `${e.name || "Conta"} · ${formatMoney(e.value)} ${due === iso ? "vence hoje" : "venceu " + formatShortDate(due)}`,
+        alert: due < iso,
+        action: { label: "Paguei", yd: "bill", id: e.id }
+      });
+    });
+  }
+  (financeState.debts || []).forEach((d) => {
+    const days = debtDueDays(d);
+    if (days === null || days > 0 || !d.installment || debtMatchingFixed(d, month)) return;
+    items.push({
+      icon: "🧾",
+      text: `Parcela ${d.name} · ${formatMoney(d.installment)} ${days === 0 ? "vence hoje" : "atrasada"}`,
+      alert: days < 0,
+      action: { label: "Paguei", yd: "debt", id: d.id }
+    });
+  });
+
+  return items;
+}
+
+function renderYourDay() {
+  const card = $("#yourDayCard");
+  if (!card) return;
+  const items = currentView === "today" && passwordReady ? yourDayItems() : [];
+  card.classList.toggle("hidden", !items.length);
+  if (!items.length) { card.innerHTML = ""; return; }
+  const pending = items.filter((i) => !i.done).length;
+  card.innerHTML = `
+    <header class="yd-head">
+      <span class="focus-label">SEU DIA</span>
+      <small>${pending ? plural(pending, "coisa para resolver", "coisas para resolver") : "Tudo em dia ✨"}</small>
+    </header>
+    <ul class="yd-list">${items.map((i) => `
+      <li class="yd-item${i.done ? " done" : ""}${i.alert ? " alert" : ""}">
+        <span class="yd-icon" aria-hidden="true">${i.done ? "✓" : i.icon}</span>
+        <span class="yd-text">${escapeHtml(i.done ? i.doneText : i.text)}</span>
+        ${i.action ? `<button type="button" class="yd-btn" data-yd="${i.action.yd}"${i.action.id ? ` data-id="${escapeHtml(i.action.id)}"` : ""}>${escapeHtml(i.action.label)}</button>` : ""}
+      </li>`).join("")}</ul>`;
+}
+
+function initYourDay() {
+  $("#yourDayCard")?.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-yd]");
+    if (!btn) return;
+    const id = btn.dataset.id || "";
+    const iso = today();
+    switch (btn.dataset.yd) {
+      case "workout": {
+        const plan = workoutState.plans.find((p) => p.id === id);
+        openWorkoutLogModal({ plan });
+        return;
+      }
+      case "routine": {
+        const done = new Set(beautyDoneIds(iso));
+        beautyStepsFor(id, new Date()).forEach((s) => done.add(s.id));
+        beautyState.routineLog[iso] = [...done];
+        saveBeauty();
+        updateBeautyNavCount();
+        showToast("Rotina completa ✨");
+        break;
+      }
+      case "perfume": {
+        const p = beautyState.perfumes.find((x) => x.id === id);
+        if (!p) return;
+        if (!p.wears.includes(iso)) p.wears = [...p.wears, iso].sort();
+        saveBeauty();
+        showToast(`Marcado: ${p.name} hoje`);
+        break;
+      }
+      case "reviews":
+        openDeepLink("revisoes");
+        return;
+      case "bill": {
+        const month = financeState.months.find((m) => m.key === currentMonthKey());
+        const entry = month && month.fixed.find((e) => e.id === id);
+        if (!entry) return;
+        entry.paid = true;
+        saveFinance();
+        showToast(`"${entry.name || "Conta"}" marcada como paga`);
+        break;
+      }
+      case "debt": {
+        const debt = (financeState.debts || []).find((d) => d.id === id);
+        if (debt) openDebtPayModal(debt);
+        return;
+      }
+      default:
+        return;
+    }
+    renderYourDay();
+  });
+}
 // ===== Google Agenda =====
 // A conexão (refresh token) fica no servidor (função "google-agenda"). O app
 // manda as tarefas com data e horário; o servidor cria/atualiza/apaga os eventos,
@@ -10423,6 +10646,7 @@ function seedFirestoreFromLocal() {
 }
 
 initWeatherEvents();
+initYourDay();
 $("#dateLabel").textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 $$(".nav-item").forEach((button) => button.addEventListener("click", () => {
   currentView = button.dataset.view;

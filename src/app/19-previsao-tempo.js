@@ -147,6 +147,7 @@ function render() {
   if (weatherCard) {
     weatherCard.classList.toggle("hidden", currentView !== "today");
   }
+  renderYourDay();
   const inModule = currentView === "finance" || currentView === "studies" || currentView === "beauty" || currentView === "overview" || currentView === "vault" || currentView === "workout";
   const focusCard = $(".focus-card");
   const quickAdd = $(".quick-add");

@@ -1885,3 +1885,50 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
   opacity: 0.85;
 }
 .fin-per-day.negative { color: #c0392b; }
+
+/* Cartão "Seu dia" (tela Hoje) */
+.your-day {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 18px 20px;
+  margin-bottom: 18px;
+}
+.yd-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.yd-head small { color: var(--muted); }
+.yd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.yd-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.yd-item:first-child { border-top: 0; }
+.yd-icon { width: 1.6em; text-align: center; flex: none; }
+.yd-text { flex: 1; min-width: 0; }
+.yd-item.done .yd-text { color: var(--muted); }
+.yd-item.done .yd-icon { color: #059669; font-weight: 700; }
+.yd-item.alert .yd-text { color: var(--high); }
+.yd-btn {
+  flex: none;
+  border: 1px solid var(--purple);
+  color: var(--purple-dark);
+  background: transparent;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.yd-btn:hover { background: var(--purple); color: #fff; }
+@media (max-width: 520px) {
+  .yd-item { flex-wrap: wrap; }
+  .yd-btn { margin-left: calc(1.6em + 10px); }
+}

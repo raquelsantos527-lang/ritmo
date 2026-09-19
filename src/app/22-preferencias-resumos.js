@@ -41,7 +41,8 @@ function buildMorningSummaryReminders(now) {
     const rain = forecast && Number(forecast.rainProbability) >= 40 ? Number(forecast.rainProbability) : 0;
     // Eventos da agenda Google que não vieram de tarefas do Ritmo.
     const googleEvents = gcalEventsOn(iso);
-    if (!dayTasks.length && !reviews && !bills.length && !rain && !googleEvents.length) continue;
+    const workouts = workoutPlansOn(at).filter((p) => workoutPlanStatus(p, iso).state === "pending");
+    if (!dayTasks.length && !reviews && !bills.length && !rain && !googleEvents.length && !workouts.length) continue;
 
     const lines = [];
     if (googleEvents.length) {
@@ -51,6 +52,7 @@ function buildMorningSummaryReminders(now) {
       const names = dayTasks.slice(0, 3).map((t) => (t.time ? t.time + " " : "") + t.title);
       lines.push(names.join(" · ") + (dayTasks.length > 3 ? ` e mais ${dayTasks.length - 3}` : ""));
     }
+    if (workouts.length) lines.push("🏋️ " + workouts.map((p) => (p.time ? p.time + " " : "") + p.name).join(" · "));
     if (reviews) lines.push(`🔁 ${reviews === 1 ? "1 revisão" : reviews + " revisões"}`);
     if (bills.length) lines.push("💸 Vence hoje: " + bills.map((b) => b.name || "conta").join(", "));
     if (rain) lines.push(`🌧 ${rain}% de chuva${forecast.max != null ? `, máx. ${Math.round(forecast.max)}°` : ""}`);

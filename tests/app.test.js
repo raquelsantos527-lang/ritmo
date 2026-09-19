@@ -241,3 +241,73 @@ test("Finanças: quanto posso gastar por dia desconta parcelas que ainda vão sa
     app.close();
   }
 });
+
+test("Treinos aparecem na Minha semana, no Retrato do mês e no aviso da manhã", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const iso = (d) => d.toISOString().slice(0, 10);
+    const now = new Date();
+    const todayIso = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12));
+    const longAgo = "2000-01-03";
+    const ex = (load) => [{ id: "e", name: "Agachamento", sets: 3, reps: "10", load, done: true }];
+    s.workoutState.logs = [
+      { id: "l0", date: longAgo, planId: "", name: "Perna", type: "Musculação", minutes: 40, effort: 3, distance: 0, exercises: ex("20 kg"), notes: "", createdAt: 1 },
+      { id: "l1", date: todayIso, planId: "", name: "Perna", type: "Musculação", minutes: 50, effort: 3, distance: 0, exercises: ex("25 kg"), notes: "", createdAt: 2 }
+    ];
+    const week = s.periodStats(todayIso, todayIso);
+    assert.equal(week.workoutsDone, 1);
+    assert.equal(week.workoutMinutes, 50);
+    assert.equal(week.workoutLoadUps.length, 1);
+    assert.equal(week.workoutLoadUps[0].to, "25 kg");
+
+    app.document.querySelector('.nav-item[data-view="overview"]').click();
+    assert.match(app.document.querySelector("#overviewSection").textContent, /Treinos[\s\S]*1\s*treino feito/);
+
+    const portrait = s.computePortrait(todayIso.slice(0, 7));
+    assert.equal(portrait.workoutsDone, 1);
+    s.openPortrait(todayIso.slice(0, 7));
+    assert.match(app.document.querySelector("#portraitBody").textContent, /Carga subiu em: Agachamento/);
+
+    // Aviso da manhã de amanhã lista o treino planejado.
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12);
+    s.workoutState.plans = [{ id: "p1", name: "Treino A", type: "Musculação", days: [tomorrow.getDay()], time: "07:00", minutes: 60, exercises: [], notes: "", active: true, createdAt: 1 }];
+    s.userPreferences = { ...s.userPreferences, morningSummary: "06:30" };
+    const items = s.buildMorningSummaryReminders(now);
+    const item = items.find((i) => i.taskId === "morning-summary-" + iso(tomorrow));
+    assert.ok(item && item.body.includes("07:00 Treino A"), JSON.stringify(items.map((i) => i.body)));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Seu dia: junta treino, rotina, revisões e contas do dia, com ações diretas", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const now = new Date();
+    const todayIso = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12).toISOString().slice(0, 10);
+    s.workoutState.plans = [{ id: "p1", name: "Treino A", type: "Musculação", days: [now.getDay()], time: "07:00", minutes: 60, exercises: [], notes: "", active: true, createdAt: 1 }];
+    s.beautyState.steps = [{ id: "am-lim", name: "Limpeza", period: "am", days: [] }, { id: "am-fps", name: "Protetor", period: "am", days: [] }];
+    s.studiesState.reviewTopics = [{ id: "t", subject: "Penal", title: "Crimes", studyDate: "2000-01-01", reviews: [{ stage: "R1", dayOffset: 1, dueDate: todayIso, done: false }] }];
+    const month = s.financeActiveMonth();
+    month.fixed = [{ id: "luz", name: "Luz", value: 150, paid: false, dueDay: now.getDate() }];
+
+    app.document.querySelector('.nav-item[data-view="today"]').click();
+    const card = app.document.querySelector("#yourDayCard");
+    assert.ok(!card.classList.contains("hidden"));
+    const text = card.textContent;
+    for (const part of ["Treino A às 07:00", "Rotina da manhã · 0/2", "1 revisão", "Luz"]) assert.ok(text.includes(part), part + " em: " + text);
+
+    card.querySelector('[data-yd="bill"]').click();
+    assert.equal(month.fixed[0].paid, true, "Paguei marca a conta");
+    card.querySelector('[data-yd="routine"]').click();
+    assert.ok(app.document.querySelector("#yourDayCard").textContent.includes("Rotina da manhã completa"));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
