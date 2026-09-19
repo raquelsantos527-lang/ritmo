@@ -1932,3 +1932,24 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
   .yd-item { flex-wrap: wrap; }
   .yd-btn { margin-left: calc(1.6em + 10px); }
 }
+
+/* Plano de estudos até a prova */
+.exam-plan { margin-top: 8px; display: grid; gap: 6px; font-size: 12px; color: #4b4763; }
+.exam-plan.muted { color: #8a87a0; }
+.exam-plan-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.exam-plan-state { font-weight: 700; }
+.exam-plan-state.ok { color: #059669; }
+.exam-plan-state.behind { color: var(--high); }
+.exam-plan-bar { height: 6px; border-radius: 999px; background: var(--lavender); overflow: hidden; }
+.exam-plan-bar span { display: block; height: 100%; background: var(--purple); border-radius: inherit; }
+.exam-plan-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.study-plan-info { margin: 0 0 12px; color: var(--muted); font-size: 13px; }
+.study-plan-days { display: flex; flex-wrap: wrap; gap: 6px; border: 0; padding: 0; margin: 0 0 12px; }
+.study-plan-days legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; padding: 0; }
+.study-plan-days label { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; cursor: pointer; }
+.study-plan-days label:has(input:checked) { background: var(--lavender); border-color: var(--purple); }
+.study-plan-check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 6px 0; }
+.study-plan-preview { margin: 12px 0 6px; padding: 10px 12px; border-radius: 10px; background: var(--lavender); color: var(--purple-dark); font-size: 13px; font-weight: 600; }
+.study-plan-note { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+.study-plan-modal .modal-actions { grid-template-columns: 1fr auto auto; }
+.study-plan-modal .modal-actions > :first-child { grid-column: 2; }

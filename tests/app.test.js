@@ -311,3 +311,75 @@ test("Seu dia: junta treino, rotina, revisões e contas do dia, com ações dire
     app.close();
   }
 });
+
+test("Plano de estudos: distribui os tópicos do edital até a prova, marca atraso e cria revisões ao concluir", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const iso = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12).toISOString().slice(0, 10);
+    const now = new Date();
+    const examDate = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 30));
+    s.studiesState.editalHistory = [{
+      id: "ed1", banca: "FGV", examName: "TJ", summary: "", analyzedAt: 1,
+      topics: [
+        { subject: "Penal", title: "Crimes contra a pessoa", priority: "media", reason: "", added: false },
+        { subject: "Penal", title: "Teoria do crime", priority: "alta", reason: "", added: false },
+        { subject: "Civil", title: "Contratos", priority: "baixa", reason: "", added: false },
+        { subject: "Civil", title: "Obrigações", priority: "alta", reason: "", added: false }
+      ]
+    }];
+    s.studyLibState.exams = [{ id: "ex1", status: "agendada", kind: "Prova oficial", name: "TJ 2026", board: "FGV", date: examDate, time: "", place: "", editalId: "ed1", subjects: [] }];
+    const exam = s.studyLibState.exams[0];
+
+    const r = s.createStudyPlan(exam, { weekdays: [0, 1, 2, 3, 4, 5, 6], reserve: true, includeLow: true });
+    assert.equal(r.topics, 4);
+    const planTasks = Array.from(s.studiesState.tasks.filter((t) => t.planId === r.plan.id));
+    assert.equal(planTasks.length, 4);
+    assert.deepEqual(planTasks.slice(0, 2).map((t) => t.title), ["Teoria do crime", "Obrigações"], "prioridade alta primeiro");
+    const last = planTasks.map((t) => t.date).sort().pop();
+    assert.ok(last < examDate, "tudo antes da prova");
+    assert.ok(last <= iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 22)), "última semana livre para revisão");
+
+    // Atrasa uma tarefa: o plano mostra, e replanejar traz de volta.
+    planTasks[0].date = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 2));
+    assert.equal(s.studyPlanStatus(r.plan).behind, 1);
+    s.replanStudyPlan(r.plan);
+    assert.equal(s.studyPlanStatus(r.plan).behind, 0);
+
+    // Concluir pelo botão da tarefa cria as revisões.
+    app.document.querySelector('.nav-item[data-view="studies"]').click();
+    s.renderStudies();
+    const before = s.studiesState.reviewTopics.length;
+    const card = [...app.document.querySelectorAll(".study-task-top")].find((el) => el.textContent.includes("Teoria do crime"));
+    card.querySelector(".check-button").click();
+    assert.equal(s.studiesState.reviewTopics.length, before + 1);
+    assert.equal(s.studiesState.reviewTopics[0].title, "Teoria do crime");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Plano de estudos: botão no cartão da prova abre a janela com a prévia", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const now = new Date();
+    const examDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 40, 12).toISOString().slice(0, 10);
+    s.studiesState.editalHistory = [{ id: "ed1", banca: "FGV", examName: "TJ", summary: "", analyzedAt: 1, topics: [{ subject: "Penal", title: "Teoria do crime", priority: "alta", reason: "", added: false }] }];
+    s.studyLibState.exams = [{ id: "ex1", status: "agendada", kind: "Prova oficial", name: "TJ 2026", board: "FGV", date: examDate, time: "", place: "", editalId: "ed1", subjects: [] }];
+    app.document.querySelector('.nav-item[data-view="studies"]').click();
+    app.document.querySelector('[data-studies-tab="exams"]').click();
+    app.document.querySelector('[data-exam="plan"]').click();
+    assert.ok(!app.document.querySelector("#studyPlanBackdrop").classList.contains("hidden"));
+    assert.match(app.document.querySelector("#studyPlanPreview").textContent, /1 tópico em \d+ dias de estudo/);
+    app.document.querySelector("#studyPlanForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+    assert.ok(app.document.querySelector("#studyPlanBackdrop").classList.contains("hidden"));
+    assert.match(app.document.querySelector(".exam-plan").textContent, /Plano: 0\/1 tópicos/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});

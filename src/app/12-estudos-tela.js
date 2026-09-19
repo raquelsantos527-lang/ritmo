@@ -158,6 +158,7 @@ function renderStudies() {
     check.innerHTML = t.done ? "✓" : "";
     check.addEventListener("click", () => {
       t.done = !t.done;
+      studyPlanOnTaskToggled(t);
       saveStudies();
       renderStudies();
       renderCalendar();

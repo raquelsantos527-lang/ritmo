@@ -684,6 +684,36 @@
     </div>
 
     <!-- Lembretes -->
+    <div class="modal-backdrop hidden" id="studyPlanBackdrop">
+      <section class="task-modal study-plan-modal" role="dialog" aria-modal="true" aria-labelledby="studyPlanTitle">
+        <div class="modal-header">
+          <h2 id="studyPlanTitle">Plano de estudos até a prova</h2>
+          <button class="icon-button" type="button" id="studyPlanClose" aria-label="Fechar">×</button>
+        </div>
+        <form id="studyPlanForm">
+          <p class="study-plan-info" id="studyPlanInfo"></p>
+          <fieldset class="study-plan-days">
+            <legend>Dias de estudo</legend>
+            <label><input type="checkbox" name="wd" value="1" />Seg</label>
+            <label><input type="checkbox" name="wd" value="2" />Ter</label>
+            <label><input type="checkbox" name="wd" value="3" />Qua</label>
+            <label><input type="checkbox" name="wd" value="4" />Qui</label>
+            <label><input type="checkbox" name="wd" value="5" />Sex</label>
+            <label><input type="checkbox" name="wd" value="6" />Sáb</label>
+            <label><input type="checkbox" name="wd" value="0" />Dom</label>
+          </fieldset>
+          <label class="study-plan-check"><input type="checkbox" name="reserve" />Guardar a última semana para revisão geral</label>
+          <label class="study-plan-check"><input type="checkbox" name="includeLow" />Incluir os tópicos de prioridade baixa</label>
+          <p class="study-plan-preview" id="studyPlanPreview"></p>
+          <p class="study-plan-note">Os tópicos de prioridade alta vêm primeiro. Cada tópico vira uma tarefa com data (aparece no calendário) e, quando você concluir, entra na revisão espaçada.</p>
+          <div class="modal-actions">
+            <button type="button" class="secondary-button" id="studyPlanCancel">Cancelar</button>
+            <button type="submit" class="primary-button" id="studyPlanSubmit">Criar plano</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
     <div class="modal-backdrop hidden" id="remindersBackdrop">
       <section class="task-modal reminders-modal" role="dialog" aria-modal="true" aria-labelledby="remindersTitle">
         <div class="modal-header">

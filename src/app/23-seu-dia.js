@@ -49,6 +49,19 @@ function yourDayItems() {
     }
   }
 
+  (studiesState.studyPlans || []).forEach((plan) => {
+    const status = studyPlanStatus(plan);
+    const exam = studyLibState.exams.find((e) => e.id === plan.examId);
+    if (!exam || (!status.todayTasks.length && !status.behind)) return;
+    const names = status.todayTasks.slice(0, 2).map((t) => t.title).join(" · ") + (status.todayTasks.length > 2 ? ` e mais ${status.todayTasks.length - 2}` : "");
+    items.push({
+      icon: "📚",
+      text: (names ? "Estudar: " + names : exam.name) + (status.behind ? ` (${plural(status.behind, "atrasado", "atrasados")})` : ""),
+      alert: status.behind > 0,
+      action: { label: "Estudar", yd: "study" }
+    });
+  });
+
   const dueToday = pendingReviewsOn(iso);
   const overdue = studiesState.reviewTopics.reduce((n, topic) => n + topic.reviews.filter((r) => !r.done && r.dueDate && r.dueDate < iso).length, 0);
   if (dueToday || overdue) {
@@ -138,6 +151,11 @@ function initYourDay() {
       }
       case "reviews":
         openDeepLink("revisoes");
+        return;
+      case "study":
+        currentView = "studies";
+        render();
+        setStudiesTab("tasks");
         return;
       case "bill": {
         const month = financeState.months.find((m) => m.key === currentMonthKey());

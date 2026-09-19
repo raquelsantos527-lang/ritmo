@@ -85,6 +85,7 @@ function renderExamsPanel() {
               <strong>${escapeHtml(e.name)}</strong>
               <small>${[e.board, e.date ? formatShortDateBR(e.date) + (e.time ? " às " + e.time : "") : "", e.place].filter(Boolean).map(escapeHtml).join(" · ")}</small>
               <span class="exam-when">${when}${e.editalId && editalName(e.editalId) ? ` · edital: <button type="button" class="exam-link" data-exam="open-edital">${escapeHtml(editalName(e.editalId))}</button>` : ""}</span>
+              ${studyPlanExamHtml(e)}
             </div>
             <div class="exam-upcoming-actions">
               ${d !== null && d <= 0 ? `<button type="button" class="secondary-button" data-exam="register">Registrar resultado</button>` : ""}
@@ -261,6 +262,7 @@ function initExamsPanel() {
     if (action === "edit") return openExamModal(exam);
     if (action === "register") return openExamModal(exam, { status: "realizada" });
     if (action === "delete") return deleteExam(exam.id);
+    if (action && action.startsWith("plan")) return handleStudyPlanExamAction(action, exam);
     if (action === "open-edital") {
       setActiveEdital(exam.editalId);
       saveStudies();

@@ -147,6 +147,7 @@ function defaultStudiesState() {
     editalHistory: [],
     editalActiveId: "",
     reviewTopics: [],
+    studyPlans: [],
     reviewReminderTime: "08:00"
   };
 }
@@ -173,6 +174,8 @@ function normalizeStudies(raw) {
       date: String((t && t.date) || ""),
       done: Boolean(t && t.done),
       createdAt: Number((t && t.createdAt) || 0),
+      planId: String((t && t.planId) || ""),
+      reviewTopicId: String((t && t.reviewTopicId) || ""),
       stages: {
         conhecimento: normalizeStageItems(t && t.stages && t.stages.conhecimento),
         reconhecimento: normalizeStageItems(t && t.stages && t.stages.reconhecimento),
@@ -196,6 +199,15 @@ function normalizeStudies(raw) {
     })).filter((n) => n.text),
     ...normalizeEditalHistory(raw),
     reviewTopics: normalizeReviewTopics(raw.reviewTopics),
+    studyPlans: (Array.isArray(raw.studyPlans) ? raw.studyPlans : []).map((p) => ({
+      id: String((p && p.id) || makeId()),
+      examId: String((p && p.examId) || ""),
+      editalId: String((p && p.editalId) || ""),
+      weekdays: (Array.isArray(p && p.weekdays) ? p.weekdays : [1, 2, 3, 4, 5, 6]).map(Number).filter((d) => d >= 0 && d <= 6),
+      reserve: Boolean(p && p.reserve),
+      includeLow: p && p.includeLow === false ? false : true,
+      createdAt: Number((p && p.createdAt) || Date.now())
+    })).filter((p) => p.examId),
     // Horário do aviso diário das revisões ("" = desligado). Contas antigas,
     // sem o campo, começam com 08:00.
     reviewReminderTime: raw.reviewReminderTime === undefined ? "08:00"
