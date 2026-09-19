@@ -1,0 +1,130 @@
+// Abre o Ritmo num navegador simulado (jsdom) com uma nuvem Firestore falsa
+// em memória, e devolve acesso às variáveis internas do app.js.
+//
+//   const app = await loadApp({ cloud, storage });
+//   await app.login("A");  ...  app.close();
+//
+// `cloud` (Map caminho -> documento) pode ser compartilhado entre duas
+// instâncias para simular dois aparelhos; `storage` (objeto) pré-carrega o
+// localStorage, para simular abrir o app de novo no mesmo navegador.
+const fs = require("fs");
+const path = require("path");
+const { JSDOM } = require("jsdom");
+
+const PUBLIC = path.join(__dirname, "..", "..", "public");
+const html = fs.readFileSync(path.join(PUBLIC, "index.html"), "utf8").replace(/<script[\s\S]*?<\/script>/g, "");
+const appSource = fs.readFileSync(path.join(PUBLIC, "app.js"), "utf8");
+
+// Variáveis internas expostas aos testes (getters, porque muitas são `let`).
+const EXPOSE = `
+  get tasks() { return tasks; }, set tasks(v) { tasks = v; },
+  get financeState() { return financeState; },
+  get studiesState() { return studiesState; },
+  get beautyState() { return beautyState; },
+  get workoutState() { return workoutState; },
+  get currentView() { return currentView; },
+  get stateHydrated() { return stateHydrated; },
+  get financeUnlockedMonthKey() { return financeUnlockedMonthKey; },
+  set financeActiveMonthIndex(v) { financeActiveMonthIndex = v; },
+  save, saveFinance, saveStudies, saveBeauty, render, renderFinance,
+  isMonthEditable, financeActiveMonth, latestFinanceMonthKey,
+  mergeValue, itemIdentity, stableStringify, loadSyncBase, pendingDocs,
+  SYNCED_DOC_IDS, BACKUP_SECTIONS, STATE_ROW_ID, FINANCE_ROW_ID
+`;
+
+function fakeFirebase(cloud) {
+  const listeners = new Map();
+  let authCallback = null;
+  const snap = (p) => ({
+    id: p.split("/").pop(),
+    exists: () => cloud.has(p),
+    data: () => (cloud.has(p) ? structuredClone(cloud.get(p)) : undefined),
+    metadata: { fromCache: false, hasPendingWrites: false }
+  });
+  const notify = (p) => (listeners.get(p) || new Set()).forEach((cb) => setTimeout(() => cb(snap(p)), 0));
+  const emptyQuery = { docs: [], empty: true, size: 0, forEach() {} };
+  const fb = {
+    getApps: () => [], getApp: () => ({}), initializeApp: () => ({}),
+    initializeFirestore: () => ({ fake: true }), getAuth: () => ({ fake: true }),
+    onAuthStateChanged: (auth, cb) => { authCallback = cb; setTimeout(() => cb(null), 0); return () => {}; },
+    signOut: async () => { setTimeout(() => authCallback && authCallback(null), 0); },
+    doc: (db, ...parts) => ({ path: parts.join("/") }),
+    collection: (db, ...parts) => ({ path: parts.join("/") }),
+    query: (c) => c, orderBy: () => ({}), limit: () => ({}), where: () => ({}),
+    getDocs: async () => emptyQuery, getDocsFromServer: async () => emptyQuery,
+    addDoc: async () => ({ id: "x" }), deleteDoc: async () => {}, serverTimestamp: () => new Date().toISOString(),
+    getDoc: async (ref) => snap(ref.path),
+    getDocFromServer: async (ref) => snap(ref.path),
+    onSnapshot: (ref, ...args) => {
+      const cb = args.find((a) => typeof a === "function");
+      if (!listeners.has(ref.path)) listeners.set(ref.path, new Set());
+      listeners.get(ref.path).add(cb);
+      setTimeout(() => cb(snap(ref.path)), 0);
+      return () => listeners.get(ref.path).delete(cb);
+    },
+    setDoc: async (ref, data) => { cloud.set(ref.path, structuredClone(data)); notify(ref.path); },
+    runTransaction: async (db, fn) => {
+      const writes = [];
+      const tx = { get: async (ref) => snap(ref.path), set: (ref, data) => writes.push([ref.path, structuredClone(data)]) };
+      const out = await fn(tx);
+      writes.forEach(([p, d]) => { cloud.set(p, d); notify(p); });
+      return out;
+    },
+    // Grava na nuvem "por fora" (outro aparelho), sem avisar os ouvintes ainda.
+    _silentSet: (p, data) => cloud.set(p, structuredClone(data)),
+    _notify: notify,
+    _signIn: (uid) => authCallback({ uid, email: uid + "@teste.local", displayName: uid, getIdToken: async () => "token-de-teste" })
+  };
+  return fb;
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function loadApp({ cloud = new Map(), storage = {} } = {}) {
+  const dom = new JSDOM(html, { url: "http://localhost/", pretendToBeVisual: true, runScripts: "outside-only" });
+  const { window } = dom;
+  const errors = [];
+  window.addEventListener("error", (e) => errors.push(e.message));
+  Object.entries(storage).forEach(([k, v]) => window.localStorage.setItem(k, v));
+
+  // O que o jsdom não tem.
+  window.matchMedia = window.matchMedia || (() => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+  window.scrollTo = () => {};
+  window.HTMLElement.prototype.scrollIntoView = function () {};
+  window.HTMLCanvasElement.prototype.getContext = () => null;
+  window.IntersectionObserver = window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  window.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: "sem rede nos testes" }), text: async () => "" });
+  window.alert = () => {};
+  window.confirm = () => true;
+  if (!window.crypto || !window.crypto.subtle) Object.defineProperty(window, "crypto", { value: require("crypto").webcrypto });
+  window.structuredClone = window.structuredClone || structuredClone;
+
+  const fb = fakeFirebase(cloud);
+  window.__fbModular = fb;
+  window.__fbReady = Promise.resolve();
+  window.FIREBASE_CONFIG = { apiKey: "teste", projectId: "teste", authDomain: "teste", appId: "teste" };
+
+  const internals = new window.Function(appSource + ";\nreturn {" + EXPOSE + "};")();
+  await wait(20); // deixa o Firebase falso "iniciar"
+
+  return {
+    window, document: window.document, cloud, errors, fb, internals,
+    get state() { return internals; },
+    async login(uid, settle = 300) { fb._signIn(uid); await wait(settle); },
+    async logout(settle = 200) {
+      window.document.querySelector("#logoutBtn").click();
+      await wait(settle);
+    },
+    storageSnapshot() {
+      const out = {};
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        out[k] = window.localStorage.getItem(k);
+      }
+      return out;
+    },
+    close() { window.close(); }
+  };
+}
+
+module.exports = { loadApp, wait };

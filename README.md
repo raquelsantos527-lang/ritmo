@@ -4,7 +4,9 @@ App pessoal (PWA) publicado em https://meuritmo.web.app e https://ritmo-fb9fe.we
 
 ## Onde fica cada coisa
 
-- `public/`: o site publicado (index.html, app.js, styles.css, service-worker.js, manifest).
+- `src/app/`: o código do app, um arquivo por módulo (01-base, 03-treinos, 17-financas-tela...). **Edite aqui.**
+- `public/`: o site publicado (index.html, styles.css, service-worker.js, manifest). O `public/app.js` é gerado a partir de `src/app/` por `npm run build`; não edite direto.
+- `tests/`: testes que abrem o app num navegador simulado com uma nuvem falsa (troca de conta, gravação simultânea, ordem de carregamento, merge...).
 - `supabase/functions/`: funções do servidor (IA de estudos, previsão do tempo, lembretes push, Google Agenda).
 - `supabase/sql/`: SQL aplicado à mão com `npx supabase db query --linked -f <arquivo>`.
 - `firestore.rules`: regras do banco (dados em `users/{uid}/ritmo_state/{id}`).
@@ -12,9 +14,10 @@ App pessoal (PWA) publicado em https://meuritmo.web.app e https://ritmo-fb9fe.we
 
 ## Publicar
 
-1. Suba `CACHE_VERSION` em `public/service-worker.js`.
-2. `npx firebase deploy --only hosting --project ritmo-fb9fe`
-3. Funções: `npx supabase functions deploy <nome> --project-ref oosoumjvauxgwzrzbllw`
+1. `npm install` (uma vez) e `npm test`.
+2. Suba `CACHE_VERSION` em `public/service-worker.js`.
+3. `npx firebase deploy --only hosting --project ritmo-fb9fe` — antes de enviar, ele gera o app.js e roda os testes; se algum falhar, nada é publicado.
+4. Funções: `npx supabase functions deploy <nome> --project-ref oosoumjvauxgwzrzbllw`
 
 ## Testar localmente
 

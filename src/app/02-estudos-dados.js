@@ -1,0 +1,381 @@
+// ===== Saúde (removida) =====
+// A tela saiu antes da v69 e o código em set/2026. O documento 3 continua na
+// nuvem, intacto, e segue nos backups diários; o app só não lê nem grava mais.
+const HEALTH_ROW_ID = 3;
+try { localStorage.removeItem("ritmo-health-v1"); } catch {}
+function studiesIAEndpoint() {
+  return aiFunctionUrl("assistente-estudos");
+}
+const STUDIES_IA_ENDPOINT = studiesIAEndpoint();
+// Precisa ser declarada aqui: renderFinance() lê esta variável, e ela só era
+// criada ao clicar em "Finanças" no menu. Quando renderFinance() rodava antes
+// disso (ex.: atualização vinda da nuvem), dava ReferenceError e a função
+// abortava no meio, deixando a aba sem atualizar.
+let financeJustEntered = false;
+
+/* ============================= ESTUDOS ============================= */
+const STUDIES_STORAGE_KEY = "ritmo-studies-v1";
+const STUDIES_ROW_ID = 4;
+let studiesState = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STUDIES_STORAGE_KEY) || "null");
+    if (stored) return normalizeStudies(stored);
+  } catch {}
+  return defaultStudiesState();
+})();
+
+// ---- Estudos · Jurisprudência e Provas ----
+// Documento próprio no Firestore (não dentro de Estudos): teses e julgados
+// podem ocupar bastante espaço (limite de 1 MB por documento) e, separado, um
+// aparelho com versão antiga do app não apaga esses dados ao salvar Estudos.
+const STUDY_LIB_STORAGE_KEY = "ritmo-study-lib-v1";
+const STUDY_LIB_ROW_ID = 6;
+
+function defaultStudyLibState() {
+  return { jurisprudence: [], exams: [] };
+}
+function normalizeStudyLib(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const str = (v, max) => String(v == null ? "" : v).slice(0, max);
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const int = (v) => Math.max(0, Math.round(num(v)));
+  const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "");
+  const statusKeys = JURIS_STATUSES.map((s) => s[0]);
+  return {
+    jurisprudence: (Array.isArray(r.jurisprudence) ? r.jurisprudence : []).map((j) => ({
+      id: str(j && j.id, 80) || makeId(),
+      court: str(j && j.court, 40).trim(),
+      type: JURIS_TYPES.includes(j && j.type) ? j.type : "Outro",
+      reference: str(j && j.reference, 160).trim(),
+      organ: str(j && j.organ, 80),
+      date: isoDate(j && j.date),
+      subject: str(j && j.subject, 120).trim(),
+      thesis: str(j && j.thesis, 6000),
+      keywords: (Array.isArray(j && j.keywords) ? j.keywords : []).map((k) => str(k, 40).trim()).filter(Boolean).slice(0, 20),
+      link: /^https?:\/\//i.test(String((j && j.link) || "")) ? str(j.link, 500) : "",
+      notes: str(j && j.notes, 3000),
+      status: statusKeys.includes(j && j.status) ? j.status : "estudar",
+      favorite: Boolean(j && j.favorite),
+      reviewTopicId: str(j && j.reviewTopicId, 80),
+      createdAt: num(j && j.createdAt) || Date.now()
+    })).filter((j) => j.reference || j.thesis),
+    exams: (Array.isArray(r.exams) ? r.exams : []).map((e) => {
+      const total = int(e && e.total);
+      const correct = Math.min(total || Infinity, int(e && e.correct));
+      const wrong = Math.min(Math.max(0, (total || Infinity) - correct), int(e && e.wrong));
+      return {
+        id: str(e && e.id, 80) || makeId(),
+        status: e && e.status === "agendada" ? "agendada" : "realizada",
+        kind: EXAM_KINDS.includes(e && e.kind) ? e.kind : "Simulado",
+        name: str(e && e.name, 160).trim(),
+        board: str(e && e.board, 80).trim(),
+        date: isoDate(e && e.date),
+        time: /^\d{2}:\d{2}$/.test(String((e && e.time) || "")) ? e.time : "",
+        place: str(e && e.place, 160),
+        editalId: str(e && e.editalId, 80),
+        total, correct, wrong,
+        minutes: int(e && e.minutes),
+        cutoff: Math.min(100, Math.max(0, num(e && e.cutoff))),
+        cebraspe: Boolean(e && e.cebraspe),
+        subjects: (Array.isArray(e && e.subjects) ? e.subjects : []).map((s) => {
+          const sTotal = int(s && s.total);
+          return { id: str(s && s.id, 80) || makeId(), name: str(s && s.name, 120).trim(), total: sTotal, correct: Math.min(sTotal, int(s && s.correct)) };
+        }).filter((s) => s.name && s.total > 0),
+        notes: str(e && e.notes, 3000),
+        createdAt: num(e && e.createdAt) || Date.now()
+      };
+    }).filter((e) => e.name)
+  };
+}
+let studyLibState = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STUDY_LIB_STORAGE_KEY) || "null");
+    if (stored) return normalizeStudyLib(stored);
+  } catch {}
+  return defaultStudyLibState();
+})();
+
+function saveStudyLib() {
+  try { localStorage.setItem(STUDY_LIB_STORAGE_KEY, JSON.stringify(studyLibState)); }
+  catch (e) { console.warn("localStorage jurisprudência/provas cheio:", e); }
+  syncStudyLibToCloud();
+  syncPushRemindersSoon();
+}
+function syncStudyLibToCloud() {
+  if (!passwordReady || !fsDb) return;
+  if (!studyLibHydrated) return deferCloudWrite(STUDY_LIB_ROW_ID);
+  // O Firestore recusa documentos acima de 1 MB: avisa antes de chegar lá.
+  try {
+    const size = new Blob([JSON.stringify(studyLibState)]).size;
+    if (size > 900000) showToast("Jurisprudência e provas estão perto do limite de espaço. Resuma teses longas.");
+  } catch {}
+  fsSet(STUDY_LIB_ROW_ID, studyLibState).catch((error) => console.warn("Study lib sync error:", error));
+}
+function applyStudyLibRemote(data) {
+  studyLibHydrated = true;
+  if (!data) return;
+  if (isTypingNow()) { retryRemoteApplyLater("studyLib", () => applyStudyLibRemote(data)); return; }
+  studyLibState = normalizeStudyLib(data);
+  localStorage.setItem(STUDY_LIB_STORAGE_KEY, JSON.stringify(studyLibState));
+  if (currentView === "studies" && (studiesTab === "juris" || studiesTab === "exams")) {
+    const scrollBefore = window.scrollY;
+    renderStudies();
+    if (scrollBefore > 0) window.scrollTo({ top: scrollBefore });
+  }
+  syncPushRemindersSoon();
+}
+function listenToStudyLib() {
+  if (!fsDb) return;
+  return fsWatch(STUDY_LIB_ROW_ID, (data) => {
+    if (data) applyStudyLibRemote(data);
+    else studyLibHydrated = true;
+  });
+}
+
+function defaultStudiesState() {
+  return {
+    subjects: [],
+    tasks: [],
+    pomodoro: {
+      mode: "work",
+      remaining: 25 * 60,
+      running: false
+    },
+    pomodoroLog: [],
+    notes: [],
+    editalAnalysis: null,
+    editalHistory: [],
+    editalActiveId: "",
+    reviewTopics: [],
+    reviewReminderTime: "08:00"
+  };
+}
+
+const STUDY_STAGE_KEYS = ["conhecimento", "reconhecimento", "solidificacao"];
+
+function normalizeStageItems(arr) {
+  return (Array.isArray(arr) ? arr : [])
+    .map((it) => ({ text: String((it && it.text) || ""), done: Boolean(it && it.done) }))
+    .filter((it) => it.text);
+}
+
+function normalizeStudies(raw) {
+  return {
+    subjects: (Array.isArray(raw.subjects) ? raw.subjects : []).map((s) => ({
+      id: String((s && s.id) || makeId()),
+      name: String((s && s.name) || ""),
+      color: String((s && s.color) || "amber")
+    })).filter((s) => s.name),
+    tasks: (Array.isArray(raw.tasks) ? raw.tasks : []).map((t) => ({
+      id: String((t && t.id) || makeId()),
+      title: String((t && t.title) || ""),
+      subject: String((t && t.subject) || ""),
+      date: String((t && t.date) || ""),
+      done: Boolean(t && t.done),
+      createdAt: Number((t && t.createdAt) || 0),
+      stages: {
+        conhecimento: normalizeStageItems(t && t.stages && t.stages.conhecimento),
+        reconhecimento: normalizeStageItems(t && t.stages && t.stages.reconhecimento),
+        solidificacao: normalizeStageItems(t && t.stages && t.stages.solidificacao)
+      }
+    })).filter((t) => t.title),
+    pomodoro: {
+      mode: (raw.pomodoro && raw.pomodoro.mode) === "short" ? "short" : "work",
+      remaining: Number((raw.pomodoro && raw.pomodoro.remaining) || (raw.pomodoro && raw.pomodoro.mode === "short" ? 5 * 60 : 25 * 60)),
+      running: Boolean(raw.pomodoro && raw.pomodoro.running)
+    },
+    pomodoroLog: (Array.isArray(raw.pomodoroLog) ? raw.pomodoroLog : []).map((p) => ({
+      date: String((p && p.date) || ""),
+      minutes: Number((p && p.minutes) || 0)
+    })).filter((p) => p.date && p.minutes > 0),
+    notes: (Array.isArray(raw.notes) ? raw.notes : []).map((n) => ({
+      id: String((n && n.id) || makeId()),
+      subject: String((n && n.subject) || ""),
+      text: String((n && n.text) || ""),
+      updatedAt: Number((n && n.updatedAt) || 0)
+    })).filter((n) => n.text),
+    ...normalizeEditalHistory(raw),
+    reviewTopics: normalizeReviewTopics(raw.reviewTopics),
+    // Horário do aviso diário das revisões ("" = desligado). Contas antigas,
+    // sem o campo, começam com 08:00.
+    reviewReminderTime: raw.reviewReminderTime === undefined ? "08:00"
+      : (/^\d{2}:\d{2}$/.test(String(raw.reviewReminderTime)) ? String(raw.reviewReminderTime) : "")
+  };
+}
+
+// Aviso push das revisões espaçadas: um por dia (nos próximos 7 dias) que tenha
+// revisão marcada, no horário escolhido; o de hoje também conta as atrasadas.
+// Some da fila quando as revisões do dia são concluídas.
+function buildStudiesPushReminders(now) {
+  const time = studiesState.reviewReminderTime;
+  if (!time) return [];
+  const [hh, mm] = time.split(":").map(Number);
+  const todayIso = today();
+  const pending = [];
+  studiesState.reviewTopics.forEach((topic) => {
+    topic.reviews.forEach((r) => { if (!r.done && r.dueDate) pending.push({ topic, review: r }); });
+  });
+  const items = [];
+  for (let i = 0; i < 7; i++) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i, hh, mm);
+    if (day.getTime() <= now.getTime()) continue;
+    const iso = toIsoDate(day);
+    const due = pending.filter((p) => p.review.dueDate === iso);
+    const overdue = i === 0 ? pending.filter((p) => p.review.dueDate < todayIso).length : 0;
+    if (!due.length && !overdue) continue;
+    const names = due.slice(0, 3).map((p) => p.topic.title + " " + p.review.stage);
+    const extra = due.length > 3 ? ` e mais ${due.length - 3}` : "";
+    const parts = [];
+    if (due.length) parts.push(names.join(" · ") + extra);
+    if (overdue) parts.push(overdue === 1 ? "1 atrasada" : `${overdue} atrasadas`);
+    items.push({
+      taskId: "studies-reviews-" + iso,
+      title: due.length ? `🔁 ${due.length === 1 ? "1 revisão" : due.length + " revisões"} para hoje` : "🔁 Revisões atrasadas",
+      body: parts.join(" — "),
+      fireAt: day
+    });
+  }
+  return items;
+}
+
+// Editais salvos. Antes só existia `editalAnalysis` (uma análise por vez, que a
+// próxima apagava). Agora cada análise fica em `editalHistory` para consulta, e
+// `editalAnalysis` continua espelhando a que está aberta — assim um aparelho
+// ainda com a versão antiga do app segue mostrando o edital atual.
+function normalizeEditalHistory(raw) {
+  const history = (Array.isArray(raw.editalHistory) ? raw.editalHistory : [])
+    .map((item) => {
+      const analysis = normalizeEditalAnalysis(item);
+      return analysis ? { ...analysis, id: String(item.id || makeId()) } : null;
+    })
+    .filter(Boolean);
+  const legacy = normalizeEditalAnalysis(raw.editalAnalysis);
+  // Migração: a análise única antiga entra no histórico uma vez só.
+  if (legacy && !history.some((h) => h.analyzedAt === legacy.analyzedAt)) {
+    history.unshift({ ...legacy, id: "edital-" + legacy.analyzedAt });
+  }
+  history.sort((a, b) => b.analyzedAt - a.analyzedAt);
+  const trimmed = history.slice(0, EDITAL_HISTORY_MAX);
+  let activeId = String(raw.editalActiveId || "");
+  if (!trimmed.some((h) => h.id === activeId)) {
+    const match = legacy && trimmed.find((h) => h.analyzedAt === legacy.analyzedAt);
+    activeId = match ? match.id : "";
+  }
+  const active = trimmed.find((h) => h.id === activeId) || null;
+  return { editalHistory: trimmed, editalActiveId: activeId, editalAnalysis: active ? stripEditalId(active) : null };
+}
+function stripEditalId(item) {
+  const { id, ...analysis } = item;
+  return analysis;
+}
+function activeEdital() {
+  return studiesState.editalHistory.find((h) => h.id === studiesState.editalActiveId) || null;
+}
+function setActiveEdital(id) {
+  studiesState.editalActiveId = id || "";
+  const active = activeEdital();
+  studiesState.editalAnalysis = active ? stripEditalId(active) : null;
+}
+
+function normalizeReviewTopics(raw) {
+  return (Array.isArray(raw) ? raw : []).map((t) => ({
+    id: (t && t.id) || makeId(),
+    subject: String((t && t.subject) || "Geral").trim(),
+    title: String((t && t.title) || "").trim(),
+    studyDate: String((t && t.studyDate) || today()),
+    cycleModel: String((t && t.cycleModel) || "classic"),
+    customIntervals: Array.isArray(t && t.customIntervals) ? t.customIntervals : [1, 7, 15, 30, 60],
+    reviews: Array.isArray(t && t.reviews) ? t.reviews.map((r, i) => ({
+      stage: (r && r.stage) || ("R" + ((r && r.dayOffset) || (i + 1))),
+      dayOffset: Number(r && r.dayOffset) || 1,
+      dueDate: String((r && r.dueDate) || ""),
+      done: Boolean(r && r.done),
+      completedAt: (r && r.completedAt) || null,
+      score: String((r && r.score) || ""),
+      notes: String((r && r.notes) || "")
+    })) : [],
+    notes: String((t && t.notes) || ""),
+    difficulty: String((t && t.difficulty) || "medium"),
+    createdAt: (t && t.createdAt) || new Date().toISOString()
+  })).filter((t) => t.title);
+}
+
+function normalizeEditalAnalysis(raw) {
+  if (!raw || !Array.isArray(raw.topics)) return null;
+  return {
+    banca: raw.banca ? String(raw.banca) : null,
+    examName: raw.examName ? String(raw.examName) : null,
+    summary: String(raw.summary || ""),
+    analyzedAt: Number(raw.analyzedAt) || Date.now(),
+    topics: raw.topics.map((t) => ({
+      subject: String((t && t.subject) || ""),
+      title: String((t && t.title) || ""),
+      priority: ["alta", "media", "baixa"].includes(t && t.priority) ? t.priority : "media",
+      reason: String((t && t.reason) || ""),
+      added: Boolean(t && t.added)
+    })).filter((t) => t.title && t.subject)
+  };
+}
+
+function studyStageTitle(key) {
+  return key === "conhecimento" ? "1. Conhecimento"
+    : key === "reconhecimento" ? "2. Reconhecimento"
+    : "3. Solidificação";
+}
+
+function studyStageIcon(key) {
+  return key === "conhecimento" ? "📘"
+    : key === "reconhecimento" ? "🔎"
+    : "🎯";
+}
+
+function studyStageProgress(t, key) {
+  const items = t.stages[key] || [];
+  return items.filter((i) => i.done).length + "/" + items.length;
+}
+
+function saveStudies() {
+  try { localStorage.setItem(STUDIES_STORAGE_KEY, JSON.stringify(studiesState)); }
+  catch (e) { console.warn("localStorage estudos cheio/quota:", e); }
+  syncStudiesToCloud();
+  syncPushRemindersSoon();
+  // O cartão de progresso do topo também conta tarefas de Estudos.
+  if (passwordReady) updateProgress();
+}
+
+function syncStudiesToCloud() {
+  if (!passwordReady || !fsDb) return;
+  if (!studiesHydrated) return deferCloudWrite(STUDIES_ROW_ID);
+  fsSet(STUDIES_ROW_ID, studiesState).catch((error) => console.error("Studies sync error:", error));
+}
+
+function pullStudiesFromCloud() {
+  if (!fsDb) return;
+  fsPullForApply(STUDIES_ROW_ID).then((data) => {
+    if (data) applyStudiesRemote(data);
+    studiesHydrated = true;
+  }).catch((error) => console.warn("Studies pull error:", error));
+}
+
+function applyStudiesRemote(data) {
+  studiesHydrated = true;
+  if (!data || !Array.isArray(data.tasks)) return;
+  if (isTypingNow()) { retryRemoteApplyLater("studies", () => applyStudiesRemote(data)); return; }
+  const incoming = normalizeStudies(data);
+  // soma assinatura simples: mantem apenas se o remoto for maior (simplificado p/ multi-device)
+  studiesState = incoming;
+  localStorage.setItem(STUDIES_STORAGE_KEY, JSON.stringify(studiesState));
+  if (currentView === "studies") renderStudies();
+  updateProgress();
+  renderCalendar();
+  syncPushRemindersSoon();
+}
+
+function listenToStudies() {
+  if (!fsDb) return;
+  return fsWatch(STUDIES_ROW_ID, (data) => {
+    if (data) applyStudiesRemote(data);
+    else studiesHydrated = true;
+  });
+}
+

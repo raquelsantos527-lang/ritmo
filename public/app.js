@@ -1,3 +1,4 @@
+// Arquivo gerado por scripts/build-app.js a partir de src/app/. Não edite aqui: edite src/app/ e rode `npm run build`.
 const STORAGE_KEY = "ritmo-tasks-v2";
 const FINANCE_CATEGORIES = ["Mercado", "Alimentação fora", "Transporte", "Casa", "Saúde", "Beleza", "Lazer", "Compras", "Educação", "Outros"];
 const BUDGET_THRESHOLDS = [80, 100];
@@ -5919,6 +5920,7 @@ let financeSaveTimer = null;
 function saveFinanceSoon() {
   clearTimeout(financeSaveTimer);
   financeSaveTimer = setTimeout(() => {
+    financeSaveTimer = null;
     saveFinance();
     renderFinanceSummary();
     updateFinanceNavCount();
@@ -9955,6 +9957,26 @@ async function restoreCloudBackup(manifest) {
   }
 }
 
+// Manda na hora o que ainda está esperando o intervalo de agrupamento (as
+// gravações esperam alguns milissegundos para juntar várias edições) e espera
+// as gravações em andamento terminarem. Usado antes de sair da conta: sem
+// isso, editar e tocar em "Sair" logo em seguida perdia a última alteração.
+async function flushCloudWrites() {
+  if (financeSaveTimer) {
+    clearTimeout(financeSaveTimer);
+    financeSaveTimer = null;
+    saveFinance();
+  }
+  if (cloudSyncTimeout) {
+    clearTimeout(cloudSyncTimeout);
+    cloudSyncTimeout = null;
+    if (stateHydrated && !isSyncingFromCloud && fsDb) {
+      fsSet(STATE_ROW_ID, { tasks, user_buckets: userBuckets, preferences: userPreferences, portraits: monthPortraits }).catch(() => {});
+    }
+  }
+  await Promise.allSettled([...docWriteChains.values()]);
+}
+
 function syncStateToCloud() {
   if (isSyncingFromCloud || !passwordReady || !fsDb) return;
   if (!stateHydrated) return deferCloudWrite(STATE_ROW_ID);
@@ -9962,6 +9984,7 @@ function syncStateToCloud() {
 
   clearTimeout(cloudSyncTimeout);
   cloudSyncTimeout = setTimeout(() => {
+    cloudSyncTimeout = null;
     fsSet(STATE_ROW_ID, { tasks, user_buckets: userBuckets, preferences: userPreferences, portraits: monthPortraits }).then(() => {
       updateSyncIndicator(true, "Sincronizado");
     }).catch(() => {
@@ -10394,6 +10417,7 @@ $("#listEmojiInput")?.addEventListener("input", (e) => {
 
 $("#passwordForm")?.addEventListener("submit", submitAuth);
 $("#logoutBtn")?.addEventListener("click", async () => {
+  await flushCloudWrites();
   const pending = pendingDocs();
   if (pending.size) {
     const names = [...pending].map((id) => SYNC_DOC_LABELS[id] || "Documento " + id).join(", ");
