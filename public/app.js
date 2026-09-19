@@ -2242,6 +2242,7 @@ function ensureFinanceExtras() {
   if (!financeState.budgets || typeof financeState.budgets !== "object") financeState.budgets = {};
   if (!financeState.budgetAlerts || typeof financeState.budgetAlerts !== "object") financeState.budgetAlerts = {};
   if (!Array.isArray(financeState.debts)) financeState.debts = [];
+  if (!Array.isArray(financeState.recurring)) financeState.recurring = [];
 }
 function checkBudgetAlerts() {
   ensureFinanceExtras();
@@ -2317,8 +2318,8 @@ function normalizeFinance(raw) {
         key: m.key,
         label: m.label || monthLabelFor(m.key),
         income: Number(m.income) || 0,
-        fixed: (Array.isArray(m.fixed) ? m.fixed : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), dueDay: normalizeDueDay(e.dueDay) })),
-        variable: (Array.isArray(m.variable) ? m.variable : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), category: FINANCE_CATEGORIES.includes(e.category) ? e.category : "" })),
+        fixed: (Array.isArray(m.fixed) ? m.fixed : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), dueDay: normalizeDueDay(e.dueDay), seriesId: String(e.seriesId || "") })),
+        variable: (Array.isArray(m.variable) ? m.variable : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), category: FINANCE_CATEGORIES.includes(e.category) ? e.category : "", seriesId: String(e.seriesId || "") })),
         goals: (Array.isArray(m.goals) ? m.goals : []).filter(Boolean),
         checklist: (Array.isArray(m.checklist) ? m.checklist : []).map((c) => ({ id: c.id || makeId(), title: String(c.title || ""), done: Boolean(c.done) })).filter((c) => c.title),
         description: String(m.description || "")
@@ -2349,7 +2350,8 @@ function normalizeFinance(raw) {
       reserves: (Array.isArray(inv.reserves) ? inv.reserves : []).map((r) => normalizeInvestment(r)),
       goals: Array.isArray(inv.goals) ? inv.goals.filter(Boolean) : []
     },
-    debts: normalizeDebts(raw.debts)
+    debts: normalizeDebts(raw.debts),
+    recurring: normalizeRecurring(raw.recurring)
   };
 }
 function defaultFinanceState() {
@@ -2372,7 +2374,8 @@ function defaultFinanceState() {
       reserves: [],
       goals: []
     },
-    debts: []
+    debts: [],
+    recurring: []
   };
   return state;
 }
@@ -2413,6 +2416,7 @@ function applyFinanceRemote(data) {
       investments: incoming.investments,
       budgets: incoming.budgets,
       debts: incoming.debts,
+      recurring: incoming.recurring,
       // Junta os alertas já disparados nos dois lados, para nenhum repetir.
       budgetAlerts: { ...(financeState.budgetAlerts || {}), ...incoming.budgetAlerts }
     });
@@ -2451,6 +2455,7 @@ function ensureCurrentMonth() {
     checklist: [],
     description: ""
   });
+  materializeRecurring(financeState.months[0]);
   saveFinance();
 }
 function nextMonthKeyOf(key) {
@@ -2477,9 +2482,10 @@ function addNextMonth() {
     description: ""
   });
   financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === nextKey);
+  const repeated = materializeRecurring(financeState.months[financeActiveMonthIndex]);
   saveFinance();
   renderFinance();
-  showToast(monthLabelFor(nextKey) + " adicionado.");
+  showToast(monthLabelFor(nextKey) + " adicionado." + (repeated ? ` ${repeated} ${repeated === 1 ? "gasto repetido entrou" : "gastos repetidos entraram"} sozinho${repeated === 1 ? "" : "s"}.` : ""));
 }
 
 let boardMonthKey = null;
@@ -5675,6 +5681,7 @@ function initStudiesEvents() {
 initStudiesEvents();
 initBeautyEvents();
 initDebts();
+initRepeatModal();
 initJurisPanel();
 initExamsPanel();
 $("#studiesSearchInput")?.addEventListener("input", (event) => {
@@ -5809,10 +5816,20 @@ function renderFinanceRows(kind) {
     tr.classList.toggle("overdue", Boolean(dueInfo && dueInfo.days < 0));
 
     const nameTd = document.createElement("td");
+    const badge = recurringBadge(entry, m);
     if (isMonthEditable(m)) {
-      nameTd.innerHTML = "<input class='fin-name-input' value='" + escapeHtml(entry.name) + "' placeholder='Descrição' />";
+      nameTd.innerHTML = "<div class='fin-name-wrap'><input class='fin-name-input' value='" + escapeHtml(entry.name) + "' placeholder='Descrição' />" +
+        "<button type='button' class='fin-repeat-btn" + (badge ? " on" : "") + "' title='Repetir nos próximos meses' aria-label='Repetir " + escapeHtml(entry.name || "gasto") + " nos próximos meses'>" +
+        (badge ? "↻ " + escapeHtml(badge) : "↻") + "</button></div>";
+      nameTd.querySelector(".fin-repeat-btn").addEventListener("click", () => openRepeatModal(kind, entry, m));
     } else {
       nameTd.textContent = entry.name || "—";
+      if (badge) {
+        const tag = document.createElement("span");
+        tag.className = "fin-repeat-tag";
+        tag.textContent = "↻ " + badge;
+        nameTd.appendChild(tag);
+      }
     }
 
     const valueTd = document.createElement("td");
@@ -5839,6 +5856,7 @@ function renderFinanceRows(kind) {
         dueInput.addEventListener("change", () => {
           entry.dueDay = normalizeDueDay(dueInput.value);
           dueInput.value = entry.dueDay || "";
+          syncRecurringFromEntry(entry);
           saveFinance();
           renderFinanceRows("fixed");
         });
@@ -5860,6 +5878,7 @@ function renderFinanceRows(kind) {
       select.innerHTML = "<option value=''>Sem categoria</option>" + FINANCE_CATEGORIES.map((c) => `<option${entry.category === c ? " selected" : ""}>${escapeHtml(c)}</option>`).join("");
       select.addEventListener("change", () => {
         entry.category = select.value;
+        syncRecurringFromEntry(entry);
         saveFinance();
         renderBudgets();
       });
@@ -5896,7 +5915,17 @@ function renderFinanceRows(kind) {
       del.title = "Excluir";
       del.innerHTML = "&times;";
       del.addEventListener("click", () => {
+        const rule = recurringRule(entry.seriesId);
+        if (rule && (!rule.endKey || rule.endKey > m.key)) {
+          // Gasto que se repete: pergunta se é só deste mês ou se para de vez.
+          if (confirm(`"${entry.name || "Este gasto"}" se repete nos próximos meses.\n\nOK: parar de repetir e tirar deste mês.\nCancelar: tirar só deste mês (continua nos próximos).`)) {
+            rule.endKey = previousMonthKeyOf(m.key);
+          } else {
+            rule.skip.push(m.key);
+          }
+        }
         m[kind] = m[kind].filter((e) => e.id !== entry.id);
+        pruneRecurring();
         saveFinance();
         renderFinance();
       });
@@ -5905,8 +5934,8 @@ function renderFinanceRows(kind) {
 
     if (isMonthEditable(m)) {
       const inputs = [nameTd.querySelector("input"), valueTd.querySelector("input")];
-      inputs[0].addEventListener("input", () => { entry.name = inputs[0].value; saveFinanceSoon(); });
-      inputs[1].addEventListener("input", () => { entry.value = parseMoney(inputs[1].value); saveFinanceSoon(); });
+      inputs[0].addEventListener("input", () => { entry.name = inputs[0].value; syncRecurringFromEntry(entry); saveFinanceSoon(); });
+      inputs[1].addEventListener("input", () => { entry.value = parseMoney(inputs[1].value); syncRecurringFromEntry(entry); saveFinanceSoon(); });
       inputs[1].addEventListener("blur", () => { inputs[1].value = moneyInputDisplay(entry.value); renderFinanceSummary(); });
     }
 
@@ -6097,6 +6126,182 @@ function deleteActiveInvestment() {
   closeInvestmentDetails();
   renderInvestments();
   renderFinanceSummary();
+}
+
+// ---- Finanças · Gastos que se repetem ----
+// Cada gasto repetido tem uma regra em financeState.recurring. Quando um mês
+// novo é criado (virada do mês ou "+ Novo mês"), as regras que cobrem aquele
+// mês viram gastos nele, já desmarcados como pagos. O id do gasto gerado é
+// "<regra>-<AAAA-MM>", então dois aparelhos criando o mesmo mês não duplicam.
+//   total = 0  → todo mês, até alguém parar;
+//   total = N  → parcelado: N meses a partir de startKey (parcela 1).
+function normalizeRecurring(raw) {
+  const key = (v) => (/^\d{4}-\d{2}$/.test(String(v || "")) ? String(v) : "");
+  return (Array.isArray(raw) ? raw : []).map((r) => ({
+    id: String((r && r.id) || makeId()),
+    kind: r && r.kind === "variable" ? "variable" : "fixed",
+    name: String((r && r.name) || "").slice(0, 160),
+    value: Math.max(0, Math.round((Number(r && r.value) || 0) * 100) / 100),
+    dueDay: normalizeDueDay(r && r.dueDay),
+    category: FINANCE_CATEGORIES.includes(r && r.category) ? r.category : "",
+    startKey: key(r && r.startKey),
+    fromKey: key(r && r.fromKey),
+    endKey: key(r && r.endKey),
+    total: Math.max(0, Math.min(120, Math.round(Number(r && r.total) || 0))),
+    skip: [...new Set((Array.isArray(r && r.skip) ? r.skip : []).map(key).filter(Boolean))].slice(-60)
+  })).filter((r) => r.startKey && r.fromKey);
+}
+function monthDiff(fromKey, toKey) {
+  const [ya, ma] = fromKey.split("-").map(Number);
+  const [yb, mb] = toKey.split("-").map(Number);
+  return (yb - ya) * 12 + (mb - ma);
+}
+function addMonthsToKey(key, n) {
+  const [y, m] = key.split("-").map(Number);
+  return monthKeyOf(new Date(y, m - 1 + n, 1));
+}
+function recurringRule(id) {
+  ensureFinanceExtras();
+  return id ? financeState.recurring.find((r) => r.id === id) || null : null;
+}
+function recurringCovers(rule, key) {
+  if (key < rule.fromKey || key < rule.startKey) return false;
+  if (rule.endKey && key > rule.endKey) return false;
+  if (rule.total && monthDiff(rule.startKey, key) >= rule.total) return false;
+  return !rule.skip.includes(key);
+}
+function recurringLastKey(rule) {
+  const byTotal = rule.total ? addMonthsToKey(rule.startKey, rule.total - 1) : "";
+  if (byTotal && rule.endKey) return byTotal < rule.endKey ? byTotal : rule.endKey;
+  return byTotal || rule.endKey;
+}
+// Rótulo mostrado ao lado do gasto: "3/10" (parcelado) ou "todo mês".
+function recurringBadge(entry, month) {
+  const rule = recurringRule(entry.seriesId);
+  if (!rule) return "";
+  if (rule.total) return `${monthDiff(rule.startKey, month.key) + 1}/${rule.total}`;
+  if (rule.endKey && month.key >= rule.endKey) return "";
+  return "todo mês";
+}
+// Cria no mês os gastos das regras que o cobrem. Devolve quantos criou.
+function materializeRecurring(month) {
+  ensureFinanceExtras();
+  if (!month) return 0;
+  let added = 0;
+  financeState.recurring.forEach((rule) => {
+    if (!recurringCovers(rule, month.key)) return;
+    const list = month[rule.kind];
+    if (list.some((e) => e.seriesId === rule.id)) return;
+    const entry = { id: rule.id + "-" + month.key, name: rule.name, value: rule.value, paid: false, seriesId: rule.id };
+    if (rule.kind === "fixed") entry.dueDay = rule.dueDay; else entry.category = rule.category;
+    list.push(entry);
+    added++;
+  });
+  return added;
+}
+// O gasto do mês mais recente foi editado: o próximo mês repete o valor novo.
+function syncRecurringFromEntry(entry) {
+  const rule = recurringRule(entry.seriesId);
+  if (!rule) return;
+  rule.name = entry.name;
+  rule.value = Number(entry.value) || 0;
+  if (rule.kind === "fixed") rule.dueDay = entry.dueDay || 0; else rule.category = entry.category || "";
+}
+// Tira regras que já terminaram e que nenhum gasto usa mais (mantém o estado enxuto).
+function pruneRecurring() {
+  const used = new Set();
+  financeState.months.forEach((m) => [...m.fixed, ...m.variable].forEach((e) => { if (e.seriesId) used.add(e.seriesId); }));
+  const latest = latestFinanceMonthKey();
+  financeState.recurring = financeState.recurring.filter((r) => {
+    const last = recurringLastKey(r);
+    return used.has(r.id) || !last || last > latest;
+  });
+}
+
+let repeatEditing = null; // { kind, entryId, monthKey }
+function openRepeatModal(kind, entry, month) {
+  const f = $("#finRepeatForm");
+  if (!f) return;
+  repeatEditing = { kind, entryId: entry.id, monthKey: month.key };
+  const rule = recurringRule(entry.seriesId);
+  const active = rule && (!rule.endKey || rule.endKey > month.key) && (!rule.total || monthDiff(rule.startKey, month.key) + 1 < rule.total);
+  $("#finRepeatName").textContent = entry.name || (kind === "fixed" ? "Gasto fixo" : "Gasto variável");
+  const mode = !rule ? "none" : rule.total ? "installments" : (active ? "monthly" : "none");
+  f.elements.namedItem("mode").value = mode;
+  f.elements.namedItem("total").value = rule && rule.total ? rule.total : 10;
+  f.elements.namedItem("current").value = rule && rule.total ? Math.max(1, monthDiff(rule.startKey, month.key) + 1) : 1;
+  updateRepeatPreview();
+  $("#finRepeatBackdrop").classList.remove("hidden");
+}
+function closeRepeatModal() {
+  $("#finRepeatBackdrop")?.classList.add("hidden");
+  repeatEditing = null;
+}
+function updateRepeatPreview() {
+  const f = $("#finRepeatForm");
+  if (!f || !repeatEditing) return;
+  const mode = f.elements.namedItem("mode").value;
+  const total = Math.max(2, Math.min(120, Math.round(Number(f.elements.namedItem("total").value) || 0)));
+  const current = Math.max(1, Math.min(total, Math.round(Number(f.elements.namedItem("current").value) || 1)));
+  $("#finRepeatInstallments").classList.toggle("hidden", mode !== "installments");
+  const key = repeatEditing.monthKey;
+  const label = (k) => monthLabelFor(k).replace(/^./, (c) => c.toLowerCase());
+  $("#finRepeatPreview").textContent = mode === "monthly"
+    ? `Entra sozinho em cada mês novo a partir de ${label(addMonthsToKey(key, 1))}, desmarcado como pago. Se o valor mudar, edite no mês mais recente: o seguinte repete o valor novo.`
+    : mode === "installments"
+      ? (current >= total
+        ? "Esta é a última parcela: nada se repete depois deste mês."
+        : `Parcela ${current} de ${total} neste mês. As outras ${total - current} entram sozinhas até ${label(addMonthsToKey(key, total - current))}.`)
+      : "Fica só neste mês.";
+}
+function submitRepeat(event) {
+  event.preventDefault();
+  if (!repeatEditing) return;
+  const f = event.currentTarget;
+  const month = financeState.months.find((m) => m.key === repeatEditing.monthKey);
+  const entry = month && month[repeatEditing.kind].find((e) => e.id === repeatEditing.entryId);
+  if (!entry || !isMonthEditable(month)) return closeRepeatModal();
+  ensureFinanceExtras();
+  const mode = f.elements.namedItem("mode").value;
+  let rule = recurringRule(entry.seriesId);
+  if (mode === "none") {
+    // Para de repetir depois deste mês; os meses anteriores ficam como estão.
+    if (rule) rule.endKey = month.key;
+    closeRepeatModal();
+    saveFinance();
+    renderFinance();
+    showToast("Este gasto não se repete mais nos próximos meses.");
+    return;
+  }
+  const total = mode === "installments" ? Math.max(2, Math.min(120, Math.round(Number(f.elements.namedItem("total").value) || 0))) : 0;
+  const current = mode === "installments" ? Math.max(1, Math.min(total, Math.round(Number(f.elements.namedItem("current").value) || 1))) : 1;
+  if (!rule) {
+    rule = { id: makeId(), kind: repeatEditing.kind, skip: [] };
+    financeState.recurring.push(rule);
+    entry.seriesId = rule.id;
+  }
+  Object.assign(rule, {
+    startKey: addMonthsToKey(month.key, -(current - 1)),
+    fromKey: rule.fromKey && rule.fromKey < month.key ? rule.fromKey : month.key,
+    endKey: "",
+    total
+  });
+  syncRecurringFromEntry(entry);
+  financeState.recurring = normalizeRecurring(financeState.recurring);
+  closeRepeatModal();
+  saveFinance();
+  renderFinance();
+  showToast(total ? `Parcelado: ${current}/${total} neste mês.` : "Vai se repetir todo mês.");
+}
+function initRepeatModal() {
+  const f = $("#finRepeatForm");
+  if (!f) return;
+  f.addEventListener("submit", submitRepeat);
+  f.addEventListener("change", updateRepeatPreview);
+  f.addEventListener("input", updateRepeatPreview);
+  $("#finRepeatClose")?.addEventListener("click", closeRepeatModal);
+  $("#finRepeatCancel")?.addEventListener("click", closeRepeatModal);
+  $("#finRepeatBackdrop")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeRepeatModal(); });
 }
 
 // ---- Finanças · Dívidas ----

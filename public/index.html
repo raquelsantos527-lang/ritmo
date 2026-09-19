@@ -1091,6 +1091,38 @@
       </section>
     </div>
 
+    <!-- Finanças: repetir gasto -->
+    <div class="modal-backdrop hidden" id="finRepeatBackdrop">
+      <section class="task-modal debt-modal" role="dialog" aria-modal="true" aria-labelledby="finRepeatName">
+        <div class="modal-header">
+          <div><p class="debt-pay-eyebrow">Repetir nos próximos meses</p><h2 id="finRepeatName">Gasto</h2></div>
+          <button class="icon-button" type="button" id="finRepeatClose" aria-label="Fechar">×</button>
+        </div>
+        <form id="finRepeatForm">
+          <div class="fin-repeat-options" role="radiogroup" aria-label="Como repetir">
+            <label class="debt-check"><input type="radio" name="mode" value="none" /> <span>Só neste mês</span></label>
+            <label class="debt-check"><input type="radio" name="mode" value="monthly" /> <span>Todo mês <small>(aluguel, assinatura, conta de luz)</small></span></label>
+            <label class="debt-check"><input type="radio" name="mode" value="installments" /> <span>Parcelado <small>(compra em várias vezes)</small></span></label>
+          </div>
+          <div class="form-grid hidden" id="finRepeatInstallments">
+            <label>Número de parcelas
+              <input name="total" type="number" min="2" max="120" inputmode="numeric" />
+            </label>
+            <label>Parcela deste mês
+              <input name="current" type="number" min="1" max="120" inputmode="numeric" />
+            </label>
+          </div>
+          <p class="debt-form-hint" id="finRepeatPreview"></p>
+          <div class="modal-actions">
+            <span></span>
+            <span></span>
+            <button class="secondary-button" type="button" id="finRepeatCancel">Cancelar</button>
+            <button class="primary-button fin-primary" type="submit">Salvar</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
     <div class="modal-backdrop hidden" id="financeBoardBackdrop">
       <section class="task-modal finance-board-modal" role="dialog" aria-modal="true" aria-labelledby="boardModalTitle">
         <div class="modal-header">
