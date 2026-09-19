@@ -1030,15 +1030,33 @@ function perfumeWeatherBand(temp) {
   if (temp >= 18) return { label: "temperatura amena", families: ["Floral", "Frutado", "Fougère", "Chipre", "Verde", "Amadeirado"] };
   return { label: "frio", families: ["Oriental / Âmbar", "Gourmand", "Amadeirado", "Couro", "Especiado"] };
 }
+// Temperatura usada para escolher o perfume: a média do dia de hoje, não a da
+// hora (de manhã cedo estaria sempre "frio", à tarde sempre "calor"). Ordem:
+// média informada pela previsão → média entre mínima e máxima → a de agora.
+function perfumeDayTemperature() {
+  if (!weatherData) return null;
+  const finite = (v) => (v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
+  const days = Array.isArray(weatherData.forecast) ? weatherData.forecast : [];
+  const day = days.find((f) => String(f.date || "").slice(0, 10) === today());
+  if (day) {
+    const min = finite(day.min);
+    const max = finite(day.max);
+    const mean = finite(day.mean);
+    if (mean !== null) return { temp: mean, min, max, fromDay: true };
+    if (min !== null && max !== null) return { temp: (min + max) / 2, min, max, fromDay: true };
+  }
+  const now = finite(weatherData.current && weatherData.current.temperature);
+  return now === null ? null : { temp: now, min: null, max: null, fromDay: false };
+}
 function perfumeSuggestions() {
-  const temp = weatherData && weatherData.current ? Number(weatherData.current.temperature) : NaN;
-  if (!Number.isFinite(temp)) return { temp: null, band: null, list: [] };
-  const band = perfumeWeatherBand(temp);
+  const day = perfumeDayTemperature();
+  if (!day) return { temp: null, band: null, list: [] };
+  const band = perfumeWeatherBand(day.temp);
   const list = beautyState.perfumes
     .filter((p) => band.families.includes(p.family))
     .sort((a, b) => (perfumeLastWorn(a) || "0").localeCompare(perfumeLastWorn(b) || "0"))
     .slice(0, 3);
-  return { temp, band, list };
+  return { temp: day.temp, min: day.min, max: day.max, fromDay: day.fromDay, band, list };
 }
 
 // ---- Render ----
@@ -1319,8 +1337,10 @@ function renderBeautyPerfumes() {
   const suggestionCard = suggestion.temp === null
     ? `<article class="beauty-card beauty-suggest"><h3>Sugestão pelo clima</h3><p class="beauty-muted">Busque sua cidade na previsão do tempo, na tela Hoje, para receber sugestões da sua coleção.</p></article>`
     : `<article class="beauty-card beauty-suggest">
-        <header class="beauty-card-head"><h3>Para hoje: ${Math.round(suggestion.temp)} °C, ${escapeHtml(suggestion.band.label)}</h3></header>
-        <p class="beauty-muted">Famílias que costumam funcionar: ${escapeHtml(suggestion.band.families.join(", "))}.</p>
+        <header class="beauty-card-head"><h3>Para hoje: ${suggestion.fromDay ? "média de " : ""}${Math.round(suggestion.temp)} °C, ${escapeHtml(suggestion.band.label)}</h3></header>
+        <p class="beauty-muted">${suggestion.fromDay && suggestion.min !== null && suggestion.max !== null
+          ? `Mínima de ${Math.round(suggestion.min)}° e máxima de ${Math.round(suggestion.max)}°. `
+          : suggestion.fromDay ? "" : "Temperatura de agora (a previsão do dia não está disponível). "}Famílias que costumam funcionar: ${escapeHtml(suggestion.band.families.join(", "))}.</p>
         ${suggestion.list.length ? `<ul class="beauty-list">${suggestion.list.map((p) => {
           const days = perfumeDaysSinceWorn(p);
           return `<li class="beauty-list-row"><div><strong>${escapeHtml(p.name)}</strong><small>${[p.brand, p.family, days === null ? "ainda não usado" : days === 0 ? "usado hoje" : `usado há ${days} ${days === 1 ? "dia" : "dias"}`].filter(Boolean).map(escapeHtml).join(" · ")}</small></div>${wearButton(p)}</li>`;

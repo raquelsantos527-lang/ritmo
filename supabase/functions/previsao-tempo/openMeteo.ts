@@ -121,6 +121,8 @@ export function shapeForecast(data: Json, location: Json) {
         date: date + "T12:00:00",
         min: d.temperature_2m_min?.[i] ?? null,
         max: d.temperature_2m_max?.[i] ?? null,
+        // Média do dia (usada na sugestão de perfume).
+        mean: d.temperature_2m_mean?.[i] ?? null,
         text: day.text,
         icon: day.icon,
         rainProbability: d.precipitation_probability_max?.[i] ?? null,
@@ -149,7 +151,7 @@ export async function getWeather(input: { city?: string; latitude?: number; long
   url.searchParams.set("latitude", String(place.latitude));
   url.searchParams.set("longitude", String(place.longitude));
   url.searchParams.set("current", "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,precipitation_probability");
-  url.searchParams.set("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max");
+  url.searchParams.set("daily", "weather_code,temperature_2m_mean,temperature_2m_max,temperature_2m_min,precipitation_probability_max");
   url.searchParams.set("timezone", "auto");
   url.searchParams.set("forecast_days", "5");
   return shapeForecast(await getJson(url), place.location);
