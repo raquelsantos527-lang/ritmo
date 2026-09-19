@@ -131,7 +131,6 @@ let passwordReady = false;
 // completar — foi exatamente isso que apagou as tarefas de estudo.
 let stateHydrated = false;
 let financeHydrated = false;
-let healthHydrated = false;
 let studiesHydrated = false;
 let beautyHydrated = false;
 let studyLibHydrated = false;
@@ -174,7 +173,6 @@ function retryRemoteApplyLater(key, apply) {
 function resetSyncGuards() {
   stateHydrated = false;
   financeHydrated = false;
-  healthHydrated = false;
   studiesHydrated = false;
   beautyHydrated = false;
   studyLibHydrated = false;
@@ -290,86 +288,20 @@ let financeState = (() => {
   return defaultFinanceState();
 })();
 
-// ===== Saúde =====
-const HEALTH_STORAGE_KEY = "ritmo-health-v1";
+// ===== Saúde (removida) =====
+// A tela saiu antes da v69 e o código em set/2026. O documento 3 continua na
+// nuvem, intacto, e segue nos backups diários; o app só não lê nem grava mais.
 const HEALTH_ROW_ID = 3;
+try { localStorage.removeItem("ritmo-health-v1"); } catch {}
 function studiesIAEndpoint() {
   return aiFunctionUrl("assistente-estudos");
 }
 const STUDIES_IA_ENDPOINT = studiesIAEndpoint();
-let healthJustEntered = false;
 // Precisa ser declarada aqui: renderFinance() lê esta variável, e ela só era
 // criada ao clicar em "Finanças" no menu. Quando renderFinance() rodava antes
 // disso (ex.: atualização vinda da nuvem), dava ReferenceError e a função
 // abortava no meio, deixando a aba sem atualizar.
 let financeJustEntered = false;
-let healthState = (() => {
-  try {
-    const stored = JSON.parse(localStorage.getItem(HEALTH_STORAGE_KEY) || "null");
-    if (stored) return normalizeHealth(stored);
-  } catch {}
-  return defaultHealthState();
-})();
-
-function defaultHealthState() {
-  return {
-    calMeta: 2100,
-    weightLog: [],
-    foods: [],
-    exercises: [],
-    chat: []
-  };
-}
-function normalizeHealth(raw) {
-  return {
-    calMeta: Number(raw.calMeta) || 2100,
-    weightLog: (Array.isArray(raw.weightLog) ? raw.weightLog : []).map((w) => ({ date: String(w.date || ""), kg: Number(w.kg) || 0 })).filter((w) => w.kg > 0),
-    foods: (Array.isArray(raw.foods) ? raw.foods : []).map((f) => ({ id: f.id || makeId(), date: String(f.date || ""), name: String(f.name || ""), kcal: Number(f.kcal) || 0, protein: Number(f.protein) || 0, carbs: Number(f.carbs) || 0, fat: Number(f.fat) || 0, time: String(f.time || "") })).filter((f) => f.name),
-    exercises: (Array.isArray(raw.exercises) ? raw.exercises : []).map((ex) => ({ id: ex.id || makeId(), date: String(ex.date || ""), name: String(ex.name || ""), minutes: Number(ex.minutes) || 0, kcal: Number(ex.kcal) || 0, time: String(ex.time || "") })).filter((ex) => ex.name),
-    chat: (Array.isArray(raw.chat) ? raw.chat : []).filter((m) => m && m.role && m.content),
-    pendingFood: (raw.pendingFood && raw.pendingFood.name) ? {
-      name: String(raw.pendingFood.name || ""),
-      kcal: Number(raw.pendingFood.kcal) || 0,
-      protein: Number(raw.pendingFood.protein) || 0,
-      carbs: Number(raw.pendingFood.carbs) || 0,
-      fat: Number(raw.pendingFood.fat) || 0
-    } : null
-  };
-}
-function saveHealth() {
-  try { localStorage.setItem(HEALTH_STORAGE_KEY, JSON.stringify(healthState)); }
-  catch (e) { console.warn("localStorage saúde cheio/quota:", e); }
-  syncHealthToCloud();
-}
-function syncHealthToCloud() {
-  if (!passwordReady || !fsDb) return;
-  if (!healthHydrated) return deferCloudWrite(HEALTH_ROW_ID);
-  fsSet(HEALTH_ROW_ID, healthState).catch((error) => console.warn("Health sync error:", error));
-}
-function pullHealthFromCloud() {
-  if (!fsDb) return;
-  fsPullForApply(HEALTH_ROW_ID).then((data) => {
-    if (data) applyHealthRemote(data);
-    healthHydrated = true;
-  }).catch((error) => console.warn("Health pull error:", error));
-}
-function applyHealthRemote(data) {
-  healthHydrated = true;
-  if (!data) return;
-  if (isTypingNow()) { retryRemoteApplyLater("health", () => applyHealthRemote(data)); return; }
-  healthState = normalizeHealth(data);
-  localStorage.setItem(HEALTH_STORAGE_KEY, JSON.stringify(healthState));
-  if (currentView === "health") {
-    renderRitmoSaudeModule();
-  }
-}
-function listenToHealth() {
-  if (!fsDb) return;
-  return fsWatch(HEALTH_ROW_ID, (data) => {
-    if (data) applyHealthRemote(data);
-    else healthHydrated = true;
-  });
-}
 
 /* ============================= ESTUDOS ============================= */
 const STUDIES_STORAGE_KEY = "ritmo-studies-v1";
@@ -3772,494 +3704,17 @@ function renderFinance() {
   renderArchive();
 }
 
-// ==================== Saúde ====================
-function healthNavCountEl() {
-  return $("#healthCount");
-}
-function updateHealthNavCount() {
-  const el = healthNavCountEl();
-  if (el) {
-    const count = healthState.foods.length;
-    el.textContent = count;
-    el.dataset.empty = String(count === 0);
-  }
-}
-
-function renderHealth() {
-  if (!passwordReady) return;
-  if (currentView !== "health") return;
-  const section = $("#healthSection");
-  if (!section) return;
-  section.classList.remove("hidden");
-  updateHealthNavCount();
-
-  if (healthJustEntered) {
-    healthJustEntered = false;
-    pullHealthFromCloud();
-  }
-
-  renderRitmoSaudeModule();
-}
-
+// ==================== Utilitários de data e arquivo ====================
 function todayKey() {
   const d = new Date();
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
   return d.getFullYear() + "-" + mm + "-" + dd;
 }
-
-function renderWeight() {
-  const logs = healthState.weightLog.slice().sort((a, b) => a.date.localeCompare(b.date));
-  const nowEl = $("#weightNow");
-  const deltaEl = $("#weightDelta");
-  const clearBtn = $("#weightClearBtn");
-  if (clearBtn) clearBtn.hidden = !logs.length;
-  if (!logs.length) {
-    if (nowEl) nowEl.textContent = "— kg";
-    if (deltaEl) deltaEl.textContent = "Registre seu peso para acompanhar.";
-    return;
-  }
-  const last = logs[logs.length - 1];
-  if (nowEl) nowEl.textContent = String(last.kg).replace(".", ",") + " kg";
-  // Delta comparado com a última pesagem em um dia diferente (mudança recente)
-  let diff = 0;
-  for (let i = logs.length - 2; i >= 0; i--) {
-    if (logs[i].date !== last.date) { diff = last.kg - logs[i].kg; break; }
-  }
-  const deltaText = logs.length > 1 && diff !== 0
-    ? (diff < 0 ? "▼ " : "▲ ") + Math.abs(diff).toFixed(1).replace(".", ",") + " kg"
-    : (logs.length > 1 ? "± 0,0 kg" : "Primeira pesagem");
-  if (deltaEl) {
-    deltaEl.textContent = deltaText;
-    deltaEl.className = "health-delta " + (diff < 0 ? "down" : "up");
-  }
-
-  // Gráfico SVG — 1 ponto por dia, últimos 42 dias (6 semanas)
-  const chart = $("#weightChart");
-  const labelsEl = $("#weightChartLabels");
-  if (!chart) return;
-  const byDay = new Map();
-  logs.forEach((w) => { byDay.set(w.date, w.kg); });
-  const days = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0])).slice(-42);
-  const recent = days.map((d) => ({ date: d[0], kg: d[1] }));
-  if (recent.length < 1) return;
-  const W = 300, H = 100, pad = 8;
-  const kgs = recent.map((w) => w.kg);
-  const min = Math.min(...kgs) - 0.6;
-  const max = Math.max(...kgs) + 0.6;
-  const range = (max - min) || 1;
-  const pts = recent.map((w, i) => {
-    const x = pad + (i / (recent.length - 1 || 1)) * (W - pad * 2);
-    const y = H - pad - ((w.kg - min) / range) * (H - pad * 2);
-    return [x, y];
-  });
-  const line = pts.map((p) => p[0] + "," + p[1]).join(" ");
-  const area = line + " " + (W - pad) + "," + H + " " + pad + "," + H;
-  chart.innerHTML =
-    '<polyline points="' + line + '" fill="none" stroke="#4f46e5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' +
-    '<polyline points="' + area + '" fill="#eeecfd" stroke="none" opacity="0.6"/>';
-  if (recent.length) {
-    chart.innerHTML += '<circle cx="' + pts[pts.length - 1][0] + '" cy="' + pts[pts.length - 1][1] + '" r="4" fill="#4f46e5"/>';
-  }
-  if (labelsEl) {
-    labelsEl.innerHTML = "";
-    const step = Math.max(1, Math.floor(recent.length / 4));
-    recent.forEach((w, i) => {
-      if (i % step === 0 || i === recent.length - 1) {
-        const span = document.createElement("span");
-        span.textContent = formatShortDate(w.date);
-        labelsEl.appendChild(span);
-      }
-    });
-  }
-}
-
 function formatShortDate(dateStr) {
   const d = new Date(dateStr + "T12:00:00");
   if (isNaN(d)) return dateStr;
   return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(d).replace(".", "");
-}
-
-function foodsToday() {
-  const k = todayKey();
-  return healthState.foods.filter((f) => f.date === k);
-}
-function renderCalories() {
-  const metaInput = $("#calMetaInput");
-  if (metaInput && document.activeElement !== metaInput) metaInput.value = healthState.calMeta;
-  const today = foodsToday();
-  const kcal = today.reduce((sum, f) => sum + (f.kcal || 0), 0);
-  const protein = today.reduce((s, f) => s + (f.protein || 0), 0);
-  const carbs = today.reduce((s, f) => s + (f.carbs || 0), 0);
-  const fat = today.reduce((s, f) => s + (f.fat || 0), 0);
-  const burned = exercisesToday().reduce((sum, ex) => sum + (ex.kcal || 0), 0);
-  const meta = healthState.calMeta || 2100;
-  document.getElementById("calNow").textContent = kcal;
-  const remainingEl = document.getElementById("calRemaining");
-  if (remainingEl) remainingEl.textContent = (meta - kcal + burned) + " kcal";
-  const burnedEl = document.getElementById("calBurned");
-  if (burnedEl) burnedEl.textContent = burned > 0 ? ("🔥 " + burned + " kcal queimadas no treino") : "";
-  const ring = document.getElementById("calRing");
-  if (ring) {
-    const pct = meta > 0 ? Math.min(100, Math.round((kcal / meta) * 100)) : 0;
-    ring.style.background = "conic-gradient(#f4a35f 0 " + pct + "%, #fdf0e2 " + pct + "% 100%)";
-  }
-  const macros = macroTargets(meta);
-  document.getElementById("fillProtein").style.width = proteinPct(protein, macros.protein) + "%";
-  document.getElementById("valProtein").textContent = protein + "/" + macros.protein + "g";
-  document.getElementById("fillCarbs").style.width = proteinPct(carbs, macros.carbs) + "%";
-  document.getElementById("valCarbs").textContent = carbs + "/" + macros.carbs + "g";
-  document.getElementById("fillFat").style.width = proteinPct(fat, macros.fat) + "%";
-  document.getElementById("valFat").textContent = fat + "/" + macros.fat + "g";
-}
-function macroTargets(metaKcal) {
-  const kcal = metaKcal > 0 ? metaKcal : 2100;
-  // Divisão: proteína 30%, carboidrato 45%, gordura 25%
-  return {
-    protein: Math.round((kcal * 0.30) / 4),
-    carbs: Math.round((kcal * 0.45) / 4),
-    fat: Math.round((kcal * 0.25) / 9)
-  };
-}
-function proteinPct(v, target) {
-  return target > 0 ? Math.min(100, Math.round((v / target) * 100)) : 0;
-}
-function renderFoodLog() {
-  const wrap = document.getElementById("foodLog");
-  if (!wrap) return;
-  const today = foodsToday();
-  wrap.innerHTML = "";
-  if (!today.length) {
-    wrap.innerHTML = "<p class='food-empty'>Nenhuma refeição registrada hoje.</p>";
-    return;
-  }
-  today.forEach((f) => {
-    const row = document.createElement("div");
-    row.className = "food-item";
-    const info = document.createElement("div");
-    const name = document.createElement("span");
-    name.className = "food-name";
-    name.textContent = f.name;
-    const time = document.createElement("span");
-    time.className = "food-time";
-    time.textContent = f.time || "";
-    info.appendChild(name);
-    info.appendChild(time);
-    const right = document.createElement("div");
-    right.className = "food-right";
-    const kcal = document.createElement("span");
-    kcal.className = "food-kcal";
-    kcal.textContent = (f.kcal || 0) + " kcal";
-    right.appendChild(kcal);
-    const del = document.createElement("button");
-    del.className = "food-del";
-    del.textContent = "×";
-    del.title = "Remover refeição";
-    del.setAttribute("aria-label", "Remover " + f.name);
-    del.addEventListener("click", () => deleteFood(f.id, f.name));
-    right.appendChild(del);
-    row.appendChild(info);
-    row.appendChild(right);
-    wrap.appendChild(row);
-  });
-}
-
-function deleteFood(id, name) {
-  if (!confirm("Remover \"" + (name || "esta refeição") + "\" do log de hoje?")) return;
-  healthState.foods = healthState.foods.filter((f) => f.id !== id);
-  saveHealth();
-  renderFoodLog();
-  renderCalories();
-  updateHealthNavCount();
-  showToast("Refeição removida.");
-}
-
-// ==================== Exercícios ====================
-// MET (Equivalente Metabólico) de cada atividade — usado para estimar
-// kcal queimadas: kcal = MET * peso(kg) * horas.
-const EXERCISE_METS = {
-  "Caminhada": 3.5,
-  "Caminhada rápida": 4.5,
-  "Corrida": 8,
-  "Bicicleta": 7.5,
-  "Musculação": 5,
-  "Natação": 6,
-  "Yoga": 2.5,
-  "Dança": 4.5,
-  "HIIT": 8.5,
-  "Futebol": 7
-};
-
-function lastWeightKg() {
-  const logs = healthState.weightLog;
-  if (!logs.length) return 70;
-  return logs.slice().sort((a, b) => a.date.localeCompare(b.date))[logs.length - 1].kg || 70;
-}
-
-function estimateExerciseKcal(name, minutes) {
-  const met = EXERCISE_METS[name] || 5;
-  const hours = (Number(minutes) || 0) / 60;
-  return Math.round(met * lastWeightKg() * hours);
-}
-
-function exercisesToday() {
-  const k = todayKey();
-  return healthState.exercises.filter((ex) => ex.date === k);
-}
-
-function renderExerciseChips() {
-  const wrap = document.getElementById("exerciseChips");
-  if (!wrap || wrap.dataset.rendered) return;
-  wrap.innerHTML = "";
-  Object.keys(EXERCISE_METS).forEach((name) => {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "exercise-chip";
-    chip.textContent = name;
-    chip.addEventListener("click", () => {
-      const nameInput = document.getElementById("exerciseNameInput");
-      if (nameInput) nameInput.value = name;
-      wrap.querySelectorAll(".exercise-chip").forEach((c) => c.classList.remove("active"));
-      chip.classList.add("active");
-    });
-    wrap.appendChild(chip);
-  });
-  wrap.dataset.rendered = "true";
-}
-
-function renderExercises() {
-  renderExerciseChips();
-  const wrap = document.getElementById("exerciseLog");
-  if (!wrap) return;
-  const today = exercisesToday();
-  const totalMinutes = today.reduce((s, ex) => s + (ex.minutes || 0), 0);
-  const totalKcal = today.reduce((s, ex) => s + (ex.kcal || 0), 0);
-  const summaryEl = document.getElementById("exerciseSummary");
-  if (summaryEl) {
-    summaryEl.textContent = today.length
-      ? totalMinutes + " min · " + totalKcal + " kcal queimadas hoje"
-      : "Nenhum exercício registrado hoje.";
-  }
-  wrap.innerHTML = "";
-  if (!today.length) return;
-  today.forEach((ex) => {
-    const row = document.createElement("div");
-    row.className = "food-item";
-    const info = document.createElement("div");
-    const name = document.createElement("span");
-    name.className = "food-name";
-    name.textContent = ex.name;
-    const time = document.createElement("span");
-    time.className = "food-time";
-    time.textContent = (ex.time || "") + " · " + ex.minutes + " min";
-    info.appendChild(name);
-    info.appendChild(time);
-    const right = document.createElement("div");
-    right.className = "food-right";
-    const kcal = document.createElement("span");
-    kcal.className = "food-kcal";
-    kcal.textContent = (ex.kcal || 0) + " kcal";
-    right.appendChild(kcal);
-    const del = document.createElement("button");
-    del.className = "food-del";
-    del.textContent = "×";
-    del.title = "Remover exercício";
-    del.setAttribute("aria-label", "Remover " + ex.name);
-    del.addEventListener("click", () => deleteExercise(ex.id, ex.name));
-    right.appendChild(del);
-    row.appendChild(info);
-    row.appendChild(right);
-    wrap.appendChild(row);
-  });
-}
-
-function addExercise() {
-  const nameInput = document.getElementById("exerciseNameInput");
-  const minutesInput = document.getElementById("exerciseMinutesInput");
-  const name = (nameInput && nameInput.value.trim()) || "";
-  const minutes = parseInt(minutesInput && minutesInput.value, 10);
-  if (!name || !minutes || minutes <= 0) {
-    showToast("Informe a atividade e a duração em minutos.");
-    return;
-  }
-  const kcal = estimateExerciseKcal(name, minutes);
-  healthState.exercises.push({
-    id: makeId(), date: todayKey(), name, minutes, kcal,
-    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
-  });
-  if (nameInput) nameInput.value = "";
-  if (minutesInput) minutesInput.value = "";
-  const wrap = document.getElementById("exerciseChips");
-  if (wrap) wrap.querySelectorAll(".exercise-chip").forEach((c) => c.classList.remove("active"));
-  saveHealth();
-  renderExercises();
-  renderCalories();
-  showToast(name + " · " + minutes + " min · " + kcal + " kcal queimadas");
-}
-
-function deleteExercise(id, name) {
-  if (!confirm("Remover \"" + (name || "este exercício") + "\" do log de hoje?")) return;
-  healthState.exercises = healthState.exercises.filter((ex) => ex.id !== id);
-  saveHealth();
-  renderExercises();
-  renderCalories();
-  showToast("Exercício removido.");
-}
-function renderChat() {
-  const body = document.getElementById("chatBody");
-  if (!body) return;
-  body.innerHTML = "";
-  if (!healthState.chat.length) {
-    const placeholder = document.createElement("div");
-    placeholder.className = "msg ai";
-    placeholder.innerHTML = "Olá! Eu sou o assistente de alimentação do Ritmo. Registre suas refeições e me pergunte o que quiser — posso estimar calorias, sugerir refeições e analisar seu dia.";
-    body.appendChild(placeholder);
-    return;
-  }
-  healthState.chat.forEach((m) => {
-    const div = document.createElement("div");
-    div.className = "msg " + (m.role === "user" ? "user" : "ai");
-    if (m.image) {
-      const img = document.createElement("img");
-      img.src = m.image;
-      img.className = "chat-msg-img";
-      img.alt = "foto de refeição";
-      div.appendChild(img);
-    }
-    div.appendChild(document.createTextNode(m.content));
-    body.appendChild(div);
-  });
-
-  if (healthState.pendingFood) {
-    const pf = healthState.pendingFood;
-    const card = document.createElement("div");
-    card.className = "msg ai pending-food";
-    const title = document.createElement("div");
-    title.className = "pf-title";
-    title.appendChild(document.createTextNode(pf.name));
-    const detail = document.createElement("div");
-    detail.className = "pf-detail";
-    detail.appendChild(document.createTextNode(
-      "≈ " + (pf.kcal || 0) + " kcal · P " + (pf.protein || 0) + " · C " + (pf.carbs || 0) + " · G " + (pf.fat || 0)
-    ));
-    const q = document.createElement("div");
-    q.className = "pf-question";
-    q.appendChild(document.createTextNode("Adicionar ao log de hoje?"));
-    const actions = document.createElement("div");
-    actions.className = "pf-actions";
-    const okBtn = document.createElement("button");
-    okBtn.className = "pf-confirm";
-    okBtn.textContent = "Sim, adicionar";
-    okBtn.addEventListener("click", () => confirmPendingFood());
-    const noBtn = document.createElement("button");
-    noBtn.className = "pf-decline";
-    noBtn.textContent = "Não";
-    noBtn.addEventListener("click", () => declinePendingFood());
-    actions.appendChild(okBtn);
-    actions.appendChild(noBtn);
-    card.appendChild(title);
-    card.appendChild(detail);
-    card.appendChild(q);
-    card.appendChild(actions);
-    body.appendChild(card);
-  }
-
-  body.scrollTop = body.scrollHeight;
-}
-
-function confirmPendingFood() {
-  const pf = healthState.pendingFood;
-  if (!pf) return;
-  healthState.foods.push({
-    id: makeId(),
-    date: todayKey(),
-    name: pf.name,
-    kcal: pf.kcal,
-    protein: pf.protein,
-    carbs: pf.carbs,
-    fat: pf.fat,
-    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
-  });
-  healthState.chat.push({
-    role: "assistant",
-    content: "Registrado: " + pf.name + " (~" + (pf.kcal || 0) + " kcal). Bom apetite! 🍽"
-  });
-  healthState.pendingFood = null;
-  saveHealth();
-  renderFoodLog();
-  renderCalories();
-  updateHealthNavCount();
-  renderChat();
-}
-
-function declinePendingFood() {
-  healthState.pendingFood = null;
-  healthState.chat.push({ role: "assistant", content: "Ok, não vou registrar dessa vez." });
-  saveHealth();
-  renderChat();
-}
-
-function addWeight() {
-  const input = $("#weightInput");
-  const kg = parseFloat(input.value);
-  if (!kg || kg <= 0) return;
-  const k = todayKey();
-  const idx = healthState.weightLog.findIndex((w) => w.date === k);
-  if (idx >= 0) healthState.weightLog[idx] = { date: k, kg };
-  else healthState.weightLog.push({ date: k, kg });
-  input.value = "";
-  saveHealth();
-  renderWeight();
-  showToast("Peso de hoje: " + String(kg).replace(".", ",") + " kg");
-}
-
-function deleteWeight() {
-  const k = todayKey();
-  const idx = healthState.weightLog.findIndex((w) => w.date === k);
-  if (idx < 0) return;
-  if (!confirm("Remover o peso registrado hoje?")) return;
-  healthState.weightLog.splice(idx, 1);
-  saveHealth();
-  renderWeight();
-  showToast("Peso removido.");
-}
-function parsePastedFood(text) {
-  const source = String(text || "").trim();
-  const number = "([0-9]+(?:[.,][0-9]+)?)";
-  const value = (pattern) => {
-    const match = source.match(pattern);
-    return match ? Math.round(Number(match[1].replace(",", ".")) || 0) : 0;
-  };
-  const kcal = value(new RegExp(number + "\\s*kcal", "i"));
-  const protein = value(new RegExp("(?:prote[ií]nas?|p)\\s*[:=-]?\\s*" + number + "\\s*g", "i"));
-  const carbs = value(new RegExp("(?:carboidratos?|carbs?|c)\\s*[:=-]?\\s*" + number + "\\s*g", "i"));
-  const fat = value(new RegExp("(?:gorduras?|lip[ií]deos?|g)\\s*[:=-]?\\s*" + number + "\\s*g", "i"));
-  const named = source.match(/(?:nome|refei[cç][aã]o)\s*[:=-]\s*([^\n|]+)/i);
-  const firstLine = source.split(/\r?\n|\|/)[0].trim();
-  const name = (named ? named[1] : firstLine)
-    .replace(/\s*[—-]?\s*"?\d+[\d.,]*\s*kcal.*$/i, "")
-    .trim()
-    .replace(/^[-*]\s*/, "") || "Refeição";
-  return kcal > 0 ? { name, kcal, protein, carbs, fat } : null;
-}
-
-function addFoodToLog(food) {
-  healthState.foods.push({
-    id: makeId(), date: todayKey(), name: food.name, kcal: food.kcal,
-    protein: food.protein, carbs: food.carbs, fat: food.fat,
-    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
-  });
-  saveHealth();
-  renderFoodLog();
-  renderCalories();
-  updateHealthNavCount();
-  showToast(food.name + " · " + food.kcal + " kcal");
-}
-
-function addFood() {
-  const food = parsePastedFood($("#foodInput")?.value || "");
-  if (!food) return showToast("Cole os dados com as calorias em kcal.");
-  addFoodToLog(food);
 }
 function fileToDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -4269,612 +3724,6 @@ function fileToDataUrl(file) {
     reader.readAsDataURL(file);
   });
 }
-
-// Redimensiona a imagem para caber em maxDim px e retorna { thumbDataUrl }.
-// Usa a própria imagem como "cheia" e gera um thumbnail pequeno para
-// armazenar/visualizar, evitando estourar o localStorage e o Supabase.
-function downscaleImage(file, maxDim) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => {
-      let w = img.width;
-      let h = img.height;
-      const scale = Math.min(1, maxDim / Math.max(w, h));
-      w = Math.max(1, Math.round(w * scale));
-      h = Math.max(1, Math.round(h * scale));
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d");
-      ctx.drawImage(img, 0, 0, w, h);
-      let thumbDataUrl;
-      try {
-        thumbDataUrl = canvas.toDataURL("image/jpeg", 0.7);
-      } catch (e) {
-        thumbDataUrl = null;
-      }
-      resolve({ thumbDataUrl, width: img.width, height: img.height });
-    };
-    img.onerror = () => reject(new Error("Não foi possível ler a imagem"));
-    img.src = URL.createObjectURL(file);
-  });
-}
-
-function chatSend() {
-  const input = $("#chatInput");
-  const text = input ? input.value.trim() : "";
-  if (!text) return;
-  healthState.chat.push({ role: "user", content: text });
-  const food = parsePastedFood(text);
-  if (food) {
-    addFoodToLog(food);
-    healthState.chat.push({ role: "assistant", content: "Registrado no log de hoje: " + food.name + " · " + food.kcal + " kcal." });
-    input.value = "";
-  } else {
-    healthState.chat.push({ role: "assistant", content: "Não encontrei as calorias. Cole os dados no formato: nome · 500 kcal · Proteínas: 30 g · Carboidratos: 40 g · Gorduras: 15 g." });
-  }
-  saveHealth();
-  renderChat();
-}
-function initHealthEvents() {
-  const saveW = $("#weightSaveBtn");
-  if (saveW) saveW.addEventListener("click", addWeight);
-  const wInput = $("#weightInput");
-  if (wInput) wInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addWeight(); });
-  const wClear = $("#weightClearBtn");
-  if (wClear) wClear.addEventListener("click", deleteWeight);
-  const send = $("#chatSendBtn");
-  if (send) send.addEventListener("click", chatSend);
-  const chat = $("#chatInput");
-  if (chat) chat.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); chatSend(); } });
-  const metaInput = $("#calMetaInput");
-  if (metaInput) metaInput.addEventListener("change", () => {
-    const v = parseInt(metaInput.value, 10);
-    if (v > 0) { healthState.calMeta = v; saveHealth(); renderCalories(); }
-  });
-  const foodAddBtn = $("#foodAddBtn");
-  if (foodAddBtn) foodAddBtn.addEventListener("click", addFood);
-  const foodInput = $("#foodInput");
-  if (foodInput) foodInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addFood(); });
-
-  const addExerciseBtn = $("#exerciseAddBtn");
-  if (addExerciseBtn) addExerciseBtn.addEventListener("click", addExercise);
-  const exMinutesInput = $("#exerciseMinutesInput");
-  if (exMinutesInput) exMinutesInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addExercise(); });
-}
-initHealthEvents();
-
-// ==================== Scanner de refeição (Gemini via Edge Function) ====================
-const HEALTH_IA_ENDPOINT = aiFunctionUrl("assistente-saude");
-// Mantidos apenas para o bloco legado abaixo, que não é usado pelo layout atual.
-const OLLAMA_URL = "";
-const OLLAMA_MODEL = "";
-let foodScannerImage = null;
-let foodScannerStream = null;
-
-function setFoodScannerStatus(message, isError = false) {
-  const status = $("#foodScannerStatus");
-  if (!status) return;
-  status.textContent = message;
-  status.classList.toggle("error", isError);
-}
-
-function stopFoodScannerCamera() {
-  if (foodScannerStream) {
-    foodScannerStream.getTracks().forEach((track) => track.stop());
-    foodScannerStream = null;
-  }
-  const video = $("#foodCameraVideo");
-  const actions = $("#foodCameraActions");
-  if (video) video.hidden = true;
-  if (actions) actions.classList.add("hidden");
-}
-
-function setFoodScannerImage(dataUrl) {
-  foodScannerImage = dataUrl;
-  const preview = $("#foodImagePreview");
-  const video = $("#foodCameraVideo");
-  const placeholder = $("#foodScannerPlaceholder");
-  const analyze = $("#foodAnalyzeBtn");
-  if (preview) {
-    preview.src = dataUrl;
-    preview.hidden = false;
-  }
-  if (video) video.hidden = true;
-  if (placeholder) placeholder.hidden = true;
-  if (analyze) analyze.disabled = false;
-  $("#foodScannerResult")?.classList.add("hidden");
-  setFoodScannerStatus("Imagem pronta para análise.");
-}
-
-function renderFoodScannerResult(result) {
-  const macros = result.macronutrientes || {};
-  $("#foodResultName").textContent = result.refeicao || "Refeição analisada";
-  $("#foodResultCalories").textContent = Number(result.calorias_totais || 0).toLocaleString("pt-BR");
-  $("#foodResultProtein").textContent = (macros.proteina || 0) + "g";
-  $("#foodResultCarbs").textContent = (macros.carboidratos || 0) + "g";
-  $("#foodResultFat").textContent = (macros.gorduras || 0) + "g";
-
-  const items = $("#foodResultItems");
-  items.replaceChildren();
-  (Array.isArray(result.itens) ? result.itens : []).forEach((item) => {
-    const row = document.createElement("div");
-    row.className = "food-result-item";
-    const info = document.createElement("span");
-    const name = document.createElement("b");
-    name.textContent = item.nome || "Item";
-    const amount = document.createElement("small");
-    amount.textContent = item.quantidade || "";
-    info.appendChild(name);
-    info.appendChild(amount);
-    const calories = document.createElement("strong");
-    calories.textContent = (item.calorias || 0) + " kcal";
-    row.appendChild(info);
-    row.appendChild(calories);
-    items.appendChild(row);
-  });
-
-  $("#foodResultTip").textContent = result.dica_saudavel || "Os valores são estimativas e podem variar conforme a porção e o preparo.";
-  $("#foodScannerResult").classList.remove("hidden");
-}
-
-function addAnalyzedFood(result) {
-  const macros = result.macronutrientes || {};
-  const name = String(result.refeicao || "Refeição analisada");
-  healthState.foods.push({
-    id: makeId(),
-    date: todayKey(),
-    name,
-    kcal: Math.round(Number(result.calorias_totais) || 0),
-    protein: Math.round(Number(macros.proteina) || 0),
-    carbs: Math.round(Number(macros.carboidratos) || 0),
-    fat: Math.round(Number(macros.gorduras) || 0),
-    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
-  });
-  saveHealth();
-  renderFoodLog();
-  renderCalories();
-  updateHealthNavCount();
-  showToast(name + " adicionada ao diário.");
-}
-
-async function analyzeFoodWithOllama() {
-  if (!foodScannerImage) return;
-  const button = $("#foodAnalyzeBtn");
-  if (button) button.disabled = true;
-  setFoodScannerStatus("Ollama está analisando a refeição...");
-  $("#foodScannerResult")?.classList.add("hidden");
-
-  try {
-    const response = await fetch(OLLAMA_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: OLLAMA_MODEL,
-        stream: false,
-        format: "json",
-        messages: [{
-          role: "user",
-          content: "Analise esta imagem de comida. Identifique os alimentos, estime as porções, calorias e macronutrientes. Responda somente com JSON válido neste formato: {\"refeicao\":\"Nome\",\"calorias_totais\":500,\"macronutrientes\":{\"proteina\":30,\"carboidratos\":55,\"gorduras\":18},\"itens\":[{\"nome\":\"Arroz\",\"calorias\":200,\"quantidade\":\"150 g\"}],\"dica_saudavel\":\"Dica curta\"}. Use números inteiros. Os valores são estimativas.",
-          images: [foodScannerImage.split(",")[1]]
-        }]
-      })
-    });
-
-    if (!response.ok) throw new Error("Falha na comunicação com o Ollama.");
-    const data = await response.json();
-    const content = data.message?.content;
-    if (!content) throw new Error("O Ollama não retornou dados.");
-    const result = JSON.parse(content.replace(/^```json\s*|\s*```$/g, "").trim());
-    renderFoodScannerResult(result);
-    addAnalyzedFood(result);
-    setFoodScannerStatus("Análise concluída e adicionada ao seu diário.");
-  } catch (error) {
-    console.error("Food scanner error:", error);
-    setFoodScannerStatus("Não foi possível acessar o Ollama. Confirme se ele está aberto e se qwen2.5vl:7b foi instalado.", true);
-  } finally {
-    if (button) button.disabled = !foodScannerImage;
-  }
-}
-
-function initFoodScannerEvents() {
-  const backdrop = $("#foodScannerBackdrop");
-  const open = $("#openFoodScannerBtn");
-  const close = () => {
-    stopFoodScannerCamera();
-    backdrop?.classList.add("hidden");
-  };
-  if (!backdrop || !open) return;
-
-  open.addEventListener("click", () => {
-    backdrop.classList.remove("hidden");
-    setFoodScannerStatus("Escolha uma foto da refeição para começar.");
-  });
-  $("#closeFoodScannerBtn")?.addEventListener("click", close);
-  backdrop.addEventListener("click", (event) => {
-    if (event.target === event.currentTarget) close();
-  });
-  $("#foodUploadBtn")?.addEventListener("click", () => $("#foodImageInput")?.click());
-  $("#foodImageInput")?.addEventListener("change", (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    fileToDataUrl(file).then(setFoodScannerImage).catch(() => setFoodScannerStatus("Não foi possível ler esta imagem.", true));
-  });
-  $("#foodCameraBtn")?.addEventListener("click", async () => {
-    try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Câmera indisponível");
-      foodScannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      const video = $("#foodCameraVideo");
-      video.srcObject = foodScannerStream;
-      video.hidden = false;
-      $("#foodImagePreview").hidden = true;
-      $("#foodScannerPlaceholder").hidden = true;
-      $("#foodCameraActions").classList.remove("hidden");
-      $("#foodAnalyzeBtn").disabled = true;
-      setFoodScannerStatus("Aponte para a refeição e capture a foto.");
-    } catch (error) {
-      setFoodScannerStatus("Não foi possível acessar a câmera. Use o upload ou verifique a permissão.", true);
-    }
-  });
-  $("#foodCaptureBtn")?.addEventListener("click", () => {
-    const video = $("#foodCameraVideo");
-    if (!video.videoWidth) return;
-    const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-    setFoodScannerImage(canvas.toDataURL("image/jpeg", 0.8));
-    stopFoodScannerCamera();
-  });
-  $("#foodStopCameraBtn")?.addEventListener("click", stopFoodScannerCamera);
-  $("#foodAnalyzeBtn")?.addEventListener("click", analyzeFoodWithOllama);
-}
-initFoodScannerEvents();
-
-// ==================== Layout Ritmo Saúde ====================
-let ritmoHealthTab = "scanner";
-let ritmoFoodImage = null;
-let ritmoFoodResult = null;
-let ritmoCameraStream = null;
-let ritmoFoodBusy = false;
-let ritmoExerciseBusy = false;
-
-function ritmoEntryIsToday(entry) {
-  if (!entry || !entry.date) return false;
-  return entry.date === todayKey() || new Date(entry.date).toDateString() === new Date().toDateString();
-}
-
-function ritmoEntryDate(entry) {
-  if (entry.date && entry.date.length === 10) return new Date(entry.date + "T" + (entry.time || "00:00"));
-  const parsed = new Date(entry.date || "");
-  return Number.isNaN(parsed.getTime()) ? new Date(0) : parsed;
-}
-
-function setRitmoFoodError(message = "") {
-  const box = $("#ritmoFoodError");
-  const text = $("#ritmoFoodErrorText");
-  if (!box || !text) return;
-  text.textContent = message;
-  box.classList.toggle("hidden", !message);
-}
-
-function stopRitmoCamera() {
-  if (ritmoCameraStream) {
-    ritmoCameraStream.getTracks().forEach((track) => track.stop());
-    ritmoCameraStream = null;
-  }
-  $("#ritmoCameraView")?.classList.add("hidden");
-  if (!ritmoFoodImage) $("#ritmoScannerStart")?.classList.remove("hidden");
-}
-
-function setRitmoFoodImage(dataUrl) {
-  ritmoFoodImage = dataUrl;
-  ritmoFoodResult = null;
-  const preview = $("#ritmoFoodPreview");
-  if (preview) preview.src = dataUrl;
-  $("#ritmoScannerStart")?.classList.add("hidden");
-  $("#ritmoCameraView")?.classList.add("hidden");
-  $("#ritmoFoodPreviewPanel")?.classList.remove("hidden");
-  $("#ritmoFoodResult")?.classList.add("hidden");
-  setRitmoFoodError();
-}
-
-function resetRitmoFood() {
-  stopRitmoCamera();
-  ritmoFoodImage = null;
-  ritmoFoodResult = null;
-  $("#ritmoFoodPreviewPanel")?.classList.add("hidden");
-  $("#ritmoFoodResult")?.classList.add("hidden");
-  $("#ritmoScannerStart")?.classList.remove("hidden");
-  const input = $("#ritmoFoodInput");
-  if (input) input.value = "";
-  setRitmoFoodError();
-}
-
-function renderRitmoFoodResult(result) {
-  const macros = result.macronutrientes || {};
-  $("#ritmoResultImage").src = ritmoFoodImage || "";
-  $("#ritmoResultMeal").textContent = result.refeicao || "Refeição analisada";
-  $("#ritmoResultCalories").textContent = Number(result.calorias_totais || 0).toLocaleString("pt-BR");
-  $("#ritmoResultProtein").textContent = (macros.proteina || 0) + "g";
-  $("#ritmoResultCarbs").textContent = (macros.carboidratos || 0) + "g";
-  $("#ritmoResultFat").textContent = (macros.gorduras || 0) + "g";
-
-  const items = $("#ritmoResultItems");
-  items.replaceChildren();
-  (Array.isArray(result.itens) ? result.itens : []).forEach((item) => {
-    const row = document.createElement("div");
-    row.className = "ritmo-result-item";
-    const info = document.createElement("span");
-    const name = document.createElement("b");
-    name.textContent = item.nome || "Item";
-    const amount = document.createElement("small");
-    amount.textContent = item.quantidade || "";
-    info.appendChild(name);
-    info.appendChild(amount);
-    const calories = document.createElement("strong");
-    calories.textContent = (item.calorias || 0) + " kcal";
-    row.appendChild(info);
-    row.appendChild(calories);
-    items.appendChild(row);
-  });
-
-  const tip = $("#ritmoResultTip");
-  tip.querySelector("p").textContent = result.dica_saudavel || "Os valores são estimativas e podem variar conforme a porção e o preparo.";
-  tip.classList.remove("hidden");
-  $("#ritmoFoodPreviewPanel")?.classList.add("hidden");
-  $("#ritmoFoodResult")?.classList.remove("hidden");
-}
-
-function addRitmoFood(result) {
-  const macros = result.macronutrientes || {};
-  healthState.foods.unshift({
-    id: makeId(),
-    date: todayKey(),
-    name: String(result.refeicao || "Refeição analisada"),
-    kcal: Math.round(Number(result.calorias_totais) || 0),
-    protein: Math.round(Number(macros.proteina) || 0),
-    carbs: Math.round(Number(macros.carboidratos) || 0),
-    fat: Math.round(Number(macros.gorduras) || 0),
-    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
-  });
-  saveHealth();
-  updateHealthNavCount();
-}
-
-function addRitmoExercise(result) {
-  healthState.exercises.unshift({
-    id: makeId(),
-    date: todayKey(),
-    name: String(result.nome || "Atividade"),
-    minutes: Math.round(Number(result.duracao_minutos) || 0),
-    kcal: Math.round(Number(result.calorias_gastas) || 0),
-    time: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
-  });
-  saveHealth();
-  updateHealthNavCount();
-}
-
-async function askRitmoGemini(prompt, image, mode) {
-  const body = {
-    mode,
-    messages: [{ role: "user", content: prompt }]
-  };
-  if (image) {
-    body.image = {
-      mimeType: image.match(/^data:(.*?);base64,/)?.[1] || "image/jpeg",
-      data: image.split(",")[1]
-    };
-  }
-  const response = await fetch(HEALTH_IA_ENDPOINT, {
-    method: "POST",
-    headers: await aiRequestHeaders(),
-    body: JSON.stringify(body)
-  });
-  if (!response.ok) {
-    const detail = await response.json().catch(() => ({}));
-    throw new Error(detail.detail || detail.error || "Gemini não respondeu.");
-  }
-  const data = await response.json();
-  return data;
-}
-
-async function analyzeRitmoFood() {
-  if (!ritmoFoodImage || ritmoFoodBusy) return;
-  ritmoFoodBusy = true;
-  const button = $("#ritmoAnalyzeFoodBtn");
-  const loading = $("#ritmoFoodLoading");
-  if (button) button.disabled = true;
-  loading?.classList.remove("hidden");
-  setRitmoFoodError();
-  try {
-    const response = await askRitmoGemini("Analise detalhadamente esta imagem de comida e estime porções, calorias e macronutrientes.", ritmoFoodImage, "photo_detailed");
-    const meal = response.meal;
-    if (!meal) throw new Error("O Gemini não identificou uma refeição.");
-    const result = {
-      refeicao: meal.name || "Refeição analisada",
-      calorias_totais: meal.kcal || 0,
-      macronutrientes: { proteina: meal.protein || 0, carboidratos: meal.carbs || 0, gorduras: meal.fat || 0 },
-      itens: (Array.isArray(meal.items) ? meal.items : []).map((item) => ({ nome: item.name, calorias: item.kcal, quantidade: item.quantity })),
-      dica_saudavel: meal.tip || response.reply || "Os valores são estimativas."
-    };
-    ritmoFoodResult = result;
-    renderRitmoFoodResult(result);
-    addRitmoFood(result);
-    showToast("Refeição adicionada ao diário.");
-  } catch (error) {
-    console.error("Ritmo Saúde food scanner:", error);
-    setRitmoFoodError("Não foi possível analisar a imagem com o Gemini. Tente novamente em alguns instantes.");
-  } finally {
-    ritmoFoodBusy = false;
-    if (button) button.disabled = false;
-    loading?.classList.add("hidden");
-  }
-}
-
-async function analyzeRitmoExercise() {
-  const input = $("#ritmoExerciseInput");
-  const text = input?.value.trim();
-  if (!text || ritmoExerciseBusy) return;
-  ritmoExerciseBusy = true;
-  const button = $("#ritmoAnalyzeExerciseBtn");
-  const buttonText = $("#ritmoExerciseButtonText");
-  const error = $("#ritmoExerciseError");
-  button.disabled = true;
-  buttonText.textContent = "Calculando gasto...";
-  error.classList.add("hidden");
-  try {
-    const response = await askRitmoGemini(`Estime o gasto calórico desta atividade física para um adulto médio de 70 kg: "${text}".`, null, "exercise");
-    if (!response.exercise) throw new Error("O Gemini não conseguiu estimar a atividade.");
-    const result = {
-      nome: response.exercise.name || "Atividade",
-      duracao_minutos: response.exercise.minutes || 0,
-      calorias_gastas: response.exercise.kcal || 0
-    };
-    addRitmoExercise(result);
-    input.value = "";
-    renderRitmoSaudeModule();
-    showToast("Exercício registrado.");
-  } catch (err) {
-    console.error("Ritmo Saúde exercise:", err);
-    error.textContent = "Não foi possível estimar o exercício com o Gemini. Tente novamente.";
-    error.classList.remove("hidden");
-  } finally {
-    ritmoExerciseBusy = false;
-    button.disabled = false;
-    buttonText.textContent = "Registrar Exercício";
-  }
-}
-
-function renderRitmoExercises() {
-  const list = $("#ritmoTodayExercisesList");
-  const wrap = $("#ritmoTodayExercises");
-  if (!list || !wrap) return;
-  const todayExercises = healthState.exercises.filter(ritmoEntryIsToday);
-  list.replaceChildren();
-  wrap.classList.toggle("hidden", !todayExercises.length);
-  todayExercises.forEach((exercise) => {
-    const row = document.createElement("div");
-    row.className = "ritmo-exercise-row";
-    row.innerHTML = '<div class="ritmo-exercise-row-info"><span class="ritmo-exercise-row-icon">◆</span><div><b></b><small></small></div></div><div class="ritmo-exercise-kcal"><span></span><small>kcal</small></div>';
-    row.querySelector("b").textContent = exercise.name;
-    row.querySelector("small").textContent = (exercise.minutes || 0) + " min";
-    row.querySelector(".ritmo-exercise-kcal span").textContent = "-" + (exercise.kcal || 0);
-    list.appendChild(row);
-  });
-}
-
-function renderRitmoLog() {
-  const foods = healthState.foods.filter(ritmoEntryIsToday);
-  const exercises = healthState.exercises.filter(ritmoEntryIsToday);
-  const foodCalories = foods.reduce((sum, item) => sum + (item.kcal || 0), 0);
-  const exerciseCalories = exercises.reduce((sum, item) => sum + (item.kcal || 0), 0);
-  const protein = foods.reduce((sum, item) => sum + (item.protein || 0), 0);
-  const carbs = foods.reduce((sum, item) => sum + (item.carbs || 0), 0);
-  const fat = foods.reduce((sum, item) => sum + (item.fat || 0), 0);
-  $("#ritmoBalanceCalories").textContent = foodCalories - exerciseCalories;
-  $("#ritmoLogFoodCalories").textContent = foodCalories + " kcal";
-  $("#ritmoLogExerciseCalories").textContent = exerciseCalories + " kcal";
-  $("#ritmoLogProtein").textContent = protein + "g";
-  $("#ritmoLogCarbs").textContent = carbs + "g";
-  $("#ritmoLogFat").textContent = fat + "g";
-
-  const log = $("#ritmoCombinedLog");
-  const clear = $("#ritmoClearHistoryBtn");
-  const entries = [
-    ...healthState.foods.map((item) => ({ ...item, type: "food", value: item.kcal })),
-    ...healthState.exercises.map((item) => ({ ...item, type: "exercise", value: item.kcal }))
-  ].sort((a, b) => ritmoEntryDate(b) - ritmoEntryDate(a));
-  log.replaceChildren();
-  clear.classList.toggle("hidden", !entries.length);
-  if (!entries.length) {
-    const empty = document.createElement("div");
-    empty.className = "ritmo-log-empty";
-    empty.innerHTML = "<strong>▤</strong><span>Nenhum registro ainda.<br>Suas refeições e treinos aparecerão aqui.</span>";
-    log.appendChild(empty);
-    return;
-  }
-  entries.forEach((entry) => {
-    const row = document.createElement("div");
-    row.className = "ritmo-history-row";
-    row.innerHTML = '<div class="ritmo-history-info"><span class="ritmo-history-icon"></span><div class="ritmo-history-name"><b></b><small></small></div></div><div class="ritmo-history-value"><span></span><small>kcal</small></div>';
-    const isFood = entry.type === "food";
-    const date = ritmoEntryDate(entry);
-    const icon = row.querySelector(".ritmo-history-icon");
-    icon.classList.add(isFood ? "food" : "exercise");
-    icon.textContent = isFood ? "🍴" : "◆";
-    row.querySelector(".ritmo-history-name b").textContent = entry.name;
-    row.querySelector(".ritmo-history-name small").textContent = (ritmoEntryIsToday(entry) ? "Hoje" : date.toLocaleDateString("pt-BR")) + " às " + (entry.time || date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }));
-    row.querySelector(".ritmo-history-value").classList.add(isFood ? "food" : "exercise");
-    row.querySelector(".ritmo-history-value span").textContent = (isFood ? "+" : "-") + (entry.value || 0);
-    log.appendChild(row);
-  });
-}
-
-function renderRitmoSaudeModule() {
-  const section = $("#healthSection");
-  if (!section) return;
-  ["scanner", "exercise", "log"].forEach((tab) => {
-    $("#ritmo" + (tab === "scanner" ? "Scanner" : tab === "exercise" ? "Exercise" : "Log") + "Panel")?.classList.toggle("hidden", ritmoHealthTab !== tab);
-    const button = document.querySelector(`[data-ritmo-health-tab="${tab}"]`);
-    button?.classList.toggle("active", ritmoHealthTab === tab);
-  });
-  renderRitmoExercises();
-  renderRitmoLog();
-  if (ritmoFoodResult) renderRitmoFoodResult(ritmoFoodResult);
-}
-
-function initRitmoSaudeEvents() {
-  document.querySelectorAll("[data-ritmo-health-tab]").forEach((button) => {
-    button.addEventListener("click", () => {
-      ritmoHealthTab = button.dataset.ritmoHealthTab;
-      renderRitmoSaudeModule();
-    });
-  });
-  $("#ritmoStartCameraBtn")?.addEventListener("click", async () => {
-    try {
-      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Câmera indisponível");
-      ritmoCameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      $("#ritmoCameraVideo").srcObject = ritmoCameraStream;
-      $("#ritmoScannerStart").classList.add("hidden");
-      $("#ritmoCameraView").classList.remove("hidden");
-      setRitmoFoodError();
-    } catch (error) {
-      setRitmoFoodError("Não foi possível acessar a câmera. Verifique a permissão ou carregue uma imagem da galeria.");
-    }
-  });
-  $("#ritmoStopCameraBtn")?.addEventListener("click", stopRitmoCamera);
-  $("#ritmoCaptureFoodBtn")?.addEventListener("click", () => {
-    const video = $("#ritmoCameraVideo");
-    const canvas = $("#ritmoFoodCanvas");
-    if (!video.videoWidth) return;
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-    setRitmoFoodImage(canvas.toDataURL("image/jpeg", 0.8));
-    stopRitmoCamera();
-  });
-  $("#ritmoUploadFoodBtn")?.addEventListener("click", () => $("#ritmoFoodInput")?.click());
-  $("#ritmoFoodInput")?.addEventListener("change", (event) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    fileToDataUrl(file).then(setRitmoFoodImage).catch(() => setRitmoFoodError("Não foi possível ler essa imagem."));
-  });
-  $("#ritmoResetFoodBtn")?.addEventListener("click", resetRitmoFood);
-  $("#ritmoResetResultBtn")?.addEventListener("click", resetRitmoFood);
-  $("#ritmoNewFoodBtn")?.addEventListener("click", resetRitmoFood);
-  $("#ritmoAnalyzeFoodBtn")?.addEventListener("click", analyzeRitmoFood);
-  $("#ritmoAnalyzeExerciseBtn")?.addEventListener("click", analyzeRitmoExercise);
-  $("#ritmoClearHistoryBtn")?.addEventListener("click", () => {
-    healthState.foods = [];
-    healthState.exercises = [];
-    saveHealth();
-    renderRitmoSaudeModule();
-    showToast("Histórico limpo.");
-  });
-}
-initRitmoSaudeEvents();
-
 /* ============================= ESTUDOS ============================= */
 let studiesTaskFilter = "all";
 let studiesSubjectFilter = null;
@@ -8032,7 +6881,6 @@ function updateLabels() {
     calendar: ["Seu calendário", "Tarefas de " + (calSelectedDate === today() ? "Hoje" : formatFullDate(calSelectedDate)), "Clique em um dia do calendário para ver ou planejar tarefas."],
     finance: ["Suas finanças", "Finanças", "Controle seus gastos e acompanhe seus aportes."],
     studies: ["Seus estudos", "Estudos", "Planeje com as etapas de Conhecimento, Reconhecimento e Solidificação."],
-    health: ["Sua saúde", "Saúde", "Acompanhe peso, alimentação, exercícios e metas."],
     beauty: ["Seus cuidados", "Beleza", "Rotina de skin care, armário de produtos e perfumes."],
     overview: ["Minha semana", "Minha semana", "Tarefas, estudos, finanças e cuidados lado a lado."],
     vault: ["Seu cofre", "Senhas", "Cifradas no seu aparelho: só a senha mestra abre."],
@@ -8537,10 +7385,6 @@ function render() {
   if (studiesSection) {
     studiesSection.classList.toggle("hidden", currentView !== "studies");
   }
-  const healthSection = $("#healthSection");
-  if (healthSection) {
-    healthSection.classList.toggle("hidden", currentView !== "health");
-  }
   $("#beautySection")?.classList.toggle("hidden", currentView !== "beauty");
   $("#vaultSection")?.classList.toggle("hidden", currentView !== "vault");
   $("#workoutSection")?.classList.toggle("hidden", currentView !== "workout");
@@ -8551,7 +7395,7 @@ function render() {
   if (weatherCard) {
     weatherCard.classList.toggle("hidden", currentView !== "today");
   }
-  const inModule = currentView === "finance" || currentView === "studies" || currentView === "health" || currentView === "beauty" || currentView === "overview" || currentView === "vault" || currentView === "workout";
+  const inModule = currentView === "finance" || currentView === "studies" || currentView === "beauty" || currentView === "overview" || currentView === "vault" || currentView === "workout";
   const focusCard = $(".focus-card");
   const quickAdd = $(".quick-add");
   const taskArea = $(".task-area");
@@ -8562,7 +7406,6 @@ function render() {
   if (newTaskTrigger) newTaskTrigger.classList.toggle("hidden", inModule);
   document.body.classList.toggle("finance-body", currentView === "finance");
   document.body.classList.toggle("studies-body", currentView === "studies");
-  document.body.classList.toggle("health-body", currentView === "health");
   document.body.classList.toggle("beauty-body", currentView === "beauty");
   updateBeautyNavCount();
   updateNavActive();
@@ -8589,10 +7432,6 @@ function render() {
   }
   if (currentView === "studies") {
     renderStudies();
-    return;
-  }
-  if (currentView === "health") {
-    renderHealth();
     return;
   }
 
@@ -10032,7 +8871,6 @@ function exportTasks() {
     tasks,
     userBuckets,
     finance: financeState,
-    health: healthState,
     studies: studiesState,
     beauty: beautyState,
     jurisprudenceAndExams: studyLibState
@@ -10442,14 +9280,14 @@ function stableStringify(value) {
 //   3. quando a conexão volta, juntamos base + versão local + versão da nuvem
 //      (merge de três vias, item por item nas listas com id) e gravamos o
 //      resultado — as mudanças dos dois lados ficam.
-const SYNCED_DOC_IDS = [1, 2, 3, 4, 5, 6, 7, 8];
+const SYNCED_DOC_IDS = [1, 2, 4, 5, 6, 7, 8];
 const reconcilingDocs = new Set();
 const syncErrors = new Map();
 const syncSuccessAt = new Map();
-const SYNC_DOC_LABELS = { 1: "Tarefas e listas", 2: "Finanças", 3: "Saúde", 4: "Estudos", 5: "Beleza", 6: "Jurisprudência e provas", 7: "Senhas (cifradas)", 8: "Treinos" };
+const SYNC_DOC_LABELS = { 1: "Tarefas e listas", 2: "Finanças", 4: "Estudos", 5: "Beleza", 6: "Jurisprudência e provas", 7: "Senhas (cifradas)", 8: "Treinos" };
 
 function docHydrated(id) {
-  return ({ 1: stateHydrated, 2: financeHydrated, 3: healthHydrated, 4: studiesHydrated, 5: beautyHydrated, 6: studyLibHydrated, 7: vaultHydrated, 8: workoutHydrated })[Number(id)] === true;
+  return ({ 1: stateHydrated, 2: financeHydrated, 4: studiesHydrated, 5: beautyHydrated, 6: studyLibHydrated, 7: vaultHydrated, 8: workoutHydrated })[Number(id)] === true;
 }
 
 // Usado pelo painel "Estado da sincronização" (dentro de Backups).
@@ -10576,7 +9414,6 @@ function localDocData(id) {
   const clone = (v) => JSON.parse(JSON.stringify(v));
   if (id === STATE_ROW_ID) return clone({ tasks, user_buckets: userBuckets, preferences: userPreferences, portraits: monthPortraits });
   if (id === FINANCE_ROW_ID) return clone(financeState);
-  if (id === HEALTH_ROW_ID) return clone(healthState);
   if (id === STUDIES_ROW_ID) return clone(studiesState);
   if (id === BEAUTY_ROW_ID) return clone(beautyState);
   if (id === STUDY_LIB_ROW_ID) return clone(studyLibState);
@@ -10587,7 +9424,6 @@ function localDocData(id) {
 function applyDocLocally(id, data) {
   if (id === STATE_ROW_ID) applyRemoteState(data);
   else if (id === FINANCE_ROW_ID) applyFinanceRemote(data);
-  else if (id === HEALTH_ROW_ID) applyHealthRemote(data);
   else if (id === STUDIES_ROW_ID) applyStudiesRemote(data);
   else if (id === BEAUTY_ROW_ID) applyBeautyRemote(data);
   else if (id === STUDY_LIB_ROW_ID) applyStudyLibRemote(data);
@@ -10597,7 +9433,6 @@ function applyDocLocally(id, data) {
 function markDocHydrated(id) {
   if (id === STATE_ROW_ID) stateHydrated = true;
   else if (id === FINANCE_ROW_ID) financeHydrated = true;
-  else if (id === HEALTH_ROW_ID) healthHydrated = true;
   else if (id === STUDIES_ROW_ID) studiesHydrated = true;
   else if (id === BEAUTY_ROW_ID) beautyHydrated = true;
   else if (id === STUDY_LIB_ROW_ID) studyLibHydrated = true;
@@ -10927,7 +9762,7 @@ function fsUnsubscribeAll() {
 const BACKUP_SECTIONS = [
   { id: STATE_ROW_ID, label: "Tarefas e listas" },
   { id: FINANCE_ROW_ID, label: "Finanças" },
-  { id: HEALTH_ROW_ID, label: "Saúde" },
+  { id: HEALTH_ROW_ID, label: "Saúde (arquivada)" },
   { id: STUDIES_ROW_ID, label: "Estudos" },
   { id: BEAUTY_ROW_ID, label: "Beleza" },
   { id: STUDY_LIB_ROW_ID, label: "Jurisprudência e provas" },
@@ -11095,7 +9930,6 @@ async function restoreCloudBackup(manifest) {
     const appliers = {
       [STATE_ROW_ID]: applyRemoteState,
       [FINANCE_ROW_ID]: applyFinanceRemote,
-      [HEALTH_ROW_ID]: applyHealthRemote,
       [STUDIES_ROW_ID]: applyStudiesRemote,
       [BEAUTY_ROW_ID]: applyBeautyRemote,
       [STUDY_LIB_ROW_ID]: applyStudyLibRemote,
@@ -11211,8 +10045,6 @@ function listenToFirestore() {
   if (unFin) unsubscribeFirestore.push(unFin);
   const unStu = listenToStudies();
   if (unStu) unsubscribeFirestore.push(unStu);
-  const unHealth = listenToHealth();
-  if (unHealth) unsubscribeFirestore.push(unHealth);
   const unBeauty = listenToBeauty();
   if (unBeauty) unsubscribeFirestore.push(unBeauty);
   const unStudyLib = listenToStudyLib();
@@ -11322,7 +10154,7 @@ async function completeUnlock(user) {
 // ter contas). Senhas e Treinos já guardam por conta e não entram aqui.
 function sharedLocalSectionKeys() {
   return [STORAGE_KEY, BUCKETS_STORAGE_KEY, PREFERENCES_STORAGE_KEY, PORTRAITS_STORAGE_KEY, FINANCE_STORAGE_KEY,
-    HEALTH_STORAGE_KEY, STUDIES_STORAGE_KEY, STUDY_LIB_STORAGE_KEY, BEAUTY_STORAGE_KEY];
+    STUDIES_STORAGE_KEY, STUDY_LIB_STORAGE_KEY, BEAUTY_STORAGE_KEY];
 }
 // Tira deste navegador os dados das seções (na memória e no localStorage) e
 // esquece a sincronização da conta `uid`: a "base" (última versão sincronizada),
@@ -11337,7 +10169,6 @@ function clearLocalSectionData(uid) {
   monthPortraits = {};
   financeState = defaultFinanceState();
   studiesState = defaultStudiesState();
-  healthState = defaultHealthState();
   beautyState = defaultBeautyState();
   studyLibState = defaultStudyLibState();
   if (!uid) return;
@@ -11362,8 +10193,7 @@ function prepareLocalStateForUser(uid) {
     userBuckets = sanitizeBuckets(structuredClone(DEFAULT_BUCKETS));
     financeState = defaultFinanceState();
     studiesState = defaultStudiesState();
-    healthState = defaultHealthState();
-    beautyState = defaultBeautyState();
+      beautyState = defaultBeautyState();
     studyLibState = defaultStudyLibState();
     localStorage.removeItem(STUDY_LIB_STORAGE_KEY);
     userPreferences = normalizePreferences(null);
@@ -11372,7 +10202,6 @@ function prepareLocalStateForUser(uid) {
     localStorage.removeItem(BUCKETS_STORAGE_KEY);
     localStorage.removeItem(FINANCE_STORAGE_KEY);
     localStorage.removeItem(STUDIES_STORAGE_KEY);
-    localStorage.removeItem(HEALTH_STORAGE_KEY);
     localStorage.removeItem(BEAUTY_STORAGE_KEY);
     localStorage.setItem(userReadyKey, "true");
   }
@@ -11383,7 +10212,7 @@ function prepareLocalStateForUser(uid) {
 function preserveLegacyState() {
   if (localStorage.getItem(LEGACY_STATE_KEY)) return;
   try {
-    localStorage.setItem(LEGACY_STATE_KEY, JSON.stringify({ tasks, userBuckets, financeState, studiesState, healthState, beautyState, studyLibState }));
+    localStorage.setItem(LEGACY_STATE_KEY, JSON.stringify({ tasks, userBuckets, financeState, studiesState, beautyState, studyLibState }));
   } catch (error) {
     console.warn("Não foi possível preservar os dados locais antigos:", error);
   }
@@ -11397,7 +10226,6 @@ function restoreLegacyState() {
     userBuckets = sanitizeBuckets(legacy.userBuckets || structuredClone(DEFAULT_BUCKETS));
     financeState = normalizeFinance(legacy.financeState || defaultFinanceState());
     studiesState = normalizeStudies(legacy.studiesState || defaultStudiesState());
-    healthState = normalizeHealth(legacy.healthState || defaultHealthState());
     beautyState = normalizeBeauty(legacy.beautyState || defaultBeautyState());
     localStorage.setItem(BEAUTY_STORAGE_KEY, JSON.stringify(beautyState));
     studyLibState = normalizeStudyLib(legacy.studyLibState || defaultStudyLibState());
@@ -11406,7 +10234,6 @@ function restoreLegacyState() {
     localStorage.setItem(BUCKETS_STORAGE_KEY, JSON.stringify(userBuckets));
     localStorage.setItem(FINANCE_STORAGE_KEY, JSON.stringify(financeState));
     localStorage.setItem(STUDIES_STORAGE_KEY, JSON.stringify(studiesState));
-    localStorage.setItem(HEALTH_STORAGE_KEY, JSON.stringify(healthState));
     renderCustomListsNav();
     render();
   } catch (error) {
@@ -11443,7 +10270,6 @@ function seedFirestoreFromLocal() {
     { id: STATE_ROW_ID, data: { tasks, user_buckets: userBuckets, preferences: userPreferences, portraits: monthPortraits } },
     { id: FINANCE_ROW_ID, data: financeState },
     { id: STUDIES_ROW_ID, data: studiesState },
-    { id: HEALTH_ROW_ID, data: healthState },
     { id: BEAUTY_ROW_ID, data: beautyState },
     { id: STUDY_LIB_ROW_ID, data: studyLibState }
   ];
@@ -11468,7 +10294,6 @@ $$(".nav-item").forEach((button) => button.addEventListener("click", () => {
   currentBucket = button.dataset.bucket || null;
   currentFilter = "all";
   if (button.dataset.view === "finance") financeJustEntered = true;
-  if (button.dataset.view === "health") healthJustEntered = true;
   render();
   $(".sidebar").classList.remove("open");
 }));
@@ -11593,7 +10418,6 @@ syncBucketsWithTasks();
 renderCustomListsNav();
 ensureCurrentMonth();
 updateFinanceNavCount();
-updateHealthNavCount();
 updateStudiesNavCount();
 updateReviewTabBadge();
 render();

@@ -373,9 +373,6 @@ allow_dynamic_registration = false
 # As funções não usam o login do Supabase (o Ritmo loga pelo Firebase), então
 # o gateway não confere JWT; cada função confere o ID token do Firebase no
 # cabeçalho x-firebase-token (supabase/functions/_shared/firebaseAuth.ts).
-[functions.assistente-saude]
-verify_jwt = false
-
 [functions.assistente-estudos]
 verify_jwt = false
 
