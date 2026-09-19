@@ -1,25 +1,21 @@
 # Ritmo
 
-Seu painel pessoal de produtividade, totalmente independente. Ele funciona no computador e no celular, guarda as tarefas no navegador e permite exportar um backup completo.
+App pessoal (PWA) publicado em https://meuritmo.web.app e https://ritmo-fb9fe.web.app.
 
-## Usar agora
+## Onde fica cada coisa
 
-Abra `index.html` no navegador. Esta versão já inicia com a sua migração: 97 cartões ativos/concluídos, suas listas, anotações e etapas de checklist. Você pode criar, editar, concluir, reabrir e excluir tarefas; os dados ficam salvos no mesmo navegador/dispositivo.
+- `public/`: o site publicado (index.html, app.js, styles.css, service-worker.js, manifest).
+- `supabase/functions/`: funções do servidor (IA de estudos, previsão do tempo, lembretes push, Google Agenda).
+- `supabase/sql/`: SQL aplicado à mão com `npx supabase db query --linked -f <arquivo>`.
+- `firestore.rules`: regras do banco (dados em `users/{uid}/ritmo_state/{id}`).
+- `arquivo-antigo/`: versões antigas (site de antes das contas, app desktop Electron, guias e scripts). Não é usado pelo site.
 
-Ao concluir uma tarefa, ela é movida automaticamente para **Feito!**. Ao reabri-la, ela retorna para a lista anterior.
+## Publicar
 
-## Publicar para acessar de qualquer lugar
+1. Suba `CACHE_VERSION` em `public/service-worker.js`.
+2. `npx firebase deploy --only hosting --project ritmo-fb9fe`
+3. Funções: `npx supabase functions deploy <nome> --project-ref oosoumjvauxgwzrzbllw`
 
-Para colocar este site na internet, a forma mais simples é usar o [Netlify Drop](https://app.netlify.com/drop):
+## Testar localmente
 
-1. Abra o link e entre ou crie uma conta.
-2. Arraste a pasta `ritmo` inteira para a página.
-3. O Netlify fornece um endereço; salve-o na tela inicial do celular.
-
-> Importante: nesta versão, cada navegador tem seus próprios dados. Para as mesmas tarefas aparecerem no celular e no computador — e para entrar com login — o próximo passo é conectar uma base de dados segura (por exemplo, Supabase). O sistema continua completamente independente de outros aplicativos.
-
-## Próxima evolução recomendada
-
-- Login privado com e-mail.
-- Login privado e sincronização entre seus dispositivos.
-- Lembretes, tarefas recorrentes automáticas e notificações no celular.
+`npx serve public -l 5173` e abrir http://localhost:5173.
