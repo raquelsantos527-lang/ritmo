@@ -367,6 +367,7 @@ initDebts();
 initRepeatModal();
 initVault();
 initWorkouts();
+initChallenges();
 initJurisPanel();
 initExamsPanel();
 $("#studiesSearchInput")?.addEventListener("input", (event) => {

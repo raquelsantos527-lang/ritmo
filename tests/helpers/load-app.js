@@ -30,6 +30,7 @@ const EXPOSE = `
   createStudyPlan, replanStudyPlan, studyPlanStatus, studyPlanFor, renderStudies, get studyLibState() { return studyLibState; }, financePerDay, renderFinanceSummary, periodStats, computePortrait, buildMorningSummaryReminders, renderOverview, openPortrait, workoutLoadIncreases, set userPreferences(v) { userPreferences = v; }, get userPreferences() { return userPreferences; }, exportAllData, beautyShoppingToggle, beautyPriceInfo, renderBeauty, save, saveFinance, saveStudies, saveBeauty, render, renderFinance,
   isMonthEditable, financeActiveMonth, latestFinanceMonthKey,
   mergeValue, itemIdentity, stableStringify, loadSyncBase, pendingDocs,
+  get challengeState() { return challengeState; }, challengeStats, buildChallengePushReminders,
   SYNCED_DOC_IDS, BACKUP_SECTIONS, STATE_ROW_ID, FINANCE_ROW_ID
 `;
 

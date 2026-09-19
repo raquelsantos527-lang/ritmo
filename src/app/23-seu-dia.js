@@ -1,7 +1,7 @@
 // ===== Cartão "Seu dia" (tela Hoje) =====
-// Junta num lugar só o que está espalhado por cinco telas: treino do dia,
-// rotina de skin care, perfume sugerido, revisões que vencem e contas e
-// parcelas do dia, com os botões para resolver ali mesmo.
+// Junta num lugar só o que está espalhado por várias telas: treino do dia,
+// rotina de skin care, perfume sugerido, hábitos dos desafios, revisões que
+// vencem e contas e parcelas do dia, com os botões para resolver ali mesmo.
 function yourDayItems() {
   const iso = today();
   const now = new Date();
@@ -48,6 +48,18 @@ function yourDayItems() {
       });
     }
   }
+
+  challengeState.forEach((c) => {
+    if (challengeStatus(c, iso) !== "active" || !challengeScheduled(c, iso)) return;
+    const complete = challengeDayPerfect(c, iso);
+    items.push({
+      icon: challengeArea(c.area).icon,
+      text: `${c.title} · ${challengeDoneCount(c, iso)}/${c.habits.length}`,
+      done: complete,
+      doneText: `${c.title}: dia cumprido`,
+      action: complete ? null : { label: "Marcar", yd: "challenge", id: c.id }
+    });
+  });
 
   (studiesState.studyPlans || []).forEach((plan) => {
     const status = studyPlanStatus(plan);
@@ -149,6 +161,9 @@ function initYourDay() {
         showToast(`Marcado: ${p.name} hoje`);
         break;
       }
+      case "challenge":
+        openChallengeView(id);
+        return;
       case "reviews":
         openDeepLink("revisoes");
         return;

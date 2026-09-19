@@ -8,7 +8,7 @@
 //   - "{AAAA-MM-DD}__{seção}"  → conteúdo de uma seção (kind: "section")
 // Tudo é gravado num único lote (writeBatch): ou entra o backup inteiro, ou nada.
 const BACKUP_SECTIONS = [
-  { id: STATE_ROW_ID, label: "Tarefas e listas" },
+  { id: STATE_ROW_ID, label: "Tarefas, listas e desafios" },
   { id: FINANCE_ROW_ID, label: "Finanças" },
   { id: HEALTH_ROW_ID, label: "Saúde (arquivada)" },
   { id: STUDIES_ROW_ID, label: "Estudos" },
@@ -28,7 +28,7 @@ function backupsCollection() {
 
 function backupSectionSummary(id, data) {
   if (!data) return "vazio";
-  if (id === STATE_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " tarefas";
+  if (id === STATE_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " tarefas" + (Array.isArray(data.challenges) && data.challenges.length ? ", " + data.challenges.length + " desafios" : "");
   if (id === FINANCE_ROW_ID) return (Array.isArray(data.months) ? data.months.length : 0) + " meses";
   if (id === STUDIES_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " tarefas de estudo";
   if (id === STUDY_LIB_ROW_ID) return (Array.isArray(data.jurisprudence) ? data.jurisprudence.length : 0) + " julgados, " + (Array.isArray(data.exams) ? data.exams.length : 0) + " provas";
@@ -217,10 +217,15 @@ async function flushCloudWrites() {
     clearTimeout(cloudSyncTimeout);
     cloudSyncTimeout = null;
     if (stateHydrated && !isSyncingFromCloud && fsDb) {
-      fsSet(STATE_ROW_ID, { tasks, user_buckets: userBuckets, preferences: userPreferences, portraits: monthPortraits }).catch(() => {});
+      fsSet(STATE_ROW_ID, stateDocData()).catch(() => {});
     }
   }
   await Promise.allSettled([...docWriteChains.values()]);
+}
+
+// Conteúdo do documento das tarefas (STATE_ROW_ID).
+function stateDocData() {
+  return { tasks, user_buckets: userBuckets, preferences: userPreferences, portraits: monthPortraits, challenges: challengeState };
 }
 
 function syncStateToCloud() {
@@ -231,7 +236,7 @@ function syncStateToCloud() {
   clearTimeout(cloudSyncTimeout);
   cloudSyncTimeout = setTimeout(() => {
     cloudSyncTimeout = null;
-    fsSet(STATE_ROW_ID, { tasks, user_buckets: userBuckets, preferences: userPreferences, portraits: monthPortraits }).then(() => {
+    fsSet(STATE_ROW_ID, stateDocData()).then(() => {
       updateSyncIndicator(true, "Sincronizado");
     }).catch(() => {
       console.error("Sync error");
@@ -262,6 +267,10 @@ function applyRemoteState(data) {
     if (data.portraits && typeof data.portraits === "object") {
       monthPortraits = { ...monthPortraits, ...normalizePortraits(data.portraits) };
       localStorage.setItem(PORTRAITS_STORAGE_KEY, JSON.stringify(monthPortraits));
+    }
+    if (Array.isArray(data.challenges)) {
+      challengeState = normalizeChallenges(data.challenges);
+      localStorage.setItem(CHALLENGES_STORAGE_KEY, JSON.stringify(challengeState));
     }
   } finally {
     isSyncingFromCloud = false;

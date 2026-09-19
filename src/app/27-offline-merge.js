@@ -140,7 +140,7 @@ function updateOfflineIndicator() {
 
 function localDocData(id) {
   const clone = (v) => JSON.parse(JSON.stringify(v));
-  if (id === STATE_ROW_ID) return clone({ tasks, user_buckets: userBuckets, preferences: userPreferences, portraits: monthPortraits });
+  if (id === STATE_ROW_ID) return clone(stateDocData());
   if (id === FINANCE_ROW_ID) return clone(financeState);
   if (id === STUDIES_ROW_ID) return clone(studiesState);
   if (id === BEAUTY_ROW_ID) return clone(beautyState);

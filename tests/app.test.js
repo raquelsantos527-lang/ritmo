@@ -383,3 +383,120 @@ test("Plano de estudos: botão no cartão da prova abre a janela com a prévia",
     app.close();
   }
 });
+
+const isoOffset = (days) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString().slice(0, 10);
+};
+
+test("Desafios: criar pela janela, marcar o dia, sincronizar e continuar lá ao reabrir", async () => {
+  const cloud = new Map();
+  const app = await loadApp({ cloud });
+  let storage;
+  try {
+    await app.login("A");
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="challenges"]').click();
+    await wait(20);
+    assert.ok(!doc.querySelector("#challengeSection").classList.contains("hidden"), "a aba aparece");
+
+    // Parte de uma ideia pronta e ajusta.
+    doc.querySelector('#challengeSection [data-ch="template"][data-index="1"]').click();
+    const f = doc.querySelector("#challengeForm");
+    assert.equal(f.elements.namedItem("title").value, "30 dias de movimento");
+    assert.equal(doc.querySelectorAll("#challengeHabits .ch-form-row").length, 2);
+    doc.querySelector('#challengeLengths [data-len="21"]').click();
+    assert.match(doc.querySelector("#challengeEndHint").textContent, /Termina em/);
+    doc.querySelector("#challengeAddGoal").click();
+    doc.querySelector("#challengeGoals .ch-form-row:last-child input").value = "Correr 5 km";
+    f.elements.namedItem("why").value = "Mais energia";
+    f.requestSubmit();
+    await wait(20);
+
+    const s = app.state;
+    assert.equal(s.challengeState.length, 1);
+    const c = s.challengeState[0];
+    assert.equal(c.area, "saude");
+    assert.equal(c.start, isoOffset(0));
+    assert.equal(c.end, isoOffset(20));
+    assert.equal(c.goals[0].title, "Correr 5 km");
+
+    // Abriu direto no desafio; marca os dois hábitos de hoje.
+    const habits = [...doc.querySelectorAll('#challengeSection [data-ch="toggle"]')];
+    assert.equal(habits.length, 2);
+    habits[0].click();
+    doc.querySelectorAll('#challengeSection [data-ch="toggle"]')[1].click();
+    // (salvar normaliza e troca os objetos: busca de novo)
+    assert.equal(s.challengeStats(s.challengeState[0]).perfectDays, 1);
+    assert.equal(s.challengeStats(s.challengeState[0]).streak, 1);
+
+    await wait(500);
+    const synced = cloud.get("users/A/ritmo_state/1").data.challenges;
+    assert.equal(synced.length, 1, "vai para a nuvem junto com as tarefas");
+    assert.equal(Object.keys(synced[0].log[isoOffset(0)]).length, 2);
+    storage = app.storageSnapshot();
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+
+  const again = await loadApp({ storage });
+  try {
+    assert.equal(again.state.challengeState[0].title, "30 dias de movimento", "guardado no aparelho (ordem de carregamento)");
+  } finally {
+    again.close();
+  }
+});
+
+test("Desafios: sequência, aproveitamento, folgas, 'Seu dia' e lembrete", async () => {
+  const challenge = {
+    id: "ch1", title: "Ler todo dia", area: "mente", start: isoOffset(-4), end: isoOffset(5),
+    weekdays: [0, 1, 2, 3, 4, 5, 6], habits: [{ id: "h1", title: "Ler 10 páginas" }, { id: "h2", title: "Anotar" }],
+    goals: [], notes: {}, reminder: "23:59",
+    log: {
+      [isoOffset(-4)]: { h1: true },
+      [isoOffset(-3)]: { h1: true, h2: true },
+      [isoOffset(-2)]: { h1: true, h2: true },
+      [isoOffset(-1)]: { h1: true, h2: true }
+    }
+  };
+  const cloud = new Map([["users/A/ritmo_state/1", { data: { tasks: [], user_buckets: [], preferences: {}, portraits: {}, challenges: [challenge] } }]]);
+  const app = await loadApp({ cloud });
+  try {
+    await app.login("A", 500);
+    const s = app.state;
+    const c = s.challengeState[0];
+    const stats = s.challengeStats(c);
+    assert.equal(stats.streak, 3, "hoje ainda não conta nem quebra a sequência");
+    assert.equal(stats.perfectDays, 3);
+    assert.equal(stats.countedDays, 4);
+    assert.equal(stats.rate, 88); // 7 de 8 marcações
+    assert.equal(stats.dayNumber, 5);
+
+    // "Seu dia" lembra o desafio de hoje.
+    s.currentView = "today";
+    const item = Array.from(s.yourDayItems()).find((i) => i.text && i.text.startsWith("Ler todo dia"));
+    assert.ok(item, "aparece no Seu dia");
+    assert.equal(item.text, "Ler todo dia · 0/2");
+
+    // Lembrete de hoje (se ainda dá tempo) e dos próximos dias.
+    const reminders = Array.from(s.buildChallengePushReminders(new Date()));
+    assert.ok(reminders.length >= 5 && reminders.every((r) => r.taskId.startsWith("challenge-ch1-")));
+
+    // Folga: sem os dias da semana de hoje, some do "Seu dia".
+    c.weekdays = [0, 1, 2, 3, 4, 5, 6].filter((d) => d !== new Date().getDay());
+    assert.ok(!Array.from(s.yourDayItems()).some((i) => i.text && i.text.startsWith("Ler todo dia")));
+
+    // Todas as telas do desafio desenham sem erro (lista e detalhe).
+    s.currentView = "challenges";
+    s.render();
+    app.document.querySelector('#challengeSection [data-ch="open"]').click();
+    assert.ok(app.document.querySelector("#challengeSection .ch-cal"), "grade do período");
+    app.document.querySelector('#challengeSection [data-ch="end"]')?.click();
+    assert.ok(app.document.querySelector("#challengeSection [data-ch-reflection]"), "encerrado: pede a reflexão");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});

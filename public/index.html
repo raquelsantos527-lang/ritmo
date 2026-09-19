@@ -40,6 +40,7 @@
             <button class="nav-item studies-nav" data-view="studies"><span class="studies-r">r</span> <span class="nav-label">Estudos</span> <b class="count-badge" id="studiesCount">0</b></button>
             <button class="nav-item beauty-nav" data-view="beauty"><span class="beauty-r">r</span> <span class="nav-label">Beleza</span> <b class="count-badge" id="beautyCount">0</b></button>
             <button class="nav-item workout-nav" data-view="workout"><span>🏋️</span> <span class="nav-label">Treinos</span></button>
+            <button class="nav-item challenge-nav" data-view="challenges"><span>🎯</span> <span class="nav-label">Desafios</span> <b class="count-badge hidden" id="challengeCount">0</b></button>
             <button class="nav-item vault-nav" data-view="vault"><span>🔐</span> <span class="nav-label">Senhas</span></button>
           </div>
 
@@ -536,6 +537,8 @@
         <section class="vault-section hidden" id="vaultSection" aria-label="Senhas"></section>
 
         <section class="workout-section hidden" id="workoutSection" aria-label="Treinos"></section>
+
+        <section class="challenge-section hidden" id="challengeSection" aria-label="Desafios"></section>
 
         <section class="beauty-section hidden" id="beautySection" aria-label="Beleza">
           <div class="beauty-tabs" id="beautyTabs" role="tablist">
@@ -1136,6 +1139,60 @@
             <span></span>
             <button class="secondary-button" type="button" id="workoutLogCancel">Cancelar</button>
             <button class="primary-button workout-primary" type="submit">Salvar</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <!-- Desafios: novo / editar -->
+    <div class="modal-backdrop hidden" id="challengeBackdrop">
+      <section class="task-modal challenge-modal" role="dialog" aria-modal="true" aria-labelledby="challengeModalTitle">
+        <div class="modal-header">
+          <h2 id="challengeModalTitle">Novo desafio</h2>
+          <button class="icon-button" type="button" id="challengeClose" aria-label="Fechar">×</button>
+        </div>
+        <form id="challengeForm">
+          <label>Nome do desafio
+            <input name="title" maxlength="80" required placeholder="Ex.: 30 dias de movimento" />
+          </label>
+          <label>Área da vida
+            <select name="area"></select>
+          </label>
+          <div class="form-grid">
+            <label>Começa em
+              <input name="start" type="date" required />
+            </label>
+            <label>Duração (dias)
+              <input name="days" type="number" min="1" max="366" inputmode="numeric" required />
+            </label>
+          </div>
+          <div class="ch-lengths" id="challengeLengths"></div>
+          <p class="ch-hint" id="challengeEndHint"></p>
+          <fieldset class="ch-fieldset">
+            <legend>Dias da semana que valem</legend>
+            <div class="ch-days" id="challengeWeekdays"></div>
+          </fieldset>
+          <div class="ch-form-block">
+            <div class="ch-form-head"><span>Hábitos de cada dia</span><small>o que você vai marcar nos dias do desafio</small></div>
+            <div id="challengeHabits"></div>
+            <button type="button" class="secondary-button ch-add" id="challengeAddHabit">+ Hábito</button>
+          </div>
+          <div class="ch-form-block">
+            <div class="ch-form-head"><span>Metas do período</span><small>opcional · o que quer ter conquistado no fim</small></div>
+            <div id="challengeGoals"></div>
+            <button type="button" class="secondary-button ch-add" id="challengeAddGoal">+ Meta</button>
+          </div>
+          <label>Por que este desafio?
+            <textarea name="why" rows="2" maxlength="500" placeholder="Ex.: quero ter mais energia e dormir melhor"></textarea>
+          </label>
+          <label>Lembrete diário (opcional)
+            <input name="reminder" type="time" />
+          </label>
+          <div class="modal-actions">
+            <button class="delete-button hidden" type="button" id="challengeDelete">Excluir</button>
+            <span></span>
+            <button class="secondary-button" type="button" id="challengeCancel">Cancelar</button>
+            <button class="primary-button ch-primary" type="submit">Salvar</button>
           </div>
         </form>
       </section>
