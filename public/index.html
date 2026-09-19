@@ -39,6 +39,7 @@
             <button class="nav-item finance-nav" data-view="finance"><span class="finance-r">R</span> <span class="nav-label">Finanças</span> <b class="count-badge" id="financeCount">0</b></button>
             <button class="nav-item studies-nav" data-view="studies"><span class="studies-r">r</span> <span class="nav-label">Estudos</span> <b class="count-badge" id="studiesCount">0</b></button>
             <button class="nav-item beauty-nav" data-view="beauty"><span class="beauty-r">r</span> <span class="nav-label">Beleza</span> <b class="count-badge" id="beautyCount">0</b></button>
+            <button class="nav-item vault-nav" data-view="vault"><span>🔐</span> <span class="nav-label">Senhas</span></button>
           </div>
 
           <div class="nav-group">
@@ -528,6 +529,8 @@
 
         <section class="overview-section hidden" id="overviewSection" aria-label="Minha semana"></section>
 
+        <section class="vault-section hidden" id="vaultSection" aria-label="Senhas"></section>
+
         <section class="beauty-section hidden" id="beautySection" aria-label="Beleza">
           <div class="beauty-tabs" id="beautyTabs" role="tablist">
             <button type="button" class="beauty-tab active" data-beauty-tab="routine" role="tab" aria-selected="true">Rotina</button>
@@ -999,6 +1002,66 @@
     <div id="toastNotification" class="toast-notification" role="status" aria-live="polite"></div>
 
     <!-- Quadro do mês (metas, checklist, descrição) -->
+    <!-- Senhas: item do cofre -->
+    <div class="modal-backdrop hidden" id="vaultItemBackdrop">
+      <section class="task-modal vault-modal" role="dialog" aria-modal="true" aria-labelledby="vaultItemTitle">
+        <div class="modal-header">
+          <h2 id="vaultItemTitle">Nova senha</h2>
+          <button class="icon-button" type="button" id="vaultItemClose" aria-label="Fechar">×</button>
+        </div>
+        <form id="vaultItemForm" autocomplete="off">
+          <label>Nome
+            <input name="title" maxlength="120" required placeholder="Ex.: Banco, Gmail, Netflix" autocomplete="off" />
+          </label>
+          <label>Usuário ou e-mail
+            <input name="username" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          </label>
+          <label>Senha
+            <span class="vault-pass-row">
+              <input name="password" type="password" maxlength="500" autocomplete="new-password" autocapitalize="off" spellcheck="false" />
+              <button type="button" class="secondary-button" id="vaultTogglePass">Mostrar</button>
+              <button type="button" class="secondary-button" id="vaultGenerate" title="Gerar uma senha forte de 20 caracteres">Gerar</button>
+            </span>
+          </label>
+          <p class="vault-strength" id="vaultItemStrength" aria-live="polite"></p>
+          <label>Site
+            <input name="url" maxlength="500" inputmode="url" placeholder="Ex.: nubank.com.br" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          </label>
+          <label>Observações
+            <textarea name="notes" rows="3" maxlength="2000" placeholder="Ex.: perguntas de segurança, PIN, códigos de recuperação"></textarea>
+          </label>
+          <div class="modal-actions">
+            <button class="delete-button hidden" type="button" id="vaultItemDelete">Excluir</button>
+            <span></span>
+            <button class="secondary-button" type="button" id="vaultItemCancel">Cancelar</button>
+            <button class="primary-button vault-primary" type="submit">Salvar</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <!-- Senhas: trocar senha mestra -->
+    <div class="modal-backdrop hidden" id="vaultMasterBackdrop">
+      <section class="task-modal vault-modal" role="dialog" aria-modal="true" aria-labelledby="vaultMasterTitle">
+        <div class="modal-header">
+          <h2 id="vaultMasterTitle">Trocar senha mestra</h2>
+          <button class="icon-button" type="button" id="vaultMasterClose" aria-label="Fechar">×</button>
+        </div>
+        <form id="vaultMasterForm" autocomplete="off">
+          <label>Senha mestra atual<input name="current" type="password" required autocomplete="current-password" /></label>
+          <label>Senha mestra nova<input name="next" type="password" minlength="10" required autocomplete="new-password" /></label>
+          <label>Repita a senha nova<input name="confirm" type="password" minlength="10" required autocomplete="new-password" /></label>
+          <p class="vault-error" id="vaultMasterError" role="alert"></p>
+          <div class="modal-actions">
+            <span></span>
+            <span></span>
+            <button class="secondary-button" type="button" id="vaultMasterCancel">Cancelar</button>
+            <button class="primary-button vault-primary" type="submit">Trocar</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
     <!-- Finanças: dívida -->
     <div class="modal-backdrop hidden" id="debtBackdrop">
       <section class="task-modal debt-modal" role="dialog" aria-modal="true" aria-labelledby="debtTitle">

@@ -1934,3 +1934,58 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .fin-repeat-options { display: flex; flex-direction: column; gap: 10px; }
 .fin-repeat-options small { color: var(--muted); font-weight: 400; }
 .fin-repeat-options input { accent-color: var(--fin-green); }
+
+/* ===== Senhas (cofre) ===== */
+.vault-section { --v-ink: #1f2433; --v-muted: #6b7185; --v-line: #e2e5ee; --v-accent: #3b4a8f; --v-soft: #eef0fa; display: flex; flex-direction: column; gap: 14px; }
+.vault-card { background: #fff; border: 1px solid var(--v-line); border-radius: 16px; padding: 22px; box-shadow: 0 4px 14px rgba(31,36,51,.05); }
+.vault-center { max-width: 460px; margin: 10px auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.vault-center h2 { margin: 0; font: 600 22px Fraunces, Georgia, serif; color: var(--v-ink); }
+.vault-lock-icon { font-size: 34px; }
+.vault-muted { margin: 0; font-size: 13px; color: var(--v-muted); }
+.vault-facts { text-align: left; margin: 4px 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--v-ink); line-height: 1.45; }
+.vault-form { width: 100%; display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.vault-form label { display: grid; gap: 5px; font-size: 12.5px; font-weight: 600; color: #4b5064; }
+.vault-form input[type="password"], .vault-form input[type="text"] { width: 100%; border: 1px solid #d6d9e4; border-radius: 9px; padding: 10px 12px; font-size: 14px; color: var(--v-ink); background: #fff; }
+.vault-form input:focus, .vault-search input:focus { outline: 2px solid #aab4e6; border-color: transparent; }
+.vault-ack { display: flex !important; align-items: flex-start; gap: 8px; font-weight: 500 !important; line-height: 1.4; }
+.vault-ack input { margin-top: 2px; accent-color: var(--v-accent); width: 16px; height: 16px; flex: none; }
+.vault-primary { background: var(--v-accent); }
+.vault-primary:hover { background: #2c386f; }
+.vault-error { margin: 0; min-height: 18px; font-size: 12.5px; color: #b23c32; font-weight: 600; }
+.vault-strength { margin: -4px 0 0; min-height: 16px; font-size: 12px; font-weight: 700; color: var(--v-muted); }
+.vault-strength[data-score="1"] { color: #b23c32; }
+.vault-strength[data-score="2"] { color: #9a5b08; }
+.vault-strength[data-score="3"] { color: #2f7d4f; }
+.vault-strength[data-score="4"] { color: #1f6f43; }
+.vault-link { border: 0; background: none; color: var(--v-accent); font: 600 12.5px "DM Sans", sans-serif; cursor: pointer; padding: 4px; }
+.vault-link:hover { text-decoration: underline; }
+.vault-link.danger { color: #b23c32; }
+.vault-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+.vault-head h2 { margin: 0; font: 600 24px Fraunces, Georgia, serif; color: var(--v-ink); }
+.vault-head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.vault-search { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--v-line); border-radius: 12px; padding: 4px 12px; }
+.vault-search input { flex: 1; min-width: 0; border: 0; padding: 9px 4px; font-size: 14px; background: transparent; color: var(--v-ink); }
+.vault-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.vault-item { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 12px; background: #fff; border: 1px solid var(--v-line); border-radius: 13px; padding: 11px 14px; }
+.vault-item.broken { grid-template-columns: minmax(0, 1fr) auto; background: #fff8f6; border-color: #efc9c1; }
+.vault-avatar { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--v-soft); color: var(--v-accent); font: 700 16px "DM Sans", sans-serif; }
+.vault-item-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vault-item-main strong { font-size: 14px; color: var(--v-ink); overflow-wrap: anywhere; }
+.vault-item-main small { font-size: 12px; color: var(--v-muted); overflow-wrap: anywhere; }
+.vault-reveal { margin-top: 4px; font: 600 13px ui-monospace, "Cascadia Mono", Consolas, monospace; background: var(--v-soft); color: var(--v-ink); padding: 4px 8px; border-radius: 7px; overflow-wrap: anywhere; user-select: all; }
+.vault-item-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.vault-chip { border: 1px solid var(--v-line); background: #fff; color: #3e4458; font: 600 12px "DM Sans", sans-serif; padding: 6px 10px; border-radius: 99px; cursor: pointer; text-decoration: none; white-space: nowrap; }
+.vault-chip:hover { border-color: #aab4e6; color: var(--v-accent); }
+.vault-chip.strong { background: var(--v-accent); border-color: var(--v-accent); color: #fff; }
+.vault-chip.strong:hover { background: #2c386f; color: #fff; }
+.vault-empty { text-align: center; padding: 18px 0; }
+.vault-pass-row { display: flex; gap: 6px; }
+.vault-pass-row input { flex: 1; min-width: 0; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.vault-pass-row .secondary-button { padding: 8px 11px; font-size: 12.5px; white-space: nowrap; }
+.vault-modal .vault-strength { margin-top: -6px; }
+@media (max-width: 640px) {
+  .vault-item { grid-template-columns: 38px minmax(0, 1fr); }
+  .vault-item-tools { grid-column: 1 / -1; justify-content: flex-start; }
+  .vault-head-actions { width: 100%; }
+  .vault-head-actions .primary-button { margin-left: auto; }
+}
