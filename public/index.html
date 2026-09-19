@@ -262,6 +262,8 @@
             <div class="budget-rows" id="budgetRows"></div>
           </div>
 
+          <div class="debts-card" id="debtsCard"></div>
+
           <div class="investments-card">
             <div class="sheet-head"><h3>Investimentos &amp; Metas</h3></div>
             <div class="invest-grid" id="investGrid"></div>
@@ -997,6 +999,98 @@
     <div id="toastNotification" class="toast-notification" role="status" aria-live="polite"></div>
 
     <!-- Quadro do mês (metas, checklist, descrição) -->
+    <!-- Finanças: dívida -->
+    <div class="modal-backdrop hidden" id="debtBackdrop">
+      <section class="task-modal debt-modal" role="dialog" aria-modal="true" aria-labelledby="debtTitle">
+        <div class="modal-header">
+          <h2 id="debtTitle">Nova dívida</h2>
+          <button class="icon-button" type="button" id="debtClose" aria-label="Fechar">×</button>
+        </div>
+        <form id="debtForm">
+          <label>Nome
+            <input name="name" maxlength="120" required placeholder="Ex.: Empréstimo consignado, Financiamento do carro" />
+          </label>
+          <div class="form-grid">
+            <label>Tipo
+              <select name="kind">
+                <option>Cartão de crédito</option><option>Empréstimo</option><option>Financiamento</option><option>Cheque especial</option>
+                <option>Parcelamento</option><option>Pessoa conhecida</option><option>Outro</option>
+              </select>
+            </label>
+            <label>Com quem
+              <input name="creditor" maxlength="80" placeholder="Ex.: Banco do Brasil" />
+            </label>
+          </div>
+          <div class="form-grid">
+            <label>Valor da parcela (R$)
+              <input name="installment" inputmode="decimal" maxlength="14" placeholder="Ex.: 450,00" />
+            </label>
+            <label>Dia do vencimento
+              <input name="dueDay" type="number" min="1" max="31" inputmode="numeric" placeholder="Ex.: 10" />
+            </label>
+          </div>
+          <div class="form-grid">
+            <label>Nº de parcelas
+              <input name="installmentsTotal" type="number" min="0" max="600" inputmode="numeric" placeholder="Ex.: 24" />
+            </label>
+            <label>Parcelas já pagas
+              <input name="installmentsPaid" type="number" min="0" max="600" inputmode="numeric" placeholder="Ex.: 6" />
+            </label>
+          </div>
+          <div class="form-grid">
+            <label>Quanto falta pagar (R$)
+              <input name="balance" inputmode="decimal" maxlength="14" placeholder="Calcula pelas parcelas" />
+            </label>
+            <label>Valor contratado (R$)
+              <input name="original" inputmode="decimal" maxlength="14" placeholder="Opcional" />
+            </label>
+          </div>
+          <label>Juros ao mês (%)
+            <input name="rate" inputmode="decimal" maxlength="6" placeholder="Opcional — ex.: 2,5 (ajuda a saber qual pagar primeiro)" />
+          </label>
+          <label>Observações
+            <textarea name="notes" rows="2" maxlength="500" placeholder="Ex.: dá desconto para quitar antes"></textarea>
+          </label>
+          <p class="debt-form-hint">Deixe "Quanto falta pagar" em branco para o Ritmo calcular: parcela × parcelas que faltam.</p>
+          <div class="debt-payments hidden" id="debtPayments"></div>
+          <div class="modal-actions">
+            <button class="delete-button hidden" type="button" id="debtDelete">Excluir</button>
+            <span></span>
+            <button class="secondary-button" type="button" id="debtCancel">Cancelar</button>
+            <button class="primary-button fin-primary" type="submit">Salvar</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <!-- Finanças: pagamento de dívida -->
+    <div class="modal-backdrop hidden" id="debtPayBackdrop">
+      <section class="task-modal debt-modal" role="dialog" aria-modal="true" aria-labelledby="debtPayTitle">
+        <div class="modal-header">
+          <div><p class="debt-pay-eyebrow">Registrar pagamento</p><h2 id="debtPayTitle">Dívida</h2></div>
+          <button class="icon-button" type="button" id="debtPayClose" aria-label="Fechar">×</button>
+        </div>
+        <form id="debtPayForm">
+          <div class="form-grid">
+            <label>Valor pago (R$)
+              <input name="value" inputmode="decimal" maxlength="14" required />
+            </label>
+            <label>Data
+              <input name="date" type="date" required />
+            </label>
+          </div>
+          <label class="debt-check" id="debtPayCountRow"><input type="checkbox" name="counted" /> <span id="debtPayCountLabel">Conta como parcela</span></label>
+          <label class="debt-check" id="debtPayFixedRow"><input type="checkbox" name="fixed" /> <span id="debtPayFixedLabel">Lançar nos gastos fixos do mês</span></label>
+          <div class="modal-actions">
+            <span></span>
+            <span></span>
+            <button class="secondary-button" type="button" id="debtPayCancel">Cancelar</button>
+            <button class="primary-button fin-primary" type="submit">Registrar</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
     <div class="modal-backdrop hidden" id="financeBoardBackdrop">
       <section class="task-modal finance-board-modal" role="dialog" aria-modal="true" aria-labelledby="boardModalTitle">
         <div class="modal-header">

@@ -1,6 +1,7 @@
 const STORAGE_KEY = "ritmo-tasks-v2";
 const FINANCE_CATEGORIES = ["Mercado", "Alimentação fora", "Transporte", "Casa", "Saúde", "Beleza", "Lazer", "Compras", "Educação", "Outros"];
 const BUDGET_THRESHOLDS = [80, 100];
+const DEBT_KINDS = ["Cartão de crédito", "Empréstimo", "Financiamento", "Cheque especial", "Parcelamento", "Pessoa conhecida", "Outro"];
 // Constantes usadas pelas funções que leem o estado salvo no aparelho. Precisam
 // vir antes de `let financeState/studiesState = (() => ...)()`, que rodam no
 // carregamento: uma `const` declarada depois ainda não existe nesse momento.
@@ -2240,6 +2241,7 @@ function categorySpending(month) {
 function ensureFinanceExtras() {
   if (!financeState.budgets || typeof financeState.budgets !== "object") financeState.budgets = {};
   if (!financeState.budgetAlerts || typeof financeState.budgetAlerts !== "object") financeState.budgetAlerts = {};
+  if (!Array.isArray(financeState.debts)) financeState.debts = [];
 }
 function checkBudgetAlerts() {
   ensureFinanceExtras();
@@ -2277,6 +2279,17 @@ function buildFinancePushReminders(now) {
     const onDay = new Date(due.getFullYear(), due.getMonth(), due.getDate(), 9, 0);
     items.push({ taskId: `fin-due-${entry.id}-${month.key}-1`, title: "💸 Conta vence amanhã", body: label, fireAt: dayBefore });
     items.push({ taskId: `fin-due-${entry.id}-${month.key}-0`, title: "💸 Conta vence hoje", body: label + " — marque como paga no Ritmo", fireAt: onDay });
+  });
+  // Parcelas de dívidas. Se a dívida já tem um gasto fixo com vencimento no
+  // mês (mesmo nome), o aviso daquele gasto basta.
+  financeState.debts.forEach((d) => {
+    if (d.closedAt || !d.dueDay || debtPaidThisMonth(d)) return;
+    const match = debtMatchingFixed(d, month);
+    if (match && match.dueDay) return;
+    const due = dueDateFor(month.key, d.dueDay);
+    const label = d.name + (d.installment ? ` (${formatMoney(d.installment)})` : "");
+    items.push({ taskId: `fin-debt-${d.id}-${month.key}-1`, title: "💳 Parcela vence amanhã", body: label, fireAt: new Date(due.getFullYear(), due.getMonth(), due.getDate() - 1, 9, 0) });
+    items.push({ taskId: `fin-debt-${d.id}-${month.key}-0`, title: "💳 Parcela vence hoje", body: label + " — registre o pagamento no Ritmo", fireAt: new Date(due.getFullYear(), due.getMonth(), due.getDate(), 9, 0) });
   });
   // Alertas de orçamento recém-disparados: saem no próximo minuto.
   Object.entries(financeState.budgetAlerts).forEach(([key, at]) => {
@@ -2335,7 +2348,8 @@ function normalizeFinance(raw) {
       challenge: normalizeInvestment(inv.challenge, "Desafio Itaú"),
       reserves: (Array.isArray(inv.reserves) ? inv.reserves : []).map((r) => normalizeInvestment(r)),
       goals: Array.isArray(inv.goals) ? inv.goals.filter(Boolean) : []
-    }
+    },
+    debts: normalizeDebts(raw.debts)
   };
 }
 function defaultFinanceState() {
@@ -2357,7 +2371,8 @@ function defaultFinanceState() {
       challenge: { id: "challenge", name: "Desafio Itaú", enabled: true, target: 0, saved: 0, monthly: 0, institution: "", modality: "", profitability: "", startDate: "", liquidity: "", notes: "" },
       reserves: [],
       goals: []
-    }
+    },
+    debts: []
   };
   return state;
 }
@@ -2397,6 +2412,7 @@ function applyFinanceRemote(data) {
       months: [...byKey.values()],
       investments: incoming.investments,
       budgets: incoming.budgets,
+      debts: incoming.debts,
       // Junta os alertas já disparados nos dois lados, para nenhum repetir.
       budgetAlerts: { ...(financeState.budgetAlerts || {}), ...incoming.budgetAlerts }
     });
@@ -2631,6 +2647,7 @@ function renderFinance() {
   renderFinanceRows("variable");
   renderFinanceChart();
   renderBudgets();
+  renderDebts();
   renderInvestments();
   renderArchive();
 }
@@ -5657,6 +5674,7 @@ function initStudiesEvents() {
 }
 initStudiesEvents();
 initBeautyEvents();
+initDebts();
 initJurisPanel();
 initExamsPanel();
 $("#studiesSearchInput")?.addEventListener("input", (event) => {
@@ -6079,6 +6097,352 @@ function deleteActiveInvestment() {
   closeInvestmentDetails();
   renderInvestments();
   renderFinanceSummary();
+}
+
+// ---- Finanças · Dívidas ----
+// Ficam fora dos meses (como os investimentos): cada dívida guarda quanto falta
+// pagar, as parcelas e o histórico de pagamentos. Pagar uma parcela pode marcar
+// como pago o gasto fixo de mesmo nome no mês, ou lançá-lo lá.
+function normalizeDebts(raw) {
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const money = (v) => Math.max(0, Math.round(num(v) * 100) / 100);
+  const isoDate = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "");
+  return (Array.isArray(raw) ? raw : []).map((d) => ({
+    id: String((d && d.id) || makeId()),
+    name: String((d && d.name) || "").trim().slice(0, 120),
+    creditor: String((d && d.creditor) || "").trim().slice(0, 80),
+    kind: DEBT_KINDS.includes(d && d.kind) ? d.kind : "Outro",
+    original: money(d && d.original),
+    balance: money(d && d.balance),
+    installment: money(d && d.installment),
+    installmentsTotal: Math.max(0, Math.min(600, Math.round(num(d && d.installmentsTotal)))),
+    installmentsPaid: Math.max(0, Math.min(600, Math.round(num(d && d.installmentsPaid)))),
+    dueDay: normalizeDueDay(d && d.dueDay),
+    rate: Math.max(0, Math.min(100, Math.round(num(d && d.rate) * 100) / 100)),
+    notes: String((d && d.notes) || "").slice(0, 500),
+    payments: (Array.isArray(d && d.payments) ? d.payments : []).map((p) => ({
+      id: String((p && p.id) || makeId()),
+      date: isoDate(p && p.date),
+      value: money(p && p.value),
+      counted: Boolean(p && p.counted)
+    })).filter((p) => p.date && p.value > 0).slice(-120),
+    createdAt: num(d && d.createdAt) || Date.now(),
+    closedAt: isoDate(d && d.closedAt)
+  })).filter((d) => d.name);
+}
+function debtRemainingInstallments(d) {
+  if (d.closedAt) return 0;
+  if (d.installmentsTotal) return Math.max(0, d.installmentsTotal - d.installmentsPaid);
+  return d.installment > 0 ? Math.ceil(d.balance / d.installment - 1e-9) : 0;
+}
+function debtProgress(d) {
+  if (d.closedAt) return 100;
+  if (d.installmentsTotal) return Math.min(100, Math.round((d.installmentsPaid / d.installmentsTotal) * 100));
+  const paid = d.payments.reduce((n, p) => n + p.value, 0);
+  const base = d.original || d.balance + paid;
+  return base > 0 ? Math.max(0, Math.min(100, Math.round(((base - d.balance) / base) * 100))) : 0;
+}
+function debtPaidThisMonth(d) {
+  const key = currentMonthKey();
+  return d.payments.some((p) => p.date.slice(0, 7) === key);
+}
+// Mês da última parcela (conta a deste mês se ainda não foi paga).
+function debtPayoffKey(d) {
+  const n = debtRemainingInstallments(d);
+  if (!n) return "";
+  const now = new Date();
+  return monthKeyOf(new Date(now.getFullYear(), now.getMonth() + (debtPaidThisMonth(d) ? n : n - 1), 1));
+}
+// Dias até o vencimento deste mês (negativo = atrasada); null se não se aplica.
+function debtDueDays(d) {
+  if (!d.dueDay || d.closedAt || debtPaidThisMonth(d)) return null;
+  const due = dueDateFor(currentMonthKey(), d.dueDay);
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  return Math.round((due - now) / 86400000);
+}
+function debtMatchingFixed(d, month) {
+  if (!month) return null;
+  const name = d.name.trim().toLowerCase();
+  return month.fixed.find((e) => {
+    const n = e.name.trim().toLowerCase();
+    return n.length >= 4 && (n.includes(name) || name.includes(n));
+  }) || null;
+}
+function debtMonthLabel(key) {
+  return key ? monthLabelFor(key).replace(/^./, (c) => c.toLowerCase()) : "";
+}
+function renderDebts() {
+  const wrap = document.getElementById("debtsCard");
+  if (!wrap) return;
+  ensureFinanceExtras();
+  const active = financeState.debts.filter((d) => !d.closedAt);
+  const closed = financeState.debts.filter((d) => d.closedAt).sort((a, b) => b.closedAt.localeCompare(a.closedAt));
+  const totalBalance = active.reduce((n, d) => n + d.balance, 0);
+  const monthly = active.reduce((n, d) => n + d.installment, 0);
+  const month = financeState.months.find((m) => m.key === currentMonthKey());
+  const income = month ? Number(month.income) || 0 : 0;
+  const payoffKeys = active.map(debtPayoffKey);
+  const lastPayoff = active.length && payoffKeys.every(Boolean) ? payoffKeys.sort().slice(-1)[0] : "";
+  const priority = active.filter((d) => d.rate > 0).sort((a, b) => b.rate - a.rate || b.balance - a.balance)[0];
+  // Dívidas que atrasam primeiro, depois as que vencem antes.
+  active.sort((a, b) => {
+    const da = debtDueDays(a), db = debtDueDays(b);
+    return (da === null) - (db === null) || (da ?? 0) - (db ?? 0) || a.name.localeCompare(b.name);
+  });
+
+  const item = (d) => {
+    const days = debtDueDays(d);
+    const paid = debtPaidThisMonth(d);
+    let chip = "";
+    let state = "";
+    if (paid) { chip = "✓ Paga este mês"; state = "paid"; }
+    else if (days !== null && days < 0) { chip = `Atrasada há ${-days} ${days === -1 ? "dia" : "dias"}`; state = "late"; }
+    else if (days === 0) { chip = "Vence hoje"; state = "soon"; }
+    else if (days !== null && days <= 5) { chip = `Vence em ${days} ${days === 1 ? "dia" : "dias"}`; state = "soon"; }
+    const progress = debtProgress(d);
+    const meta = [
+      d.installment ? `Parcela <b>${escapeHtml(formatMoney(d.installment))}</b>` : "",
+      d.installmentsTotal ? `${d.installmentsPaid} de ${d.installmentsTotal} pagas` : "",
+      d.dueDay ? `vence dia ${d.dueDay}` : "",
+      d.rate ? `${String(d.rate).replace(".", ",")}% a.m.` : "",
+      debtPayoffKey(d) ? `termina em ${escapeHtml(debtMonthLabel(debtPayoffKey(d)))}` : ""
+    ].filter(Boolean);
+    return `
+      <article class="debt-item ${state}">
+        <div class="debt-top">
+          <div class="debt-name"><strong>${escapeHtml(d.name)}</strong><small>${[d.kind, d.creditor].filter(Boolean).map(escapeHtml).join(" · ")}</small></div>
+          ${chip ? `<span class="debt-chip">${chip}</span>` : ""}
+        </div>
+        <div class="debt-balance"><span>Falta pagar</span><strong>${escapeHtml(formatMoney(d.balance))}</strong></div>
+        <div class="budget-bar debt-bar" role="progressbar" aria-valuenow="${progress}" aria-valuemin="0" aria-valuemax="100" aria-label="Quanto já foi pago"><span style="width:${progress}%"></span></div>
+        ${meta.length ? `<p class="debt-meta">${meta.join(" · ")}</p>` : ""}
+        <div class="debt-actions">
+          <button type="button" class="debt-edit" data-debt-edit="${escapeHtml(d.id)}">Editar</button>
+          <button type="button" class="add-row-btn" data-debt-pay="${escapeHtml(d.id)}">${d.installment ? "Pagar parcela" : "Registrar pagamento"}</button>
+        </div>
+      </article>`;
+  };
+
+  wrap.innerHTML = `
+    <div class="sheet-head">
+      <h3>Dívidas</h3>
+      <button type="button" class="add-row-btn" data-debt-new>+ Adicionar</button>
+    </div>
+    ${active.length ? `
+      <div class="debt-summary">
+        <div><span>Falta pagar</span><strong>${escapeHtml(formatMoney(totalBalance))}</strong></div>
+        <div><span>Parcelas por mês</span><strong>${escapeHtml(formatMoney(monthly))}</strong>${income > 0 && monthly > 0 ? `<small>${Math.round((monthly / income) * 100)}% da renda do mês</small>` : ""}</div>
+        <div><span>Livre das dívidas</span><strong>${lastPayoff ? escapeHtml(debtMonthLabel(lastPayoff)) : "—"}</strong>${lastPayoff ? "" : `<small>informe as parcelas para calcular</small>`}</div>
+      </div>
+      ${priority && active.length > 1 ? `<p class="debt-tip">💡 Se sobrar dinheiro, adiante primeiro <b>${escapeHtml(priority.name)}</b>: com ${String(priority.rate).replace(".", ",")}% ao mês, é a que mais cresce.</p>` : ""}
+      <div class="debt-list">${active.map(item).join("")}</div>`
+    : `<p class="budget-hint debt-empty">${closed.length ? "Nenhuma dívida em aberto. 🎉" : "Cadastre empréstimos, financiamentos, parcelamentos e cartão para ver quanto falta, o peso das parcelas na renda e quando você fica livre de cada um."}</p>`}
+    ${closed.length ? `
+      <details class="debt-closed">
+        <summary>Quitadas (${closed.length})</summary>
+        <ul>${closed.map((d) => `<li><button type="button" class="debt-edit" data-debt-edit="${escapeHtml(d.id)}">${escapeHtml(d.name)}</button><small>quitada em ${escapeHtml(formatShortDate(d.closedAt))}</small></li>`).join("")}</ul>
+      </details>` : ""}`;
+}
+
+let debtEditingId = null;
+let debtPayingId = null;
+const debtMoneyValue = (value) => (value ? moneyInputDisplay(value).replace(/^R\$\s*/, "") : "");
+const debtNumber = (text) => { const v = parseFloat(String(text || "").replace(",", ".")); return Number.isFinite(v) ? v : 0; };
+
+function openDebtModal(debt) {
+  const f = $("#debtForm");
+  if (!f) return;
+  debtEditingId = debt ? debt.id : null;
+  $("#debtTitle").textContent = debt ? "Editar dívida" : "Nova dívida";
+  const set = (name, value) => { f.elements.namedItem(name).value = value; };
+  set("name", debt ? debt.name : "");
+  set("kind", debt ? debt.kind : "Empréstimo");
+  set("creditor", debt ? debt.creditor : "");
+  set("original", debt ? debtMoneyValue(debt.original) : "");
+  set("installment", debt ? debtMoneyValue(debt.installment) : "");
+  set("installmentsTotal", debt && debt.installmentsTotal ? debt.installmentsTotal : "");
+  set("installmentsPaid", debt && debt.installmentsPaid ? debt.installmentsPaid : "");
+  set("balance", debt ? debtMoneyValue(debt.balance) : "");
+  set("dueDay", debt && debt.dueDay ? debt.dueDay : "");
+  set("rate", debt && debt.rate ? String(debt.rate).replace(".", ",") : "");
+  set("notes", debt ? debt.notes : "");
+  const history = $("#debtPayments");
+  const payments = debt ? debt.payments.slice().reverse().slice(0, 12) : [];
+  history.classList.toggle("hidden", !payments.length);
+  history.innerHTML = payments.length ? `<h4>Pagamentos</h4><ul>${payments.map((p) => `
+    <li><span>${escapeHtml(formatShortDate(p.date))}</span><b>${escapeHtml(formatMoney(p.value))}</b><button type="button" class="debt-edit" data-debt-undo="${escapeHtml(p.id)}">Desfazer</button></li>`).join("")}</ul>` : "";
+  $("#debtDelete").classList.toggle("hidden", !debt);
+  $("#debtBackdrop").classList.remove("hidden");
+  setTimeout(() => f.elements.namedItem("name").focus(), 30);
+}
+function closeDebtModal() {
+  $("#debtBackdrop")?.classList.add("hidden");
+  debtEditingId = null;
+}
+function debtCheckClosed(d) {
+  const done = d.balance <= 0.004 || (d.installmentsTotal > 0 && d.installmentsPaid >= d.installmentsTotal);
+  if (done && !d.closedAt) {
+    d.balance = 0;
+    d.closedAt = today();
+    return true;
+  }
+  if (!done && d.closedAt) d.closedAt = "";
+  return false;
+}
+function submitDebt(event) {
+  event.preventDefault();
+  const f = event.currentTarget;
+  const get = (name) => f.elements.namedItem(name).value;
+  const name = get("name").trim();
+  if (!name) return;
+  const installment = parseMoney(get("installment"));
+  const installmentsTotal = Math.max(0, Math.round(debtNumber(get("installmentsTotal"))));
+  const installmentsPaid = Math.min(installmentsTotal || 600, Math.max(0, Math.round(debtNumber(get("installmentsPaid")))));
+  const original = parseMoney(get("original"));
+  let balance = parseMoney(get("balance"));
+  if (!get("balance").trim()) {
+    balance = installment && installmentsTotal ? installment * (installmentsTotal - installmentsPaid) : original;
+  }
+  if (!balance && !installment && !(installmentsTotal && installmentsPaid >= installmentsTotal)) {
+    alert("Informe quanto falta pagar ou o valor e o número das parcelas.");
+    return;
+  }
+  ensureFinanceExtras();
+  let debt = financeState.debts.find((d) => d.id === debtEditingId);
+  if (!debt) {
+    debt = { id: makeId(), payments: [], createdAt: Date.now(), closedAt: "" };
+    financeState.debts.push(debt);
+  }
+  Object.assign(debt, {
+    name, kind: get("kind"), creditor: get("creditor").trim(), original, installment, installmentsTotal, installmentsPaid,
+    balance: Math.round(balance * 100) / 100, dueDay: normalizeDueDay(get("dueDay")), rate: debtNumber(get("rate")), notes: get("notes").trim()
+  });
+  const justClosed = debtCheckClosed(debt);
+  financeState.debts = normalizeDebts(financeState.debts);
+  saveFinance();
+  closeDebtModal();
+  renderDebts();
+  showToast(justClosed ? `"${name}" está quitada. 🎉` : "Dívida salva.");
+}
+function deleteDebt() {
+  const debt = financeState.debts.find((d) => d.id === debtEditingId);
+  if (!debt || !confirm(`Excluir a dívida "${debt.name}" e o histórico de pagamentos? Os gastos já lançados nos meses continuam.`)) return;
+  financeState.debts = financeState.debts.filter((d) => d.id !== debt.id);
+  saveFinance();
+  closeDebtModal();
+  renderDebts();
+}
+function undoDebtPayment(paymentId) {
+  const debt = financeState.debts.find((d) => d.id === debtEditingId);
+  const payment = debt && debt.payments.find((p) => p.id === paymentId);
+  if (!payment || !confirm(`Desfazer o pagamento de ${formatMoney(payment.value)} em ${formatShortDate(payment.date)}? Se ele foi lançado em um mês, o gasto continua lá.`)) return;
+  debt.payments = debt.payments.filter((p) => p.id !== paymentId);
+  debt.balance = Math.round((debt.balance + payment.value) * 100) / 100;
+  if (payment.counted) debt.installmentsPaid = Math.max(0, debt.installmentsPaid - 1);
+  debtCheckClosed(debt);
+  saveFinance();
+  renderDebts();
+  openDebtModal(debt);
+}
+
+// Mês de Finanças onde lançar um pagamento feito em `iso` (se ele existir e
+// estiver editável).
+function debtMonthFor(iso) {
+  const month = financeState.months.find((m) => m.key === String(iso).slice(0, 7));
+  return month && isMonthEditable(month) ? month : null;
+}
+function updateDebtPayFixedOption() {
+  const debt = financeState.debts.find((d) => d.id === debtPayingId);
+  const f = $("#debtPayForm");
+  if (!debt || !f) return;
+  const month = debtMonthFor(f.elements.namedItem("date").value);
+  const match = debtMatchingFixed(debt, month);
+  const row = $("#debtPayFixedRow");
+  row.classList.toggle("hidden", !month);
+  $("#debtPayFixedLabel").textContent = match
+    ? `Marcar "${match.name}" como pago nos gastos fixos de ${debtMonthLabel(month.key)}`
+    : `Lançar nos gastos fixos de ${month ? debtMonthLabel(month.key) : "do mês"}`;
+}
+function openDebtPayModal(debt) {
+  const f = $("#debtPayForm");
+  if (!f) return;
+  debtPayingId = debt.id;
+  $("#debtPayTitle").textContent = debt.name;
+  const suggested = debt.installment ? Math.min(debt.installment, debt.balance || debt.installment) : debt.balance;
+  f.elements.namedItem("value").value = debtMoneyValue(suggested);
+  f.elements.namedItem("date").value = today();
+  const countRow = $("#debtPayCountRow");
+  const counts = Boolean(debt.installment || debt.installmentsTotal);
+  countRow.classList.toggle("hidden", !counts);
+  f.elements.namedItem("counted").checked = counts;
+  $("#debtPayCountLabel").textContent = debt.installmentsTotal
+    ? `Conta como parcela (${Math.min(debt.installmentsTotal, debt.installmentsPaid + 1)}ª de ${debt.installmentsTotal})`
+    : "Conta como uma parcela";
+  f.elements.namedItem("fixed").checked = true;
+  updateDebtPayFixedOption();
+  $("#debtPayBackdrop").classList.remove("hidden");
+  setTimeout(() => f.elements.namedItem("value").focus(), 30);
+}
+function closeDebtPayModal() {
+  $("#debtPayBackdrop")?.classList.add("hidden");
+  debtPayingId = null;
+}
+function submitDebtPay(event) {
+  event.preventDefault();
+  const debt = financeState.debts.find((d) => d.id === debtPayingId);
+  if (!debt) return closeDebtPayModal();
+  const f = event.currentTarget;
+  const value = parseMoney(f.elements.namedItem("value").value);
+  const date = f.elements.namedItem("date").value || today();
+  if (!(value > 0)) { alert("Informe o valor pago."); return; }
+  const counted = !$("#debtPayCountRow").classList.contains("hidden") && f.elements.namedItem("counted").checked;
+  debt.payments.push({ id: makeId(), date, value, counted });
+  debt.balance = Math.max(0, Math.round((debt.balance - value) * 100) / 100);
+  if (counted) debt.installmentsPaid = Math.min(debt.installmentsTotal || 600, debt.installmentsPaid + 1);
+  const month = debtMonthFor(date);
+  let launched = "";
+  if (month && f.elements.namedItem("fixed").checked) {
+    const match = debtMatchingFixed(debt, month);
+    if (match) {
+      match.paid = true;
+      if (!match.value) match.value = value;
+      launched = ` "${match.name}" marcado como pago.`;
+    } else {
+      month.fixed.push({ id: makeId(), name: "Dívida · " + debt.name, value, paid: true, dueDay: debt.dueDay });
+      launched = " Lançado nos gastos fixos.";
+    }
+  }
+  const justClosed = debtCheckClosed(debt);
+  saveFinance();
+  closeDebtPayModal();
+  renderFinance();
+  showToast(justClosed ? `🎉 "${debt.name}" quitada!${launched}` : `Pagamento de ${formatMoney(value)} registrado.${launched}`);
+}
+
+function initDebts() {
+  $("#debtsCard")?.addEventListener("click", (event) => {
+    const btn = event.target.closest("button");
+    if (!btn) return;
+    if (btn.dataset.debtNew !== undefined) return openDebtModal(null);
+    const find = (id) => financeState.debts.find((d) => d.id === id);
+    if (btn.dataset.debtEdit) { const d = find(btn.dataset.debtEdit); if (d) openDebtModal(d); return; }
+    if (btn.dataset.debtPay) { const d = find(btn.dataset.debtPay); if (d) openDebtPayModal(d); }
+  });
+  $("#debtForm")?.addEventListener("submit", submitDebt);
+  $("#debtClose")?.addEventListener("click", closeDebtModal);
+  $("#debtCancel")?.addEventListener("click", closeDebtModal);
+  $("#debtDelete")?.addEventListener("click", deleteDebt);
+  $("#debtBackdrop")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeDebtModal(); });
+  $("#debtPayments")?.addEventListener("click", (event) => {
+    const btn = event.target.closest("[data-debt-undo]");
+    if (btn) undoDebtPayment(btn.dataset.debtUndo);
+  });
+  $("#debtPayForm")?.addEventListener("submit", submitDebtPay);
+  $("#debtPayForm")?.elements.namedItem("date")?.addEventListener("change", updateDebtPayFixedOption);
+  $("#debtPayClose")?.addEventListener("click", closeDebtPayModal);
+  $("#debtPayCancel")?.addEventListener("click", closeDebtPayModal);
+  $("#debtPayBackdrop")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeDebtPayModal(); });
 }
 
 function renderInvestments() {
