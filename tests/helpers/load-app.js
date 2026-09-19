@@ -23,10 +23,11 @@ const EXPOSE = `
   get beautyState() { return beautyState; },
   get workoutState() { return workoutState; },
   get currentView() { return currentView; },
+  get beautyTab() { return beautyTab; },
   get stateHydrated() { return stateHydrated; },
   get financeUnlockedMonthKey() { return financeUnlockedMonthKey; },
   set financeActiveMonthIndex(v) { financeActiveMonthIndex = v; },
-  save, saveFinance, saveStudies, saveBeauty, render, renderFinance,
+  financePerDay, renderFinanceSummary, exportAllData, beautyShoppingToggle, beautyPriceInfo, renderBeauty, save, saveFinance, saveStudies, saveBeauty, render, renderFinance,
   isMonthEditable, financeActiveMonth, latestFinanceMonthKey,
   mergeValue, itemIdentity, stableStringify, loadSyncBase, pendingDocs,
   SYNCED_DOC_IDS, BACKUP_SECTIONS, STATE_ROW_ID, FINANCE_ROW_ID
@@ -80,8 +81,8 @@ function fakeFirebase(cloud) {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function loadApp({ cloud = new Map(), storage = {} } = {}) {
-  const dom = new JSDOM(html, { url: "http://localhost/", pretendToBeVisual: true, runScripts: "outside-only" });
+async function loadApp({ cloud = new Map(), storage = {}, url = "http://localhost/" } = {}) {
+  const dom = new JSDOM(html, { url, pretendToBeVisual: true, runScripts: "outside-only" });
   const { window } = dom;
   const errors = [];
   window.addEventListener("error", (e) => errors.push(e.message));
@@ -94,8 +95,11 @@ async function loadApp({ cloud = new Map(), storage = {} } = {}) {
   window.HTMLCanvasElement.prototype.getContext = () => null;
   window.IntersectionObserver = window.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   window.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: "sem rede nos testes" }), text: async () => "" });
+  window.URL.createObjectURL = () => "blob:teste";
+  window.URL.revokeObjectURL = () => {};
   window.alert = () => {};
   window.confirm = () => true;
+  window.prompt = () => (window.__promptAnswer ?? null);
   if (!window.crypto || !window.crypto.subtle) Object.defineProperty(window, "crypto", { value: require("crypto").webcrypto });
   window.structuredClone = window.structuredClone || structuredClone;
 

@@ -21,7 +21,7 @@ $("#addStepBtn").addEventListener("click", addStep);
 $("#newStepInput").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); addStep(); } });
 $("#modalBackdrop").addEventListener("click", (event) => { if (event.target === event.currentTarget) closeTaskModal(); });
 $("#menuBtn").addEventListener("click", () => $(".sidebar").classList.toggle("open"));
-$("#exportBtn").addEventListener("click", exportTasks);
+$("#exportBtn").addEventListener("click", () => exportAllData().catch((error) => alert("Não foi possível gerar o arquivo: " + (error.message || error))));
 $("#backupsBtn")?.addEventListener("click", openBackupsModal);
 $("#forceSyncBtn")?.addEventListener("click", forceSyncAllDocs);
 initRemindersPanel();

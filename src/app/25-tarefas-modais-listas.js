@@ -89,23 +89,41 @@ function deleteTask() {
   render();
 }
 
-function exportTasks() {
-  // Antes só exportava as tarefas; agora leva todas as seções do app.
-  const backup = {
-    version: 3,
-    exportedAt: new Date().toISOString(),
-    tasks,
-    userBuckets,
-    finance: financeState,
-    studies: studiesState,
-    beauty: beautyState,
-    jurisprudenceAndExams: studyLibState
-  };
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
-  link.download = "ritmo-backup-" + today() + ".json";
-  link.click();
-  URL.revokeObjectURL(link.href);
+// "Baixar meus dados": um arquivo com todas as seções da conta. Usa a versão
+// deste aparelho quando ela já está sincronizada (inclui o que ainda não
+// subiu) e busca na nuvem as seções que o app não carrega, como a Saúde
+// arquivada. As senhas vão como estão guardadas: cifradas, só abrem com a
+// senha mestra.
+async function exportAllData() {
+  const button = $("#exportBtn");
+  if (button) button.disabled = true;
+  try {
+    const sections = {};
+    for (const { id, label } of BACKUP_SECTIONS) {
+      let data = SYNCED_DOC_IDS.includes(id) && docHydrated(id) ? localDocData(id) : null;
+      if (data == null) data = await fsPull(id).catch(() => null);
+      if (data == null && SYNCED_DOC_IDS.includes(id)) data = localDocData(id);
+      if (data != null) sections[id] = { label, data };
+    }
+    const file = {
+      app: "Ritmo",
+      version: 4,
+      exportedAt: new Date().toISOString(),
+      note: "Seção 7 (Senhas): conteúdo cifrado; só abre com a senha mestra.",
+      sections
+    };
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
+    link.download = "ritmo-meus-dados-" + today() + ".json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    showToast(Object.keys(sections).length + " seções salvas no arquivo");
+    return file;
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 let toastTimeout;

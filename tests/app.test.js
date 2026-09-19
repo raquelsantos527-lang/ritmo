@@ -147,3 +147,97 @@ test("Saúde fica fora da sincronização, mas continua nos backups", async () =
     app.close();
   }
 });
+
+test("atalhos do ícone do app abrem a tela certa", async () => {
+  const cases = [
+    ["nova-tarefa", (app) => !app.document.querySelector("#modalBackdrop").classList.contains("hidden")],
+    ["novo-gasto", (app) => app.state.currentView === "finance" && app.state.financeActiveMonth().variable.length === 1],
+    ["compras", (app) => app.state.currentView === "beauty" && app.state.beautyTab === "shopping"],
+    ["novo-treino", (app) => app.state.currentView === "workout" && !app.document.querySelector("#workoutLogForm").closest(".hidden")],
+    ["senhas", (app) => app.state.currentView === "vault"]
+  ];
+  for (const [target, ok] of cases) {
+    const app = await loadApp({ url: "http://localhost/?abrir=" + target });
+    try {
+      await app.login("A");
+      assert.ok(ok(app), "atalho " + target);
+      assert.deepEqual(app.errors, []);
+    } finally {
+      app.close();
+    }
+  }
+});
+
+test("Baixar meus dados: um arquivo com todas as seções, inclusive a Saúde arquivada", async () => {
+  const cloud = new Map([["users/A/ritmo_state/3", { data: { foods: [{ id: "f1", name: "Arroz" }] } }]]);
+  const app = await loadApp({ cloud });
+  try {
+    await app.login("A");
+    app.state.tasks = [{ id: "t1", title: "Exportar isto", done: false, bucket: "today" }];
+    const file = JSON.parse(JSON.stringify(await app.state.exportAllData()));
+    assert.equal(file.app, "Ritmo");
+    assert.equal(file.sections["1"].data.tasks[0].title, "Exportar isto", "usa a versão deste aparelho");
+    assert.equal(file.sections["3"].data.foods[0].name, "Arroz", "busca na nuvem o que o app não carrega");
+    for (const id of ["2", "4", "5", "8"]) assert.ok(file.sections[id], "seção " + id);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Lista de compras: guarda o preço ao marcar comprado e mostra último e mais barato", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const item = (id, price, store) => ({ id, name: "Protetor Solar", brand: "Marca X", category: "Skin care", qty: 1, price, store, done: false, doneAt: "", launched: false, createdAt: Date.now() });
+    s.beautyState.shopping = [item("a", 49.9, "Farmácia A"), item("b", 0, "Loja B")];
+    s.beautyShoppingToggle("a", true);
+    app.window.__promptAnswer = "39,90"; // sem preço: o app pergunta
+    s.beautyShoppingToggle("b", true);
+    const info = s.beautyPriceInfo({ name: "protetor solar", brand: "marca x" });
+    assert.equal(info.count, 2);
+    assert.equal(info.cheapest.price, 39.9);
+    assert.equal(info.cheapest.store, "Loja B");
+
+    // Item novo do mesmo produto mostra a dica na lista.
+    s.beautyState.shopping.push(item("c", 0, ""));
+    app.document.querySelector('.nav-item[data-view="beauty"]').click();
+    app.document.querySelector("#beautyTabs [data-beauty-tab='shopping']").click();
+    const hint = app.document.querySelector(".shop-price-hint");
+    assert.ok(hint && hint.textContent.includes("39,90") && hint.textContent.includes("Loja B"), hint && hint.textContent);
+
+    // Desmarcar tira a compra do histórico.
+    s.beautyShoppingToggle("b", false);
+    assert.equal(s.beautyPriceInfo({ name: "Protetor Solar", brand: "Marca X" }).count, 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Finanças: quanto posso gastar por dia desconta parcelas que ainda vão sair", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    app.document.querySelector('.nav-item[data-view="finance"]').click();
+    const s = app.state;
+    const m = s.financeActiveMonth();
+    m.income = 3000;
+    m.fixed = [{ id: "f1", name: "Aluguel", value: 1000, paid: true }];
+    m.variable = [{ id: "v1", name: "Mercado", value: 500, paid: true }];
+    s.financeState.debts = [{ id: "d1", name: "Cartão loja", installment: 200, balance: 1000, payments: [], closedAt: "" }];
+    const r = s.financePerDay(m);
+    const now = new Date();
+    const daysLeft = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
+    assert.equal(r.daysLeft, daysLeft);
+    assert.equal(r.pendingDebts, 200);
+    assert.ok(Math.abs(r.perDay - 1300 / daysLeft) < 1e-9);
+    s.renderFinanceSummary();
+    const el = app.document.querySelector("#finPerDay");
+    assert.ok(!el.classList.contains("hidden"));
+    assert.match(el.textContent, /R\$/);
+  } finally {
+    app.close();
+  }
+});

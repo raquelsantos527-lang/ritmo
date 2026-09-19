@@ -1783,7 +1783,8 @@ function defaultBeautyState() {
     perfumes: [],
     wishlist: [],
     shopping: [],
-    shoppingSkip: []
+    shoppingSkip: [],
+    priceHistory: []
   };
 }
 
@@ -1901,7 +1902,16 @@ function normalizeBeauty(raw) {
     })).filter((i) => i.name),
     // Sugestões que a pessoa dispensou ("não vou recomprar"). A chave inclui o
     // motivo, então a sugestão volta se o produto acabar de novo no futuro.
-    shoppingSkip: [...new Set((Array.isArray(raw.shoppingSkip) ? raw.shoppingSkip : []).map((k) => str(k, 200)).filter(Boolean))].slice(-200)
+    shoppingSkip: [...new Set((Array.isArray(raw.shoppingSkip) ? raw.shoppingSkip : []).map((k) => str(k, 200)).filter(Boolean))].slice(-200),
+    // Histórico de preços: uma linha por compra marcada (preço por unidade).
+    priceHistory: (Array.isArray(raw.priceHistory) ? raw.priceHistory : []).map((h) => ({
+      id: str(h && h.id, 80) || makeId(),
+      name: str(h && h.name, 120).trim(),
+      brand: str(h && h.brand, 80),
+      price: Math.max(0, num(h && h.price)),
+      store: str(h && h.store, 80).trim(),
+      date: isoDate(h && h.date)
+    })).filter((h) => h.name && h.price > 0).slice(-400)
   };
 }
 
@@ -2581,6 +2591,34 @@ function beautyShoppingItemFrom(src) {
     done: false, doneAt: "", launched: false, createdAt: Date.now()
   };
 }
+// ---- Histórico de preços ----
+// O mesmo produto é reconhecido pelo nome + marca, sem diferenciar
+// maiúsculas nem acentos.
+function beautyPriceKey(item) {
+  return normalizeSearchText(item.name) + "|" + normalizeSearchText(item.brand);
+}
+function beautyPriceInfo(item) {
+  const key = beautyPriceKey(item);
+  const list = beautyState.priceHistory.filter((h) => beautyPriceKey(h) === key);
+  if (!list.length) return null;
+  const last = list.reduce((a, b) => ((b.date || "") >= (a.date || "") ? b : a));
+  const cheapest = list.reduce((a, b) => (b.price < a.price ? b : a));
+  return { last, cheapest, count: list.length };
+}
+function beautyPriceHint(item) {
+  const info = beautyPriceInfo(item);
+  if (!info) return "";
+  const where = (h) => (h.store ? " na " + h.store : "");
+  let text = `Última: ${formatMoneyBRL(info.last.price)}${where(info.last)}`;
+  if (info.cheapest !== info.last && info.cheapest.price < info.last.price) text += ` · mais barato: ${formatMoneyBRL(info.cheapest.price)}${where(info.cheapest)}`;
+  return text;
+}
+function beautyRecordPrice(item) {
+  if (!(item.price > 0)) return;
+  beautyState.priceHistory.push({ id: makeId(), name: item.name, brand: item.brand || "", price: item.price, store: item.store || "", date: today() });
+  if (beautyState.priceHistory.length > 400) beautyState.priceHistory = beautyState.priceHistory.slice(-400);
+}
+
 function renderBeautyShopping() {
   const items = beautyState.shopping;
   const pending = items.filter((i) => !i.done);
@@ -2599,6 +2637,7 @@ function renderBeautyShopping() {
         <input type="checkbox" data-shop-check="${escapeHtml(i.id)}" ${i.done ? "checked" : ""} />
         <span>${i.qty > 1 ? `<b class="shop-qty">${i.qty}×</b> ` : ""}${escapeHtml(i.name)}
           <small class="shop-meta">${[i.brand, i.category, i.price ? formatMoneyBRL(i.price * i.qty) : ""].filter(Boolean).map(escapeHtml).join(" · ")}</small>
+          ${!i.done && beautyPriceHint(i) ? `<small class="shop-price-hint">${escapeHtml(beautyPriceHint(i))}</small>` : ""}
         </span>
       </label>
       <button type="button" class="icon-button" data-shop-remove="${escapeHtml(i.id)}" aria-label="Remover ${escapeHtml(i.name)}">×</button>
@@ -2649,8 +2688,21 @@ function renderBeautyShopping() {
 function beautyShoppingToggle(id, done) {
   const item = beautyState.shopping.find((i) => i.id === id);
   if (!item) return;
+  if (done && !(item.price > 0)) {
+    const info = beautyPriceInfo(item);
+    const answer = prompt(`Quanto custou "${item.name}" (por unidade)? Fica no histórico de preços. Deixe vazio para pular.`, info ? String(info.last.price).replace(".", ",") : "");
+    const value = answer == null ? 0 : Number(String(answer).replace(/[^\d,.-]/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
+    if (value > 0) item.price = Math.round(value * 100) / 100;
+  }
   item.done = done;
   item.doneAt = done ? today() : "";
+  if (done) beautyRecordPrice(item);
+  else {
+    // Desmarcou: tira a compra de hoje desse item do histórico.
+    const key = beautyPriceKey(item);
+    const idx = beautyState.priceHistory.map((h) => beautyPriceKey(h) === key && h.date === today()).lastIndexOf(true);
+    if (idx >= 0) beautyState.priceHistory.splice(idx, 1);
+  }
   let note = "";
   if (done && item.productId) {
     const product = beautyState.products.find((x) => x.id === item.productId);
@@ -2963,6 +3015,9 @@ function initBeautyEvents() {
         store: f.elements.namedItem("store").value.trim()
       });
       item.qty = Math.max(1, Math.min(99, Math.round(Number(f.elements.namedItem("qty").value)) || 1));
+      const known = beautyPriceInfo(item);
+      if (known && !item.price) item.price = known.last.price;
+      if (known && !item.store) item.store = known.cheapest.store;
       const category = item.category;
       beautyState.shopping.push(item);
       beautyState = normalizeBeauty(beautyState);
@@ -5701,6 +5756,34 @@ function renderFinanceSummary() {
   const remainEl = document.getElementById("finRemain");
   remainEl.textContent = formatMoney(t.remain);
   remainEl.classList.toggle("negative", t.remain < 0);
+  renderFinancePerDay(m, t);
+}
+// "Quanto posso gastar por dia": o que sobra no mês, menos as parcelas de
+// dívidas que ainda vão sair este mês (as que não estão nos fixos nem foram
+// pagas), dividido pelos dias que faltam contando hoje. Só no mês corrente.
+function financePerDay(m, t = activeMonthTotals()) {
+  if (!m || m.key !== currentMonthKey() || !(Number(m.income) > 0)) return null;
+  const pendingDebts = (financeState.debts || [])
+    .filter((d) => !d.closedAt && d.installment > 0 && !debtPaidThisMonth(d) && !debtMatchingFixed(d, m))
+    .reduce((n, d) => n + d.installment, 0);
+  const now = new Date();
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const daysLeft = daysInMonth - now.getDate() + 1;
+  const available = t.remain - pendingDebts;
+  return { available, pendingDebts, daysLeft, perDay: available / daysLeft };
+}
+function renderFinancePerDay(m, t) {
+  const el = document.getElementById("finPerDay");
+  if (!el) return;
+  const r = financePerDay(m, t);
+  el.classList.toggle("hidden", !r);
+  if (!r) return;
+  el.classList.toggle("negative", r.perDay < 0);
+  const days = r.daysLeft === 1 ? "hoje, último dia do mês" : `por dia nos ${r.daysLeft} dias que faltam`;
+  el.textContent = r.perDay < 0
+    ? `Passou ${formatMoney(-r.available)} do orçamento do mês`
+    : `${formatMoney(Math.floor(r.perDay * 100) / 100)} ${days}`;
+  el.title = r.pendingDebts > 0 ? `Já desconta ${formatMoney(r.pendingDebts)} de parcelas que ainda vão sair este mês.` : "";
 }
 function renderMonthChips() {
   const wrap = document.getElementById("monthChips");
@@ -8723,7 +8806,18 @@ function openDeepLink(target) {
   if (!passwordReady) { pendingDeepLink = target; return; }
   pendingDeepLink = "";
   if (location.search.includes("abrir=")) history.replaceState(null, "", location.pathname);
-  const views = { financas: "finance", beleza: "beauty", revisoes: "studies", hoje: "today", treinos: "workout" };
+  const views = { financas: "finance", beleza: "beauty", revisoes: "studies", hoje: "today", treinos: "workout", senhas: "vault" };
+  // Atalhos do ícone do app (manifest.json → shortcuts).
+  if (target === "nova-tarefa") { currentView = "today"; render(); openTaskModal(); return; }
+  if (target === "novo-gasto") {
+    currentView = "finance";
+    financeJustEntered = true;
+    render();
+    addFinanceEntry("variable");
+    return;
+  }
+  if (target === "compras") { currentView = "beauty"; beautyTab = "shopping"; render(); return; }
+  if (target === "novo-treino") { currentView = "workout"; render(); openWorkoutLogModal(); return; }
   if (target === "revisao-semanal") { currentView = "today"; render(); openWeeklyReview(); return; }
   if (target === "retrato") { currentView = "overview"; render(); openPortrait(); return; }
   if (target === "provas") { currentView = "studies"; studiesTab = "exams"; render(); return; }
@@ -8865,23 +8959,41 @@ function deleteTask() {
   render();
 }
 
-function exportTasks() {
-  // Antes só exportava as tarefas; agora leva todas as seções do app.
-  const backup = {
-    version: 3,
-    exportedAt: new Date().toISOString(),
-    tasks,
-    userBuckets,
-    finance: financeState,
-    studies: studiesState,
-    beauty: beautyState,
-    jurisprudenceAndExams: studyLibState
-  };
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
-  link.download = "ritmo-backup-" + today() + ".json";
-  link.click();
-  URL.revokeObjectURL(link.href);
+// "Baixar meus dados": um arquivo com todas as seções da conta. Usa a versão
+// deste aparelho quando ela já está sincronizada (inclui o que ainda não
+// subiu) e busca na nuvem as seções que o app não carrega, como a Saúde
+// arquivada. As senhas vão como estão guardadas: cifradas, só abrem com a
+// senha mestra.
+async function exportAllData() {
+  const button = $("#exportBtn");
+  if (button) button.disabled = true;
+  try {
+    const sections = {};
+    for (const { id, label } of BACKUP_SECTIONS) {
+      let data = SYNCED_DOC_IDS.includes(id) && docHydrated(id) ? localDocData(id) : null;
+      if (data == null) data = await fsPull(id).catch(() => null);
+      if (data == null && SYNCED_DOC_IDS.includes(id)) data = localDocData(id);
+      if (data != null) sections[id] = { label, data };
+    }
+    const file = {
+      app: "Ritmo",
+      version: 4,
+      exportedAt: new Date().toISOString(),
+      note: "Seção 7 (Senhas): conteúdo cifrado; só abre com a senha mestra.",
+      sections
+    };
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }));
+    link.download = "ritmo-meus-dados-" + today() + ".json";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    showToast(Object.keys(sections).length + " seções salvas no arquivo");
+    return file;
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 let toastTimeout;
@@ -10333,7 +10445,7 @@ $("#addStepBtn").addEventListener("click", addStep);
 $("#newStepInput").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); addStep(); } });
 $("#modalBackdrop").addEventListener("click", (event) => { if (event.target === event.currentTarget) closeTaskModal(); });
 $("#menuBtn").addEventListener("click", () => $(".sidebar").classList.toggle("open"));
-$("#exportBtn").addEventListener("click", exportTasks);
+$("#exportBtn").addEventListener("click", () => exportAllData().catch((error) => alert("Não foi possível gerar o arquivo: " + (error.message || error))));
 $("#backupsBtn")?.addEventListener("click", openBackupsModal);
 $("#forceSyncBtn")?.addEventListener("click", forceSyncAllDocs);
 initRemindersPanel();

@@ -11,6 +11,34 @@ function renderFinanceSummary() {
   const remainEl = document.getElementById("finRemain");
   remainEl.textContent = formatMoney(t.remain);
   remainEl.classList.toggle("negative", t.remain < 0);
+  renderFinancePerDay(m, t);
+}
+// "Quanto posso gastar por dia": o que sobra no mês, menos as parcelas de
+// dívidas que ainda vão sair este mês (as que não estão nos fixos nem foram
+// pagas), dividido pelos dias que faltam contando hoje. Só no mês corrente.
+function financePerDay(m, t = activeMonthTotals()) {
+  if (!m || m.key !== currentMonthKey() || !(Number(m.income) > 0)) return null;
+  const pendingDebts = (financeState.debts || [])
+    .filter((d) => !d.closedAt && d.installment > 0 && !debtPaidThisMonth(d) && !debtMatchingFixed(d, m))
+    .reduce((n, d) => n + d.installment, 0);
+  const now = new Date();
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const daysLeft = daysInMonth - now.getDate() + 1;
+  const available = t.remain - pendingDebts;
+  return { available, pendingDebts, daysLeft, perDay: available / daysLeft };
+}
+function renderFinancePerDay(m, t) {
+  const el = document.getElementById("finPerDay");
+  if (!el) return;
+  const r = financePerDay(m, t);
+  el.classList.toggle("hidden", !r);
+  if (!r) return;
+  el.classList.toggle("negative", r.perDay < 0);
+  const days = r.daysLeft === 1 ? "hoje, último dia do mês" : `por dia nos ${r.daysLeft} dias que faltam`;
+  el.textContent = r.perDay < 0
+    ? `Passou ${formatMoney(-r.available)} do orçamento do mês`
+    : `${formatMoney(Math.floor(r.perDay * 100) / 100)} ${days}`;
+  el.title = r.pendingDebts > 0 ? `Já desconta ${formatMoney(r.pendingDebts)} de parcelas que ainda vão sair este mês.` : "";
 }
 function renderMonthChips() {
   const wrap = document.getElementById("monthChips");

@@ -191,7 +191,18 @@ function openDeepLink(target) {
   if (!passwordReady) { pendingDeepLink = target; return; }
   pendingDeepLink = "";
   if (location.search.includes("abrir=")) history.replaceState(null, "", location.pathname);
-  const views = { financas: "finance", beleza: "beauty", revisoes: "studies", hoje: "today", treinos: "workout" };
+  const views = { financas: "finance", beleza: "beauty", revisoes: "studies", hoje: "today", treinos: "workout", senhas: "vault" };
+  // Atalhos do ícone do app (manifest.json → shortcuts).
+  if (target === "nova-tarefa") { currentView = "today"; render(); openTaskModal(); return; }
+  if (target === "novo-gasto") {
+    currentView = "finance";
+    financeJustEntered = true;
+    render();
+    addFinanceEntry("variable");
+    return;
+  }
+  if (target === "compras") { currentView = "beauty"; beautyTab = "shopping"; render(); return; }
+  if (target === "novo-treino") { currentView = "workout"; render(); openWorkoutLogModal(); return; }
   if (target === "revisao-semanal") { currentView = "today"; render(); openWeeklyReview(); return; }
   if (target === "retrato") { currentView = "overview"; render(); openPortrait(); return; }
   if (target === "provas") { currentView = "studies"; studiesTab = "exams"; render(); return; }

@@ -1868,3 +1868,20 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Histórico de preços na lista de compras */
+.shop-price-hint {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted, #8a7f86);
+}
+
+/* Quanto posso gastar por dia */
+.fin-per-day {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  opacity: 0.85;
+}
+.fin-per-day.negative { color: #c0392b; }

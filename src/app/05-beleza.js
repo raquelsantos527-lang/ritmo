@@ -38,7 +38,8 @@ function defaultBeautyState() {
     perfumes: [],
     wishlist: [],
     shopping: [],
-    shoppingSkip: []
+    shoppingSkip: [],
+    priceHistory: []
   };
 }
 
@@ -156,7 +157,16 @@ function normalizeBeauty(raw) {
     })).filter((i) => i.name),
     // Sugestões que a pessoa dispensou ("não vou recomprar"). A chave inclui o
     // motivo, então a sugestão volta se o produto acabar de novo no futuro.
-    shoppingSkip: [...new Set((Array.isArray(raw.shoppingSkip) ? raw.shoppingSkip : []).map((k) => str(k, 200)).filter(Boolean))].slice(-200)
+    shoppingSkip: [...new Set((Array.isArray(raw.shoppingSkip) ? raw.shoppingSkip : []).map((k) => str(k, 200)).filter(Boolean))].slice(-200),
+    // Histórico de preços: uma linha por compra marcada (preço por unidade).
+    priceHistory: (Array.isArray(raw.priceHistory) ? raw.priceHistory : []).map((h) => ({
+      id: str(h && h.id, 80) || makeId(),
+      name: str(h && h.name, 120).trim(),
+      brand: str(h && h.brand, 80),
+      price: Math.max(0, num(h && h.price)),
+      store: str(h && h.store, 80).trim(),
+      date: isoDate(h && h.date)
+    })).filter((h) => h.name && h.price > 0).slice(-400)
   };
 }
 
@@ -836,6 +846,34 @@ function beautyShoppingItemFrom(src) {
     done: false, doneAt: "", launched: false, createdAt: Date.now()
   };
 }
+// ---- Histórico de preços ----
+// O mesmo produto é reconhecido pelo nome + marca, sem diferenciar
+// maiúsculas nem acentos.
+function beautyPriceKey(item) {
+  return normalizeSearchText(item.name) + "|" + normalizeSearchText(item.brand);
+}
+function beautyPriceInfo(item) {
+  const key = beautyPriceKey(item);
+  const list = beautyState.priceHistory.filter((h) => beautyPriceKey(h) === key);
+  if (!list.length) return null;
+  const last = list.reduce((a, b) => ((b.date || "") >= (a.date || "") ? b : a));
+  const cheapest = list.reduce((a, b) => (b.price < a.price ? b : a));
+  return { last, cheapest, count: list.length };
+}
+function beautyPriceHint(item) {
+  const info = beautyPriceInfo(item);
+  if (!info) return "";
+  const where = (h) => (h.store ? " na " + h.store : "");
+  let text = `Última: ${formatMoneyBRL(info.last.price)}${where(info.last)}`;
+  if (info.cheapest !== info.last && info.cheapest.price < info.last.price) text += ` · mais barato: ${formatMoneyBRL(info.cheapest.price)}${where(info.cheapest)}`;
+  return text;
+}
+function beautyRecordPrice(item) {
+  if (!(item.price > 0)) return;
+  beautyState.priceHistory.push({ id: makeId(), name: item.name, brand: item.brand || "", price: item.price, store: item.store || "", date: today() });
+  if (beautyState.priceHistory.length > 400) beautyState.priceHistory = beautyState.priceHistory.slice(-400);
+}
+
 function renderBeautyShopping() {
   const items = beautyState.shopping;
   const pending = items.filter((i) => !i.done);
@@ -854,6 +892,7 @@ function renderBeautyShopping() {
         <input type="checkbox" data-shop-check="${escapeHtml(i.id)}" ${i.done ? "checked" : ""} />
         <span>${i.qty > 1 ? `<b class="shop-qty">${i.qty}×</b> ` : ""}${escapeHtml(i.name)}
           <small class="shop-meta">${[i.brand, i.category, i.price ? formatMoneyBRL(i.price * i.qty) : ""].filter(Boolean).map(escapeHtml).join(" · ")}</small>
+          ${!i.done && beautyPriceHint(i) ? `<small class="shop-price-hint">${escapeHtml(beautyPriceHint(i))}</small>` : ""}
         </span>
       </label>
       <button type="button" class="icon-button" data-shop-remove="${escapeHtml(i.id)}" aria-label="Remover ${escapeHtml(i.name)}">×</button>
@@ -904,8 +943,21 @@ function renderBeautyShopping() {
 function beautyShoppingToggle(id, done) {
   const item = beautyState.shopping.find((i) => i.id === id);
   if (!item) return;
+  if (done && !(item.price > 0)) {
+    const info = beautyPriceInfo(item);
+    const answer = prompt(`Quanto custou "${item.name}" (por unidade)? Fica no histórico de preços. Deixe vazio para pular.`, info ? String(info.last.price).replace(".", ",") : "");
+    const value = answer == null ? 0 : Number(String(answer).replace(/[^\d,.-]/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
+    if (value > 0) item.price = Math.round(value * 100) / 100;
+  }
   item.done = done;
   item.doneAt = done ? today() : "";
+  if (done) beautyRecordPrice(item);
+  else {
+    // Desmarcou: tira a compra de hoje desse item do histórico.
+    const key = beautyPriceKey(item);
+    const idx = beautyState.priceHistory.map((h) => beautyPriceKey(h) === key && h.date === today()).lastIndexOf(true);
+    if (idx >= 0) beautyState.priceHistory.splice(idx, 1);
+  }
   let note = "";
   if (done && item.productId) {
     const product = beautyState.products.find((x) => x.id === item.productId);
@@ -1218,6 +1270,9 @@ function initBeautyEvents() {
         store: f.elements.namedItem("store").value.trim()
       });
       item.qty = Math.max(1, Math.min(99, Math.round(Number(f.elements.namedItem("qty").value)) || 1));
+      const known = beautyPriceInfo(item);
+      if (known && !item.price) item.price = known.last.price;
+      if (known && !item.store) item.store = known.cheapest.store;
       const category = item.category;
       beautyState.shopping.push(item);
       beautyState = normalizeBeauty(beautyState);

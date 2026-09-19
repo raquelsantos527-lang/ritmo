@@ -36,29 +36,57 @@
       "form_factor": "narrow"
     }
   ],
-  "categories": ["productivity"],
+  "categories": [
+    "productivity"
+  ],
   "shortcuts": [
     {
-      "name": "Nova Tarefa",
-      "short_name": "Nova",
-      "description": "Criar uma nova tarefa rapidamente",
-      "url": "/?action=new-task",
+      "name": "Registrar treino",
+      "short_name": "Treino",
+      "description": "Registrar o treino de hoje",
+      "url": "/?abrir=novo-treino",
       "icons": [
         {
-          "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><rect fill='%23ec4899' width='96' height='96'/><text x='48' y='62' font-size='50' text-anchor='middle' fill='white'>+</text></svg>",
+          "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><rect fill='%23ec4899' width='96' height='96' rx='20'/><text x='48' y='64' font-size='48' text-anchor='middle' fill='white'>🏋</text></svg>",
           "sizes": "96x96",
           "type": "image/svg+xml"
         }
       ]
     },
     {
-      "name": "Meu Painel",
-      "short_name": "Painel",
-      "description": "Ver todas as tarefas",
-      "url": "/?view=all",
+      "name": "Nova tarefa",
+      "short_name": "Tarefa",
+      "description": "Criar uma tarefa",
+      "url": "/?abrir=nova-tarefa",
       "icons": [
         {
-          "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><rect fill='%23ec4899' width='96' height='96'/><text x='48' y='62' font-size='50' text-anchor='middle' fill='white'>✓</text></svg>",
+          "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><rect fill='%23ec4899' width='96' height='96' rx='20'/><text x='48' y='64' font-size='48' text-anchor='middle' fill='white'>+</text></svg>",
+          "sizes": "96x96",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "Lista de compras",
+      "short_name": "Compras",
+      "description": "Abrir a lista de compras de Beleza",
+      "url": "/?abrir=compras",
+      "icons": [
+        {
+          "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><rect fill='%23ec4899' width='96' height='96' rx='20'/><text x='48' y='64' font-size='48' text-anchor='middle' fill='white'>🛒</text></svg>",
+          "sizes": "96x96",
+          "type": "image/svg+xml"
+        }
+      ]
+    },
+    {
+      "name": "Senhas",
+      "short_name": "Senhas",
+      "description": "Abrir o cofre de senhas",
+      "url": "/?abrir=senhas",
+      "icons": [
+        {
+          "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><rect fill='%23ec4899' width='96' height='96' rx='20'/><text x='48' y='64' font-size='48' text-anchor='middle' fill='white'>🔐</text></svg>",
           "sizes": "96x96",
           "type": "image/svg+xml"
         }
