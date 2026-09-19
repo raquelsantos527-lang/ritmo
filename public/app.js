@@ -280,6 +280,8 @@ let calSelectedDate = today();
 const FINANCE_STORAGE_KEY = "ritmo-finance-v1";
 const FINANCE_ROW_ID = 2;
 let financeActiveMonthIndex = 0;
+// Mês antigo destravado de propósito para correção; volta a travar ao trocar de mês.
+let financeUnlockedMonthKey = null;
 let financeState = (() => {
   try {
     const stored = JSON.parse(localStorage.getItem(FINANCE_STORAGE_KEY) || "null");
@@ -2083,12 +2085,13 @@ function beautyProductExpiry(p) {
 function beautyExpiryChip(p) {
   if (!p.openedAt) return `<span class="beauty-chip">Fechado</span>`;
   const exp = beautyProductExpiry(p);
-  if (!exp) return `<span class="beauty-chip">Aberto em ${escapeHtml(formatShortDate(p.openedAt))}</span>`;
+  if (!exp) return `<span class="beauty-chip">Aberto em ${escapeHtml(formatDateWithYear(p.openedAt))}</span>`;
   if (exp.days < 0) return `<span class="beauty-chip danger">Venceu há ${Math.abs(exp.days)} ${Math.abs(exp.days) === 1 ? "dia" : "dias"}</span>`;
   if (exp.days <= 30) return `<span class="beauty-chip warn">Vence em ${exp.days} ${exp.days === 1 ? "dia" : "dias"}</span>`;
-  return `<span class="beauty-chip ok">Válido até ${escapeHtml(formatShortDate(exp.expiresAt))}</span>`;
+  return `<span class="beauty-chip ok">Válido até ${escapeHtml(formatDateWithYear(exp.expiresAt))}</span>`;
 }
-function formatShortDate(iso) {
+// Com o ano: validades, testes de produto e quitações podem cruzar o ano.
+function formatDateWithYear(iso) {
   return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" }).format(beautyDateFromIso(iso));
 }
 function formatMoneyBRL(value) {
@@ -2397,7 +2400,7 @@ function renderBeautyTrials() {
         <h3 class="beauty-group-title">Testes concluídos</h3>
         <ul class="beauty-list">${finished.map((t) => `
           <li class="beauty-list-row">
-            <div><strong>${escapeHtml(beautyProductName(t.productId))}</strong><small>Começou em ${escapeHtml(formatShortDate(t.startDate))} · ${Object.keys(t.entries).length} registros</small></div>
+            <div><strong>${escapeHtml(beautyProductName(t.productId))}</strong><small>Começou em ${escapeHtml(formatDateWithYear(t.startDate))} · ${Object.keys(t.entries).length} registros</small></div>
             <span class="beauty-chip ${t.decision === "fica" ? "ok" : "danger"}">${t.decision === "fica" ? "Ficou" : "Não ficou"}</span>
           </li>`).join("")}</ul>
       </section>` : ""}`;
@@ -2849,7 +2852,7 @@ function initBeautyEvents() {
       p.openedAt = today();
       saveBeauty();
       renderBeauty();
-      return showToast(p.paoMonths ? `Validade depois de aberto: até ${formatShortDate(beautyAddMonths(p.openedAt, p.paoMonths))}` : "Data de abertura anotada");
+      return showToast(p.paoMonths ? `Validade depois de aberto: até ${formatDateWithYear(beautyAddMonths(p.openedAt, p.paoMonths))}` : "Data de abertura anotada");
     }
     if (d.beautyBought) {
       const p = beautyState.products.find((x) => x.id === d.beautyBought);
@@ -3089,7 +3092,7 @@ function buildBeautyPushReminders(now) {
     items.push({
       taskId: "beauty-exp-" + p.id,
       title: "🧴 Produto perto de vencer",
-      body: `${p.name} vence em 7 dias (${formatShortDate(exp.expiresAt)})`,
+      body: `${p.name} vence em 7 dias (${formatDateWithYear(exp.expiresAt)})`,
       fireAt: at
     });
   });
@@ -3259,6 +3262,7 @@ function latestFinanceMonthKey() {
 }
 function isMonthEditable(m) {
   const latest = latestFinanceMonthKey();
+  if (m && financeUnlockedMonthKey && m.key === financeUnlockedMonthKey) return true;
   return latest ? m.key === latest : true;
 }
 function parseMoney(text) {
@@ -3738,15 +3742,24 @@ function renderFinance() {
 
   if (financeJustEntered) {
     financeJustEntered = false;
+    financeUnlockedMonthKey = null;
     financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === latestFinanceMonthKey());
     if (financeActiveMonthIndex < 0) financeActiveMonthIndex = 0;
     pullFinanceFromCloud();
   }
 
   const m = financeActiveMonth();
+  if (financeUnlockedMonthKey && financeUnlockedMonthKey !== m.key) financeUnlockedMonthKey = null;
   document.getElementById("financeMonthTitle").textContent = m.label;
-  document.getElementById("financeMonthSubtitle").textContent =
-    isMonthEditable(m) ? "Ritmo das suas finanças." : "Mês anterior — arquivado.";
+  const subtitle = document.getElementById("financeMonthSubtitle");
+  const isLatest = m.key === latestFinanceMonthKey();
+  if (isLatest) {
+    subtitle.textContent = "Ritmo das suas finanças.";
+  } else if (financeUnlockedMonthKey === m.key) {
+    subtitle.innerHTML = 'Mês anterior — <strong>destravado para correção</strong>. <button type="button" class="link-btn" data-fin-lock>Travar de novo</button>';
+  } else {
+    subtitle.innerHTML = 'Mês anterior — arquivado. <button type="button" class="link-btn" data-fin-unlock>Destravar para corrigir</button>';
+  }
 
   renderMonthChips();
   renderFinanceSummary();
@@ -6357,7 +6370,10 @@ async function analyzeEdital() {
     const data = await res.json();
     if (!res.ok) throw new Error((data.error || "Erro ao analisar o edital.") + (data.detail ? " — " + data.detail : ""));
     const normalized = normalizeEditalAnalysis({ ...data, analyzedAt: Date.now() });
-    if (!normalized) throw new Error("A função de IA respondeu em um formato antigo/inesperado. Rode 'supabase functions deploy assistente-estudos' para atualizar o servidor e tente de novo.");
+    if (!normalized) {
+      console.warn("assistente-estudos: resposta em formato inesperado", data);
+      throw new Error("Não foi possível ler a análise do edital agora. Tente de novo em alguns instantes.");
+    }
     const saved = { ...normalized, id: makeId() };
     studiesState.editalHistory = [saved, ...studiesState.editalHistory].slice(0, EDITAL_HISTORY_MAX);
     setActiveEdital(saved.id);
@@ -7549,7 +7565,7 @@ function renderDebts() {
     ${closed.length ? `
       <details class="debt-closed">
         <summary>Quitadas (${closed.length})</summary>
-        <ul>${closed.map((d) => `<li><button type="button" class="debt-edit" data-debt-edit="${escapeHtml(d.id)}">${escapeHtml(d.name)}</button><small>quitada em ${escapeHtml(formatShortDate(d.closedAt))}</small></li>`).join("")}</ul>
+        <ul>${closed.map((d) => `<li><button type="button" class="debt-edit" data-debt-edit="${escapeHtml(d.id)}">${escapeHtml(d.name)}</button><small>quitada em ${escapeHtml(formatDateWithYear(d.closedAt))}</small></li>`).join("")}</ul>
       </details>` : ""}`;
 }
 
@@ -7579,7 +7595,7 @@ function openDebtModal(debt) {
   const payments = debt ? debt.payments.slice().reverse().slice(0, 12) : [];
   history.classList.toggle("hidden", !payments.length);
   history.innerHTML = payments.length ? `<h4>Pagamentos</h4><ul>${payments.map((p) => `
-    <li><span>${escapeHtml(formatShortDate(p.date))}</span><b>${escapeHtml(formatMoney(p.value))}</b><button type="button" class="debt-edit" data-debt-undo="${escapeHtml(p.id)}">Desfazer</button></li>`).join("")}</ul>` : "";
+    <li><span>${escapeHtml(formatDateWithYear(p.date))}</span><b>${escapeHtml(formatMoney(p.value))}</b><button type="button" class="debt-edit" data-debt-undo="${escapeHtml(p.id)}">Desfazer</button></li>`).join("")}</ul>` : "";
   $("#debtDelete").classList.toggle("hidden", !debt);
   $("#debtBackdrop").classList.remove("hidden");
   setTimeout(() => f.elements.namedItem("name").focus(), 30);
@@ -7644,7 +7660,7 @@ function deleteDebt() {
 function undoDebtPayment(paymentId) {
   const debt = financeState.debts.find((d) => d.id === debtEditingId);
   const payment = debt && debt.payments.find((p) => p.id === paymentId);
-  if (!payment || !confirm(`Desfazer o pagamento de ${formatMoney(payment.value)} em ${formatShortDate(payment.date)}? Se ele foi lançado em um mês, o gasto continua lá.`)) return;
+  if (!payment || !confirm(`Desfazer o pagamento de ${formatMoney(payment.value)} em ${formatDateWithYear(payment.date)}? Se ele foi lançado em um mês, o gasto continua lá.`)) return;
   debt.payments = debt.payments.filter((p) => p.id !== paymentId);
   debt.balance = Math.round((debt.balance + payment.value) * 100) / 100;
   if (payment.counted) debt.installmentsPaid = Math.max(0, debt.installmentsPaid - 1);
@@ -7729,6 +7745,18 @@ function submitDebtPay(event) {
 }
 
 function initDebts() {
+  $("#financeMonthSubtitle")?.addEventListener("click", (event) => {
+    const btn = event.target.closest("button");
+    if (!btn) return;
+    const m = financeActiveMonth();
+    if (btn.dataset.finUnlock !== undefined) {
+      if (!confirm(`Destravar ${m.label} para corrigir lançamentos? Ele volta a travar quando você trocar de mês ou sair de Finanças.`)) return;
+      financeUnlockedMonthKey = m.key;
+    } else if (btn.dataset.finLock !== undefined) {
+      financeUnlockedMonthKey = null;
+    } else return;
+    renderFinance();
+  });
   $("#debtsCard")?.addEventListener("click", (event) => {
     const btn = event.target.closest("button");
     if (!btn) return;
@@ -9777,10 +9805,35 @@ async function gcalDisconnect() {
   }
 }
 
+// Enquanto o app não estiver cadastrado no Google Cloud (segredos no servidor),
+// a barra fica escondida em vez de oferecer um "Conectar" que só dá erro.
+// A checagem é feita uma vez por sessão.
+let gcalServerConfigured = (() => {
+  try { const v = sessionStorage.getItem("ritmo-gcal-configured"); return v === null ? null : v === "1"; } catch (e) { return null; }
+})();
+let gcalProbeTried = false;
+async function gcalProbeServer() {
+  if (gcalServerConfigured !== null || gcalProbeTried || !authUser || isOffline()) return;
+  gcalProbeTried = true;
+  try {
+    await gcalCall({ action: "status" });
+    gcalServerConfigured = true;
+  } catch (error) {
+    if (error && error.code === "not-configured") gcalServerConfigured = false;
+  }
+  if (gcalServerConfigured !== null) {
+    try { sessionStorage.setItem("ritmo-gcal-configured", gcalServerConfigured ? "1" : "0"); } catch (e) {}
+    if (currentView === "calendar") renderGoogleCalendarBar();
+  }
+}
+
 function renderGoogleCalendarBar() {
   const bar = $("#gcalBar");
   if (!bar) return;
   const state = gcalState();
+  const hideBar = !state.connected && gcalServerConfigured !== true;
+  bar.classList.toggle("hidden", hideBar);
+  if (!state.connected && gcalServerConfigured === null) gcalProbeServer();
   const ago = state.lastSync ? Math.round((Date.now() - Date.parse(state.lastSync)) / 60000) : null;
   const agoText = ago === null ? "" : ago < 1 ? "agora" : ago < 60 ? `há ${ago} min` : `há ${Math.round(ago / 60)} h`;
   if (!state.connected) {
@@ -10640,6 +10693,11 @@ window.addEventListener("online", () => {
 });
 
 // Escreve {data, updated_at} no documento. `data` pode ser objeto ou array.
+// Gravações de um mesmo documento saem em fila, uma de cada vez, e as que se
+// acumulam enquanto uma está em andamento viram uma só (com o dado mais novo).
+const docWriteChains = new Map();
+const docLatestData = new Map();
+
 function fsSet(id, data) {
   if (!fsDb || !window.__fbModular) return Promise.resolve();
   const ref = fsDoc(id);
@@ -10651,26 +10709,72 @@ function fsSet(id, data) {
     // Voltou a internet mas ainda há alterações pendentes: junta antes de gravar.
     if (isDocPending(numericId)) { reconcileDoc(numericId); return Promise.resolve(); }
   }
+  const key = String(id);
+  docLatestData.set(key, data);
+  const run = () => {
+    if (!docLatestData.has(key)) return undefined; // já gravado junto com uma chamada anterior
+    const latest = docLatestData.get(key);
+    docLatestData.delete(key);
+    return writeDocMerged(id, latest);
+  };
+  const chain = (docWriteChains.get(key) || Promise.resolve()).catch(() => {}).then(run);
+  docWriteChains.set(key, chain);
+  return chain;
+}
+
+// Grava a seção inteira numa transação: lê a versão da nuvem e, se outro
+// aparelho gravou depois da última sincronização deste (a "base"), junta as
+// duas versões (merge de três vias) antes de gravar. Antes a última gravação
+// simplesmente vencia: mexer na mesma seção no celular e no computador no
+// mesmo minuto podia apagar a alteração de um deles.
+// Sem { merge: true }: todas as gravações mandam a seção inteira, e o merge
+// do Firestore junta mapa por mapa — ou seja, uma chave APAGADA aqui (um
+// orçamento excluído, um dia antigo do diário de rotina, um retrato do mês)
+// continuava existindo na nuvem e voltava para os outros aparelhos.
+async function writeDocMerged(id, data) {
+  const fb = window.__fbModular;
+  const ref = fsDoc(id);
+  if (!ref) return;
+  const key = String(id);
+  const numericId = Number(id);
+  const tracked = SYNCED_DOC_IDS.includes(numericId);
+  try { fsLastWritten.set(key, stableStringify(data)); } catch (e) {}
+  let finalData = data;
+  try {
+    if (tracked && typeof fb.runTransaction === "function") {
+      const base = loadSyncBase(numericId);
+      finalData = await fb.runTransaction(fsDb, async (tx) => {
+        const snap = await tx.get(ref);
+        const server = snap.exists() ? snap.data() && snap.data().data : null;
+        let out = data;
+        if (server != null && base != null && data != null && !sameValue(server, base) && !sameValue(server, data)) {
+          out = mergeValue(base, data, server);
+        }
+        tx.set(ref, { data: out, updated_at: new Date().toISOString() });
+        return out;
+      });
+    } else {
+      await fb.setDoc(ref, { data, updated_at: new Date().toISOString() });
+    }
+  } catch (error) {
+    // Erros de gravação aparecem no painel "Estado da sincronização" (dentro
+    // de Backups) e no indicador do menu. Se foi a conexão (e não permissão),
+    // a seção fica pendente e sobe sozinha na próxima oportunidade.
+    syncErrors.set(key, { message: (error && error.message) || String(error), at: Date.now() });
+    updateSyncIndicator(false, "Erro ao salvar na nuvem");
+    if (tracked && !/permission/i.test(String((error && error.code) || ""))) {
+      setDocPending(numericId, true);
+      setTimeout(reconcileAllPending, 15000);
+    }
+    throw error;
+  }
   let serialized = "";
-  try { serialized = stableStringify(data); fsLastWritten.set(String(id), serialized); } catch (e) {}
-  // Sem { merge: true }: todas as gravações mandam a seção inteira, e o merge
-  // do Firestore junta mapa por mapa — ou seja, uma chave APAGADA aqui (um
-  // orçamento excluído, um dia antigo do diário de rotina, um retrato do mês)
-  // continuava existindo na nuvem e voltava para os outros aparelhos.
-  return window.__fbModular.setDoc(ref, { data, updated_at: new Date().toISOString() })
-    .then((result) => {
-      if (tracked && serialized) saveSyncBase(numericId, serialized);
-      syncErrors.delete(String(id));
-      syncSuccessAt.set(String(id), Date.now());
-      return result;
-    })
-    .catch((error) => {
-      // Erros de gravação ficavam só no console: agora aparecem no painel
-      // "Estado da sincronização" (dentro de Backups) e no indicador do menu.
-      syncErrors.set(String(id), { message: (error && error.message) || String(error), at: Date.now() });
-      updateSyncIndicator(false, "Erro ao salvar na nuvem");
-      throw error;
-    });
+  try { serialized = stableStringify(finalData); fsLastWritten.set(key, serialized); } catch (e) {}
+  if (tracked && serialized) saveSyncBase(numericId, serialized);
+  syncErrors.delete(key);
+  syncSuccessAt.set(key, Date.now());
+  // Houve junção com o que outro aparelho gravou: a tela passa a mostrar o resultado.
+  if (tracked && finalData !== data && !sameValue(finalData, localDocData(numericId))) applyDocLocally(numericId, finalData);
 }
 
 function fsPull(id) {
@@ -11214,7 +11318,41 @@ async function completeUnlock(user) {
   syncPushRemindersSoon(10000);
 }
 
+// Seções cujo armazenamento local não tem dono na chave (vêm de antes de o app
+// ter contas). Senhas e Treinos já guardam por conta e não entram aqui.
+function sharedLocalSectionKeys() {
+  return [STORAGE_KEY, BUCKETS_STORAGE_KEY, PREFERENCES_STORAGE_KEY, PORTRAITS_STORAGE_KEY, FINANCE_STORAGE_KEY,
+    HEALTH_STORAGE_KEY, STUDIES_STORAGE_KEY, STUDY_LIB_STORAGE_KEY, BEAUTY_STORAGE_KEY];
+}
+// Tira deste navegador os dados das seções (na memória e no localStorage) e
+// esquece a sincronização da conta `uid`: a "base" (última versão sincronizada),
+// as pendências e a marca de "conta já preparada". Sem apagar a base junto, a
+// próxima entrada dessa conta compararia a lista vazia com a base e entenderia
+// que tudo foi apagado — e apagaria a nuvem.
+function clearLocalSectionData(uid) {
+  sharedLocalSectionKeys().forEach((key) => { try { localStorage.removeItem(key); } catch {} });
+  tasks = [];
+  userBuckets = sanitizeBuckets(structuredClone(DEFAULT_BUCKETS));
+  userPreferences = normalizePreferences(null);
+  monthPortraits = {};
+  financeState = defaultFinanceState();
+  studiesState = defaultStudiesState();
+  healthState = defaultHealthState();
+  beautyState = defaultBeautyState();
+  studyLibState = defaultStudyLibState();
+  if (!uid) return;
+  try {
+    const prefixes = [`ritmo-sync-base:${uid}`, `ritmo-sync-pending:${uid}`, `ritmo-user-ready-v1:${uid}`];
+    Object.keys(localStorage).filter((key) => prefixes.some((p) => key.startsWith(p))).forEach((key) => localStorage.removeItem(key));
+  } catch {}
+}
+
 function prepareLocalStateForUser(uid) {
+  // Os dados guardados neste navegador são de outra conta (duas pessoas no
+  // mesmo aparelho): saem antes de qualquer coisa. Antes eles ficavam na tela
+  // da conta nova e, desde a v86, podiam ser juntados à nuvem dela.
+  const previousUid = localStorage.getItem(AUTH_LOCAL_UID_KEY);
+  if (previousUid && previousUid !== uid) clearLocalSectionData(previousUid);
   const userReadyKey = "ritmo-user-ready-v1:" + uid;
   let isNewUser = false;
   if (!localStorage.getItem(userReadyKey)) {
@@ -11431,7 +11569,17 @@ $("#listEmojiInput")?.addEventListener("input", (e) => {
 
 $("#passwordForm")?.addEventListener("submit", submitAuth);
 $("#logoutBtn")?.addEventListener("click", async () => {
+  const pending = pendingDocs();
+  if (pending.size) {
+    const names = [...pending].map((id) => SYNC_DOC_LABELS[id] || "Documento " + id).join(", ");
+    if (!confirm(`Ainda há alterações que não chegaram à nuvem (${names}). Se sair agora, elas se perdem.\n\nSair mesmo assim?`)) return;
+  }
+  const uid = authUser ? authUser.uid : null;
   if (fbAuth && window.__fbModular) await window.__fbModular.signOut(fbAuth);
+  // Ao sair, os dados não ficam neste navegador para a próxima pessoa.
+  clearLocalSectionData(uid);
+  try { localStorage.removeItem(AUTH_LOCAL_UID_KEY); } catch {}
+  render();
 });
 
 document.addEventListener("keydown", (event) => {

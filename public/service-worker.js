@@ -1,7 +1,7 @@
 ﻿// Service Worker para Ritmo - PWA
 // IMPORTANTE: sempre que fizer deploy de mudanças em app.js/index.html/etc,
 // mude o número da versão abaixo. Isso força todo mundo a baixar os arquivos novos.
-const CACHE_VERSION = 'v95'; // <-- Mude este número a cada novo deploy
+const CACHE_VERSION = 'v96'; // <-- Mude este número a cada novo deploy
 const CACHE_NAME = `ritmo-${CACHE_VERSION}`;
 // Cache separado para o SDK do Firebase: não muda a cada deploy do app, só
 // quando a versão do SDK (no index.html) mudar.
@@ -23,7 +23,7 @@ const ASSETS_TO_CACHE = [
 
 // Instalar service worker
 self.addEventListener('install', (event) => {
-  console.log('ðŸ”§ Service Worker instalado:', CACHE_NAME);
+  console.log('🔧 Service Worker instalado:', CACHE_NAME);
   event.waitUntil(
     Promise.all([
       caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE)),
@@ -31,19 +31,19 @@ self.addEventListener('install', (event) => {
       caches.open(SDK_CACHE).then((cache) => cache.addAll(SDK_ASSETS)).catch(() => {})
     ])
   );
-  self.skipWaiting(); // ativa a nova versÃ£o imediatamente
+  self.skipWaiting(); // ativa a nova versão imediatamente
 });
 
-// Ativar service worker: apaga QUALQUER cache que nÃ£o seja da versÃ£o atual
+// Ativar service worker: apaga QUALQUER cache que não seja da versão atual
 self.addEventListener('activate', (event) => {
-  console.log('âœ… Service Worker ativado:', CACHE_NAME);
+  console.log('✅ Service Worker ativado:', CACHE_NAME);
   event.waitUntil(
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames
           .filter((name) => name !== CACHE_NAME && name !== SDK_CACHE)
           .map((name) => {
-            console.log('ðŸ—‘ï¸ Removendo cache antigo:', name);
+            console.log('🗑️ Removendo cache antigo:', name);
             return caches.delete(name);
           })
       );
@@ -51,7 +51,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Interceptar requisiÃ§Ãµes
+// Interceptar requisições
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
@@ -78,9 +78,9 @@ self.addEventListener('fetch', (event) => {
   // em respondWith() atrapalhava a conexão e derrubava a sessão.
   if (url.origin !== self.location.origin) return;
 
-  // Arquivos do prÃ³prio app (HTML/JS/CSS): rede primeiro, cache sÃ³ como
+  // Arquivos do próprio app (HTML/JS/CSS): rede primeiro, cache só como
   // reserva se estiver offline. Isso garante que deploys novos sejam
-  // sempre carregados quando hÃ¡ internet.
+  // sempre carregados quando há internet.
   event.respondWith(
     fetch(request)
       .then((response) => {
@@ -154,4 +154,4 @@ self.addEventListener('sync', (event) => {
   }
 });
 
-console.log('ðŸš€ Service Worker carregado:', CACHE_NAME);
+console.log('🚀 Service Worker carregado:', CACHE_NAME);

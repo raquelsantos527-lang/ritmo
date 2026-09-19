@@ -2096,3 +2096,14 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
   .workout-ex-row.with-done .wx-sets { grid-column: 2; }
   .workout-day { padding: 6px 0; }
 }
+
+/* Destravar mês antigo de Finanças */
+.link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent, #c0392b);
+  text-decoration: underline;
+  cursor: pointer;
+}
