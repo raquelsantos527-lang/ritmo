@@ -31,6 +31,7 @@ const EXPOSE = `
   isMonthEditable, financeActiveMonth, latestFinanceMonthKey,
   mergeValue, itemIdentity, stableStringify, loadSyncBase, pendingDocs,
   get challengeState() { return challengeState; }, challengeStats, buildChallengePushReminders,
+  challengeWeeklyDone, challengeWeeklyMet, challengeWeeklyUrgent, challengeDueHabits,
   SYNCED_DOC_IDS, BACKUP_SECTIONS, STATE_ROW_ID, FINANCE_ROW_ID
 `;
 

@@ -705,16 +705,19 @@ const CHALLENGE_LENGTHS = [7, 14, 21, 30, 66, 90];
 const CHALLENGE_MAX_DAYS = 366;
 const CHALLENGE_TEMPLATES = [
   { title: "66 dias: nova versão de mim", area: "geral", days: 66, habits: ["Acordar no horário combinado", "Ler 10 páginas", "Mexer o corpo por 20 min", "Anotar 3 gratidões"], why: "Construir hábitos que fiquem depois do desafio." },
-  { title: "30 dias de movimento", area: "saude", days: 30, habits: ["Treinar ou caminhar 30 min", "Beber 2 L de água"] },
+  { title: "30 dias de movimento", area: "saude", days: 30, habits: [{ title: "Treinar ou caminhar 30 min", freq: "weekly", times: 4 }, "Beber 2 L de água"] },
   { title: "21 dias de leitura", area: "mente", days: 21, habits: ["Ler 15 páginas"] },
   { title: "7 dias de detox digital", area: "mente", days: 7, habits: ["Sem celular na primeira hora do dia", "Telas desligadas 1 h antes de dormir"] },
   { title: "30 dias sem compras por impulso", area: "financas", days: 30, habits: ["Não comprar nada fora da lista", "Anotar todos os gastos do dia"], goals: ["Guardar o que sobrar no fim do mês"] },
   { title: "21 dias de estudo diário", area: "estudos", days: 21, weekdays: [1, 2, 3, 4, 5], habits: ["Estudar 1 h com foco", "Revisar o conteúdo do dia anterior"] },
   { title: "14 dias de presença", area: "relacoes", days: 14, habits: ["Mandar mensagem para alguém querido", "Uma refeição sem celular"] },
-  { title: "30 dias de casa em ordem", area: "casa", days: 30, habits: ["Arrumar por 15 min", "Louça zerada antes de dormir"] },
+  { title: "30 dias de casa em ordem", area: "casa", days: 30, habits: ["Louça zerada antes de dormir", { title: "Faxina de 1 h", freq: "weekly", times: 1 }, { title: "Arrumar por 15 min", freq: "weekdays", days: [1, 2, 3, 4, 5] }] },
   { title: "21 dias de autocuidado", area: "autocuidado", days: 21, habits: ["Rotina de skin care completa", "Dormir antes das 23 h"] }
 ];
 const CHALLENGE_WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+// Com que frequência cada hábito vale: todo dia do desafio, só em certos dias
+// da semana, ou um número de vezes por semana (sem dia marcado — "3x na semana").
+const CHALLENGE_FREQS = ["daily", "weekdays", "weekly"];
 
 function normalizeChallenges(raw) {
   const str = (v, max) => String(v == null ? "" : v).slice(0, max);
@@ -730,9 +733,19 @@ function normalizeChallenges(raw) {
     const maxEnd = toIsoDate(new Date(y, m - 1, d + CHALLENGE_MAX_DAYS - 1));
     if (end > maxEnd) end = maxEnd;
     const weekdays = [...new Set((Array.isArray(c.weekdays) ? c.weekdays : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort();
-    const habits = (Array.isArray(c.habits) ? c.habits : [])
-      .map((h) => ({ id: str(h && h.id, 80) || makeId(), title: str(h && h.title, 80).trim() }))
-      .filter((h) => h.title).slice(0, 12);
+    const habits = (Array.isArray(c.habits) ? c.habits : []).map((h) => {
+      const days = [...new Set((Array.isArray(h && h.days) ? h.days : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort();
+      // Sem frequência (desafios criados antes dos hábitos semanais): todo dia.
+      let freq = CHALLENGE_FREQS.includes(h && h.freq) ? h.freq : "daily";
+      if (freq === "weekdays" && !days.length) freq = "daily";
+      return {
+        id: str(h && h.id, 80) || makeId(),
+        title: str(h && h.title, 80).trim(),
+        freq,
+        days: freq === "weekdays" ? days : [],
+        times: freq === "weekly" ? Math.max(1, Math.min(7, Math.round(Number(h && h.times) || 1))) : 0
+      };
+    }).filter((h) => h.title).slice(0, 12);
     const habitIds = new Set(habits.map((h) => h.id));
     const log = {};
     Object.entries(c.log && typeof c.log === "object" ? c.log : {}).forEach(([iso, marks]) => {
@@ -815,19 +828,93 @@ function challengeDates(c) {
   for (let iso = c.start; iso <= last && out.length < CHALLENGE_MAX_DAYS; iso = challengeAddDays(iso, 1)) out.push(iso);
   return out;
 }
-function challengeScheduled(c, iso) {
+// Dia dentro do período e que não é folga do desafio.
+function challengeOnDay(c, iso) {
   return iso >= c.start && iso <= challengeLastDay(c) && c.weekdays.includes(challengeWeekday(iso));
+}
+// Hábitos que vencem NESTE dia (os semanais não vencem em dia nenhum: valem
+// pela conta da semana).
+function challengeHabitDueOn(c, h, iso) {
+  if (!challengeOnDay(c, iso)) return false;
+  if (h.freq === "weekly") return false;
+  if (h.freq === "weekdays") return h.days.includes(challengeWeekday(iso));
+  return true;
+}
+function challengeDueHabits(c, iso) {
+  return c.habits.filter((h) => challengeHabitDueOn(c, h, iso));
+}
+function challengeWeeklyHabits(c) {
+  return c.habits.filter((h) => h.freq === "weekly");
+}
+// O dia aparece para marcar quando tem hábito do dia ou algum semanal.
+function challengeScheduled(c, iso) {
+  return challengeOnDay(c, iso) && (challengeDueHabits(c, iso).length > 0 || challengeWeeklyHabits(c).length > 0);
 }
 function challengeDoneCount(c, iso) {
   const marks = c.log[iso] || {};
-  return c.habits.filter((h) => marks[h.id]).length;
+  return challengeDueHabits(c, iso).filter((h) => marks[h.id]).length;
 }
+// "Dia cumprido" olha só o que vencia no dia (hábito semanal não estraga o dia).
 function challengeDayPerfect(c, iso) {
-  return c.habits.length > 0 && challengeDoneCount(c, iso) === c.habits.length;
+  const due = challengeDueHabits(c, iso);
+  return due.length > 0 && due.every((h) => (c.log[iso] || {})[h.id]);
+}
+// ---- Semana (segunda a domingo) ----
+function challengeWeekStart(iso) {
+  return challengeAddDays(iso, -((challengeWeekday(iso) + 6) % 7));
+}
+function challengeWeekDays(c, iso) {
+  const start = challengeWeekStart(iso);
+  const last = challengeLastDay(c);
+  const out = [];
+  for (let i = 0; i < 7; i++) {
+    const d = challengeAddDays(start, i);
+    if (d >= c.start && d <= last) out.push(d);
+  }
+  return out;
+}
+function challengeWeeklyDone(c, h, iso) {
+  return challengeWeekDays(c, iso).filter((d) => (c.log[d] || {})[h.id]).length;
+}
+// Semana pela metade (a primeira e a última do desafio, ou com folgas): a meta
+// cai na mesma proporção, nunca abaixo de 1.
+function challengeWeeklyTarget(c, h, iso) {
+  const days = challengeWeekDays(c, iso).filter((d) => c.weekdays.includes(challengeWeekday(d))).length;
+  const full = c.weekdays.length || 7;
+  if (!days) return 0;
+  return Math.max(1, Math.min(h.times, Math.round((h.times * days) / full)));
+}
+function challengeWeeklyMet(c, h, iso) {
+  const target = challengeWeeklyTarget(c, h, iso);
+  return target === 0 || challengeWeeklyDone(c, h, iso) >= target;
+}
+// Falta mais do que os dias que ainda restam na semana: precisa ser hoje.
+function challengeWeeklyUrgent(c, h, iso) {
+  if (challengeWeeklyMet(c, h, iso)) return false;
+  const missing = challengeWeeklyTarget(c, h, iso) - challengeWeeklyDone(c, h, iso);
+  const left = challengeWeekDays(c, iso).filter((d) => d >= iso && c.weekdays.includes(challengeWeekday(d)) && !(c.log[d] || {})[h.id]).length;
+  return missing >= left;
+}
+function challengeWeeklyPending(c, iso, onlyUrgent) {
+  return challengeWeeklyHabits(c).filter((h) => (onlyUrgent ? challengeWeeklyUrgent(c, h, iso) : !challengeWeeklyMet(c, h, iso)));
+}
+// Pode marcar/desmarcar este hábito neste dia?
+function challengeCanMark(c, h, iso) {
+  if (iso > today()) return false;
+  return h.freq === "weekly" ? challengeOnDay(c, iso) : challengeHabitDueOn(c, h, iso);
+}
+// Semanas do desafio que já valem (as que passaram e a atual quando batida).
+function challengeCountedWeeks(c, h, iso) {
+  const starts = [...new Set(challengeDates(c).map(challengeWeekStart))].sort();
+  return starts.filter((w) => {
+    const days = challengeWeekDays(c, w);
+    const ended = days[days.length - 1] < iso;
+    return challengeWeeklyTarget(c, h, w) > 0 && (ended || challengeWeeklyMet(c, h, w));
+  });
 }
 function challengeStats(c, iso = today()) {
   const dates = challengeDates(c);
-  const scheduled = dates.filter((d) => c.weekdays.includes(challengeWeekday(d)));
+  const scheduled = dates.filter((d) => challengeDueHabits(c, d).length > 0);
   // Dias que já "valem": os que passaram, e hoje só quando já foi cumprido
   // (senão o aproveitamento cairia toda manhã, antes de dar tempo de fazer).
   const counted = scheduled.filter((d) => d < iso || (d === iso && challengeDayPerfect(c, d)));
@@ -846,17 +933,25 @@ function challengeStats(c, iso = today()) {
     if (challengeDayPerfect(c, d)) streak++; else break;
   }
   const checks = counted.reduce((n, d) => n + challengeDoneCount(c, d), 0);
+  const dueTotal = counted.reduce((n, d) => n + challengeDueHabits(c, d).length, 0);
   return {
     calendarTotal: dates.length,
     dayNumber: Math.min(dates.length, Math.max(0, challengeDaysBetween(c.start, iso) + 1)),
     scheduledTotal: scheduled.length,
     countedDays: counted.length,
     perfectDays: perfect,
-    rate: counted.length && c.habits.length ? Math.round((checks / (counted.length * c.habits.length)) * 100) : 0,
+    rate: dueTotal ? Math.round((checks / dueTotal) * 100) : 0,
     streak,
     bestStreak: best,
     remaining: Math.max(0, challengeDaysBetween(iso, challengeLastDay(c))),
-    habitRates: c.habits.map((h) => ({ habit: h, done: counted.filter((d) => (c.log[d] || {})[h.id]).length, of: counted.length }))
+    habitRates: c.habits.map((h) => {
+      if (h.freq === "weekly") {
+        const weeks = challengeCountedWeeks(c, h, iso);
+        return { habit: h, weekly: true, done: weeks.filter((w) => challengeWeeklyMet(c, h, w)).length, of: weeks.length, unit: "semanas na meta" };
+      }
+      const days = counted.filter((d) => challengeHabitDueOn(c, h, d));
+      return { habit: h, weekly: false, done: days.filter((d) => (c.log[d] || {})[h.id]).length, of: days.length, unit: "dias" };
+    })
   };
 }
 function challengesSorted() {
@@ -873,7 +968,11 @@ function challengesSorted() {
 // Desafios em andamento com hábito pendente hoje (número no menu e "Seu dia").
 function challengesPendingToday() {
   const iso = today();
-  return challengeState.filter((c) => challengeStatus(c, iso) === "active" && challengeScheduled(c, iso) && !challengeDayPerfect(c, iso));
+  return challengeState.filter((c) => {
+    if (challengeStatus(c, iso) !== "active" || !challengeOnDay(c, iso)) return false;
+    const due = challengeDueHabits(c, iso);
+    return (due.length > 0 && !challengeDayPerfect(c, iso)) || challengeWeeklyPending(c, iso, true).length > 0;
+  });
 }
 function updateChallengeNavCount() {
   const el = $("#challengeCount");
@@ -883,13 +982,17 @@ function updateChallengeNavCount() {
   el.classList.toggle("hidden", !n);
 }
 function toggleChallengeHabit(c, iso, habitId) {
-  if (!c || iso > today() || !challengeScheduled(c, iso)) return;
+  const habit = c && c.habits.find((h) => h.id === habitId);
+  if (!habit || !challengeCanMark(c, habit, iso)) return;
   const wasPerfect = challengeDayPerfect(c, iso);
+  const weekWasMet = habit.freq === "weekly" && challengeWeeklyMet(c, habit, iso);
   const day = { ...(c.log[iso] || {}) };
   if (day[habitId]) delete day[habitId]; else day[habitId] = true;
   if (Object.keys(day).length) c.log[iso] = day; else delete c.log[iso];
   saveChallenges();
-  if (!wasPerfect && challengeDayPerfect(c, iso)) {
+  if (habit.freq === "weekly" && !weekWasMet && challengeWeeklyMet(c, habit, iso)) {
+    showToast(`Meta da semana batida: ${habit.title} ✅`);
+  } else if (!wasPerfect && challengeDayPerfect(c, iso)) {
     const stats = challengeStats(c);
     showToast(iso === today() && stats.streak > 1 ? `Dia cumprido! 🔥 ${stats.streak} seguidos` : "Dia cumprido! ✨");
   }
@@ -898,6 +1001,19 @@ function challengePeriodLabel(c) {
   const last = challengeLastDay(c);
   const days = challengeDaysBetween(c.start, last) + 1;
   return `${formatShortDate(c.start)} → ${formatShortDate(last)} · ${days} ${days === 1 ? "dia" : "dias"}`;
+}
+// "21 a 27 de set": a semana (segunda a domingo) recortada pelo período.
+function challengeWeekLabel(c, iso) {
+  const days = challengeWeekDays(c, iso);
+  if (!days.length) return "";
+  const first = formatShortDate(days[0]);
+  const last = formatShortDate(days[days.length - 1]);
+  return first === last ? first : `${first} a ${last}`;
+}
+function challengeHabitFreqLabel(h) {
+  if (h.freq === "weekly") return `${h.times}× por semana`;
+  if (h.freq === "weekdays") return [1, 2, 3, 4, 5, 6, 0].filter((d) => h.days.includes(d)).map((d) => CHALLENGE_WEEKDAYS[d]).join(", ");
+  return "todo dia";
 }
 function challengeWeekdaysLabel(c) {
   if (c.weekdays.length === 7) return "todos os dias";
@@ -918,13 +1034,36 @@ function renderChallenges() {
   if (!open) challengeOpenId = null;
   wrap.innerHTML = open ? renderChallengeDetail(open) : renderChallengeList();
 }
+function challengeHabitButton(c, h, iso, extra) {
+  const marked = Boolean((c.log[iso] || {})[h.id]);
+  const locked = !challengeCanMark(c, h, iso);
+  return `<li><button type="button" class="ch-habit${marked ? " done" : ""}" data-ch="toggle" data-id="${escapeHtml(c.id)}" data-habit="${escapeHtml(h.id)}" data-day="${iso}" aria-pressed="${marked}"${locked ? " disabled" : ""}>
+    <span class="ch-check" aria-hidden="true">${marked ? "✓" : ""}</span><span class="ch-habit-name">${escapeHtml(h.title)}</span>${extra || ""}
+  </button></li>`;
+}
+// Hábitos que vencem no dia.
 function challengeHabitButtons(c, iso) {
-  const marks = c.log[iso] || {};
-  const locked = iso > today();
-  return `<ul class="ch-habits">${c.habits.map((h) => `
-    <li><button type="button" class="ch-habit${marks[h.id] ? " done" : ""}" data-ch="toggle" data-id="${escapeHtml(c.id)}" data-habit="${escapeHtml(h.id)}" data-day="${iso}" aria-pressed="${Boolean(marks[h.id])}"${locked ? " disabled" : ""}>
-      <span class="ch-check" aria-hidden="true">${marks[h.id] ? "✓" : ""}</span><span>${escapeHtml(h.title)}</span>
-    </button></li>`).join("")}</ul>`;
+  const due = challengeDueHabits(c, iso);
+  if (!due.length) return "";
+  return `<ul class="ch-habits">${due.map((h) => challengeHabitButton(c, h, iso, h.freq === "weekdays" ? `<span class="ch-freq-tag">${escapeHtml(challengeHabitFreqLabel(h))}</span>` : "")).join("")}</ul>`;
+}
+// Hábitos "x vezes por semana": marcam no dia escolhido e contam na semana.
+function challengeWeeklyBlock(c, iso) {
+  const weekly = challengeWeeklyHabits(c);
+  if (!weekly.length) return "";
+  const canMark = challengeOnDay(c, iso) && iso <= today();
+  return `
+    <div class="ch-today-head"><span>Na semana</span><small>${escapeHtml(challengeWeekLabel(c, iso))}</small></div>
+    <ul class="ch-habits">${weekly.map((h) => {
+      const done = challengeWeeklyDone(c, h, iso);
+      const target = challengeWeeklyTarget(c, h, iso);
+      const met = challengeWeeklyMet(c, h, iso);
+      const urgent = challengeWeeklyUrgent(c, h, iso);
+      const tag = `<span class="ch-freq-tag${met ? " met" : urgent ? " urgent" : ""}">${done}/${target || h.times} na semana</span>`;
+      return canMark ? challengeHabitButton(c, h, iso, tag) : `<li><span class="ch-habit static">
+        <span class="ch-check${met ? " on" : ""}" aria-hidden="true">${met ? "✓" : ""}</span><span class="ch-habit-name">${escapeHtml(h.title)}</span>${tag}
+      </span></li>`;
+    }).join("")}</ul>`;
 }
 function renderChallengeList() {
   const iso = today();
@@ -937,6 +1076,7 @@ function renderChallengeList() {
     const stats = challengeStats(c, iso);
     const pct = stats.calendarTotal ? Math.round((stats.dayNumber / stats.calendarTotal) * 100) : 0;
     const done = challengeDoneCount(c, iso);
+    const dueToday = challengeDueHabits(c, iso);
     return `
       <article class="ch-card" style="--ch:${area.color}">
         <div class="ch-card-top">
@@ -946,9 +1086,9 @@ function renderChallengeList() {
         </div>
         <div class="ch-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Tempo do desafio"><i style="width:${pct}%"></i></div>
         <p class="ch-muted">${stats.remaining ? `${plural(stats.remaining, "dia", "dias")} para terminar` : "Último dia!"}${stats.countedDays ? ` · ${stats.perfectDays} de ${stats.countedDays} ${stats.countedDays === 1 ? "dia cumprido" : "dias cumpridos"}` : ""}</p>
-        ${challengeScheduled(c, iso)
-          ? `<div class="ch-today-head"><span>Hoje</span><small>${done}/${c.habits.length}</small></div>${challengeHabitButtons(c, iso)}`
-          : `<p class="ch-rest">Hoje é folga neste desafio (${escapeHtml(challengeWeekdaysLabel(c))}).</p>`}
+        ${dueToday.length ? `<div class="ch-today-head"><span>Hoje</span><small>${done}/${dueToday.length}</small></div>${challengeHabitButtons(c, iso)}` : ""}
+        ${challengeWeeklyBlock(c, iso)}
+        ${!dueToday.length && !challengeWeeklyHabits(c).length ? `<p class="ch-rest">Hoje é folga neste desafio (${escapeHtml(challengeWeekdaysLabel(c))}).</p>` : ""}
         <div class="ch-actions"><button type="button" class="ch-link" data-ch="open" data-id="${escapeHtml(c.id)}">Ver desafio →</button></div>
       </article>`;
   };
@@ -1023,7 +1163,7 @@ function renderChallengeDetail(c) {
     const label = `${formatShortDate(d)}: ${scheduled ? (d > iso ? "ainda não chegou" : `${doneN} de ${c.habits.length} hábitos`) : "folga"}${c.notes[d] ? " · tem anotação" : ""}`;
     return `<button type="button" class="ch-cell ${cls}${d === iso ? " today" : ""}${d === sel ? " selected" : ""}${c.notes[d] ? " noted" : ""}" ${clickable ? `data-ch="day" data-day="${d}"` : "disabled"} title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${Number(d.slice(8))}</button>`;
   });
-  const selScheduled = challengeScheduled(c, sel);
+  const selDue = challengeDueHabits(c, sel);
   const noteList = Object.keys(c.notes).sort().reverse();
   return `
     <button type="button" class="ch-back" data-ch="back">← Desafios</button>
@@ -1045,9 +1185,10 @@ function renderChallengeDetail(c) {
       </div>` : ""}
     <div class="ch-detail-grid">
       <section class="ch-panel" style="--ch:${area.color}">
-        ${status === "upcoming" ? `<h3 class="ch-h3">Ainda não começou</h3><p class="ch-muted">Os hábitos aparecem aqui a partir de ${escapeHtml(formatFullDate(c.start))}.</p>${challengeHabitButtons(c, c.start)}` : `
-          <div class="ch-today-head"><span>${sel === iso ? "Hoje" : escapeHtml(formatFullDate(sel))}</span>${selScheduled ? `<small>${challengeDoneCount(c, sel)}/${c.habits.length}</small>` : ""}</div>
-          ${selScheduled ? challengeHabitButtons(c, sel) : `<p class="ch-rest">Dia de folga neste desafio.</p>`}
+        ${status === "upcoming" ? `<h3 class="ch-h3">Ainda não começou</h3><p class="ch-muted">Os hábitos aparecem aqui a partir de ${escapeHtml(formatFullDate(c.start))}.</p><ul class="ch-habits">${c.habits.map((h) => `<li><span class="ch-habit static"><span class="ch-check" aria-hidden="true"></span><span class="ch-habit-name">${escapeHtml(h.title)}</span><span class="ch-freq-tag">${escapeHtml(challengeHabitFreqLabel(h))}</span></span></li>`).join("")}</ul>` : `
+          <div class="ch-today-head"><span>${sel === iso ? "Hoje" : escapeHtml(formatFullDate(sel))}</span>${selDue.length ? `<small>${challengeDoneCount(c, sel)}/${selDue.length}</small>` : ""}</div>
+          ${selDue.length ? challengeHabitButtons(c, sel) : `<p class="ch-rest">${challengeOnDay(c, sel) ? "Nada marcado para este dia." : "Dia de folga neste desafio."}</p>`}
+          ${challengeWeeklyBlock(c, sel)}
           <label class="ch-note-label">Diário do dia
             <textarea rows="3" maxlength="1000" data-ch-note="${escapeHtml(c.id)}" data-day="${sel}" placeholder="Como foi? O que ajudou, o que atrapalhou…">${escapeHtml(c.notes[sel] || "")}</textarea>
           </label>`}
@@ -1064,7 +1205,7 @@ function renderChallengeDetail(c) {
         <h3 class="ch-h3">Cada hábito</h3>
         <ul class="ch-bars">${stats.habitRates.map((r) => {
           const pct = r.of ? Math.round((r.done / r.of) * 100) : 0;
-          return `<li><span>${escapeHtml(r.habit.title)}</span><b>${r.done}/${r.of}</b><div class="ch-progress"><i style="width:${pct}%"></i></div></li>`;
+          return `<li><span>${escapeHtml(r.habit.title)} <em>${escapeHtml(challengeHabitFreqLabel(r.habit))}</em></span><b>${r.done}/${r.of} ${escapeHtml(r.unit)}</b><div class="ch-progress"><i style="width:${pct}%"></i></div></li>`;
         }).join("")}</ul>
       </section>` : ""}
     <section class="ch-panel" style="--ch:${area.color}">
@@ -1100,13 +1241,36 @@ function renderChallengeDetail(c) {
 
 // ---- Modal ----
 function challengeRowHtml(kind, item) {
-  return `<div class="ch-form-row" data-row-id="${escapeHtml(item.id || makeId())}">
+  const freq = CHALLENGE_FREQS.includes(item.freq) ? item.freq : "daily";
+  const days = Array.isArray(item.days) ? item.days : [];
+  const rowId = escapeHtml(item.id || makeId());
+  return `<div class="ch-form-row${kind === "habit" ? " with-freq" : ""}" data-row-id="${rowId}" data-freq="${freq}">
     <input class="ch-row-input" maxlength="${kind === "goal" ? 120 : 80}" placeholder="${kind === "goal" ? "Ex.: correr 5 km sem parar" : "Ex.: ler 10 páginas"}" value="${escapeHtml(item.title || "")}" aria-label="${kind === "goal" ? "Meta" : "Hábito"}" />
     <button type="button" class="icon-button ch-row-del" aria-label="Remover">×</button>
+    ${kind === "habit" ? `<div class="ch-freq-row">
+      <select class="ch-freq" aria-label="Com que frequência">
+        <option value="daily"${freq === "daily" ? " selected" : ""}>Todo dia</option>
+        <option value="weekdays"${freq === "weekdays" ? " selected" : ""}>Em dias certos</option>
+        <option value="weekly"${freq === "weekly" ? " selected" : ""}>Vezes por semana</option>
+      </select>
+      <div class="ch-freq-days">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label class="ch-daychk sm"><input type="checkbox" value="${d}" ${days.includes(d) ? "checked" : ""} /><span>${CHALLENGE_WEEKDAYS[d].slice(0, 1)}</span></label>`).join("")}</div>
+      <label class="ch-freq-times">
+        <input type="number" class="ch-times" min="1" max="7" inputmode="numeric" value="${Number(item.times) > 0 ? Number(item.times) : 3}" aria-label="Vezes por semana" /> <span>× por semana</span>
+      </label>
+    </div>` : ""}
   </div>`;
 }
 function readChallengeRows(container) {
-  return [...container.querySelectorAll(".ch-form-row")].map((row) => ({ id: row.dataset.rowId, title: row.querySelector(".ch-row-input").value.trim() })).filter((r) => r.title);
+  return [...container.querySelectorAll(".ch-form-row")].map((row) => {
+    const select = row.querySelector(".ch-freq");
+    const freq = select ? select.value : "daily";
+    const days = [...row.querySelectorAll(".ch-freq-days input:checked")].map((i) => Number(i.value));
+    return {
+      id: row.dataset.rowId,
+      title: row.querySelector(".ch-row-input").value.trim(),
+      ...(select ? { freq: freq === "weekdays" && !days.length ? "daily" : freq, days, times: Number(row.querySelector(".ch-times").value) || 1 } : {})
+    };
+  }).filter((r) => r.title);
 }
 function updateChallengeEndHint() {
   const f = $("#challengeForm");
@@ -1133,7 +1297,7 @@ function openChallengeModal(challenge, template) {
   const weekdays = src.weekdays || [0, 1, 2, 3, 4, 5, 6];
   $("#challengeWeekdays").innerHTML = [1, 2, 3, 4, 5, 6, 0].map((d) => `<label class="ch-daychk"><input type="checkbox" value="${d}" ${weekdays.includes(d) ? "checked" : ""} /><span>${CHALLENGE_WEEKDAYS[d]}</span></label>`).join("");
   $("#challengeLengths").innerHTML = CHALLENGE_LENGTHS.map((n) => `<button type="button" class="ch-len" data-len="${n}">${n} dias</button>`).join("");
-  const habits = challenge ? challenge.habits : (src.habits || []).map((title) => ({ id: makeId(), title }));
+  const habits = challenge ? challenge.habits : (src.habits || []).map((h) => (typeof h === "string" ? { id: makeId(), title: h } : { id: makeId(), ...h }));
   const goals = challenge ? challenge.goals : (src.goals || []).map((title) => ({ id: makeId(), title }));
   $("#challengeHabits").innerHTML = (habits.length ? habits : [{ id: makeId(), title: "" }]).map((h) => challengeRowHtml("habit", h)).join("");
   $("#challengeGoals").innerHTML = goals.map((g) => challengeRowHtml("goal", g)).join("");
@@ -1205,14 +1369,16 @@ function buildChallengePushReminders(now) {
     for (let i = 0; i < 7; i++) {
       const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
       const iso = toIsoDate(day);
-      if (!challengeScheduled(c, iso) || challengeDayPerfect(c, iso)) continue;
+      if (!challengeOnDay(c, iso)) continue;
       const fireAt = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hh, mm);
       if (fireAt.getTime() <= now.getTime()) continue;
-      const missing = c.habits.filter((h) => !(c.log[iso] || {})[h.id]).map((h) => h.title);
+      const missing = challengeDueHabits(c, iso).filter((h) => !(c.log[iso] || {})[h.id]).map((h) => h.title)
+        .concat(challengeWeeklyPending(c, iso, false).map((h) => `${h.title} (${challengeWeeklyDone(c, h, iso)}/${challengeWeeklyTarget(c, h, iso)} na semana)`));
+      if (!missing.length) continue;
       items.push({
         taskId: `challenge-${c.id}-${iso}`,
         title: `${challengeArea(c.area).icon} ${c.title}`,
-        body: missing.length ? "Hoje: " + missing.slice(0, 3).join(" · ") + (missing.length > 3 ? "…" : "") : "Marque o seu dia no Ritmo.",
+        body: "Falta: " + missing.slice(0, 3).join(" · ") + (missing.length > 3 ? "…" : ""),
         fireAt
       });
     }
@@ -1271,7 +1437,7 @@ function initChallenges() {
     }
     if (action === "repeat") {
       const length = challengeDaysBetween(c.start, c.end) + 1;
-      return openChallengeModal(null, { title: c.title, area: c.area, days: length, weekdays: c.weekdays, why: c.why, habits: c.habits.map((h) => h.title), goals: c.goals.map((g) => g.title) });
+      return openChallengeModal(null, { title: c.title, area: c.area, days: length, weekdays: c.weekdays, why: c.why, habits: c.habits.map((h) => ({ title: h.title, freq: h.freq, days: h.days, times: h.times })), goals: c.goals.map((g) => g.title) });
     }
   });
   // Diário e reflexão: salvam ao sair do campo (sem redesenhar enquanto digita).
@@ -1327,6 +1493,10 @@ function initChallenges() {
       if (del) del.closest(".ch-form-row").remove();
     });
   };
+  $("#challengeHabits")?.addEventListener("change", (event) => {
+    const select = event.target.closest(".ch-freq");
+    if (select) select.closest(".ch-form-row").dataset.freq = select.value;
+  });
   bindRows("#challengeHabits", "#challengeAddHabit", "habit");
   bindRows("#challengeGoals", "#challengeAddGoal", "goal");
   $("#challengeClose")?.addEventListener("click", closeChallengeModal);
@@ -9660,13 +9830,21 @@ function yourDayItems() {
   }
 
   challengeState.forEach((c) => {
-    if (challengeStatus(c, iso) !== "active" || !challengeScheduled(c, iso)) return;
-    const complete = challengeDayPerfect(c, iso);
+    if (challengeStatus(c, iso) !== "active" || !challengeOnDay(c, iso)) return;
+    const due = challengeDueHabits(c, iso);
+    // Hábito "x vezes por semana" só entra quando a semana depende de hoje.
+    const weekly = challengeWeeklyPending(c, iso, true);
+    if (!due.length && !weekly.length) return;
+    const complete = (!due.length || challengeDayPerfect(c, iso)) && !weekly.length;
+    const parts = [];
+    if (due.length) parts.push(`${challengeDoneCount(c, iso)}/${due.length}`);
+    if (weekly.length) parts.push(weekly.map((h) => h.title).join(" · ") + " (da semana)");
     items.push({
       icon: challengeArea(c.area).icon,
-      text: `${c.title} · ${challengeDoneCount(c, iso)}/${c.habits.length}`,
+      text: `${c.title} · ${parts.join(" · ")}`,
       done: complete,
       doneText: `${c.title}: dia cumprido`,
+      alert: weekly.length > 0,
       action: complete ? null : { label: "Marcar", yd: "challenge", id: c.id }
     });
   });

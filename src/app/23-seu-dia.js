@@ -50,13 +50,21 @@ function yourDayItems() {
   }
 
   challengeState.forEach((c) => {
-    if (challengeStatus(c, iso) !== "active" || !challengeScheduled(c, iso)) return;
-    const complete = challengeDayPerfect(c, iso);
+    if (challengeStatus(c, iso) !== "active" || !challengeOnDay(c, iso)) return;
+    const due = challengeDueHabits(c, iso);
+    // Hábito "x vezes por semana" só entra quando a semana depende de hoje.
+    const weekly = challengeWeeklyPending(c, iso, true);
+    if (!due.length && !weekly.length) return;
+    const complete = (!due.length || challengeDayPerfect(c, iso)) && !weekly.length;
+    const parts = [];
+    if (due.length) parts.push(`${challengeDoneCount(c, iso)}/${due.length}`);
+    if (weekly.length) parts.push(weekly.map((h) => h.title).join(" · ") + " (da semana)");
     items.push({
       icon: challengeArea(c.area).icon,
-      text: `${c.title} · ${challengeDoneCount(c, iso)}/${c.habits.length}`,
+      text: `${c.title} · ${parts.join(" · ")}`,
       done: complete,
       doneText: `${c.title}: dia cumprido`,
+      alert: weekly.length > 0,
       action: complete ? null : { label: "Marcar", yd: "challenge", id: c.id }
     });
   });

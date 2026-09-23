@@ -500,3 +500,65 @@ test("Desafios: sequência, aproveitamento, folgas, 'Seu dia' e lembrete", async
     app.close();
   }
 });
+
+test("Desafios: hábitos semanais e em dias certos não estragam o dia nem a sequência", async () => {
+  const wd = new Date().getDay();
+  const outroDia = (wd + 3) % 7;
+  const challenge = {
+    id: "ch2", title: "90 dias", area: "geral", start: isoOffset(-30), end: isoOffset(59),
+    weekdays: [0, 1, 2, 3, 4, 5, 6], log: {}, notes: {}, goals: [],
+    habits: [
+      { id: "a", title: "Beber água" },                                            // antigo, sem frequência: todo dia
+      { id: "b", title: "Ler", freq: "weekdays", days: [wd] },                      // só hoje, nesta semana
+      { id: "c", title: "Ligar pra vó", freq: "weekdays", days: [outroDia] },       // outro dia: não vence hoje
+      { id: "d", title: "Academia", freq: "weekly", times: 1 },
+      { id: "e", title: "Caminhar", freq: "weekly", times: 7 }
+    ]
+  };
+  const cloud = new Map([["users/A/ritmo_state/1", { data: { tasks: [], user_buckets: [], preferences: {}, portraits: {}, challenges: [challenge] } }]]);
+  const app = await loadApp({ cloud });
+  try {
+    await app.login("A", 500);
+    const s = app.state;
+    const iso = isoOffset(0);
+    const get = () => s.challengeState[0];
+    assert.equal(get().habits[0].freq, "daily", "hábito antigo vira 'todo dia'");
+
+    // Só os hábitos que vencem hoje aparecem para marcar.
+    s.currentView = "challenges";
+    s.render();
+    const nomes = () => Array.from(app.document.querySelectorAll('#challengeSection .ch-habit'), (b) => b.textContent.replace(/\s+/g, " ").trim());
+    const hoje = nomes();
+    assert.ok(hoje.some((t) => t.startsWith("Beber água")) && hoje.some((t) => t.startsWith("Ler")), "hábitos do dia");
+    assert.ok(!hoje.some((t) => t.startsWith("Ligar pra vó")), "hábito de outro dia da semana fica fora");
+    assert.ok(hoje.some((t) => t.includes("Academia") && t.includes("0/1 na semana")), "semanal mostra a conta da semana");
+
+    // Marcar só o que vence hoje já fecha o dia.
+    app.document.querySelectorAll('#challengeSection [data-ch="toggle"][data-habit="a"]')[0].click();
+    app.document.querySelectorAll('#challengeSection [data-ch="toggle"][data-habit="b"]')[0].click();
+    assert.equal(s.challengeStats(get()).streak, 1, "dia cumprido sem depender dos semanais");
+
+    // O semanal conta na semana, não no dia.
+    app.document.querySelectorAll('#challengeSection [data-ch="toggle"][data-habit="d"]')[0].click();
+    const c = get();
+    assert.equal(s.challengeWeeklyDone(c, c.habits[3], iso), 1);
+    assert.equal(s.challengeWeeklyMet(c, c.habits[3], iso), true);
+    assert.equal(s.challengeWeeklyMet(c, c.habits[4], iso), false, "7× por semana ainda falta");
+    assert.equal(s.challengeWeeklyUrgent(c, c.habits[4], iso), true, "7× por semana precisa ser todo dia");
+
+    // "Seu dia" continua cobrando só o que depende de hoje.
+    s.currentView = "today";
+    const item = Array.from(s.yourDayItems()).find((i) => (i.text || "").startsWith("90 dias"));
+    assert.ok(item && item.text.includes("Caminhar"), "semanal apertado aparece no Seu dia");
+    assert.ok(!item.text.includes("Academia"), "semanal já batido sai do Seu dia");
+
+    // Lembrete cita o que falta, com a conta da semana.
+    const c2 = get();
+    c2.reminder = "23:59";
+    const lembretes = Array.from(s.buildChallengePushReminders(new Date())).filter((r) => r.taskId.includes(iso));
+    if (lembretes.length) assert.match(lembretes[0].body, /Caminhar \(\d\/\d na semana\)/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});

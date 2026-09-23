@@ -1980,7 +1980,7 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .ch-progress { height: 7px; border-radius: 99px; background: #f1edf5; overflow: hidden; }
 .ch-progress i { display: block; height: 100%; border-radius: inherit; background: var(--ch); transition: width .3s ease; }
 .ch-today-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--ch-muted); }
-.ch-today-head small { font-size: 12px; color: var(--ch); letter-spacing: 0; }
+.ch-today-head small { font-size: 12px; color: var(--ch); letter-spacing: 0; text-transform: none; }
 .ch-habits, .ch-goals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .ch-habit, .ch-goal { width: 100%; display: flex; align-items: center; gap: 10px; border: 1px solid var(--ch-line); background: #fff; border-radius: 11px; padding: 9px 11px; font: 500 13.5px "DM Sans", sans-serif; color: var(--ch-ink); text-align: left; cursor: pointer; transition: background .15s ease, border-color .15s ease; }
 .ch-habit:hover:not(:disabled), .ch-goal:hover { border-color: color-mix(in srgb, var(--ch) 45%, #fff); }
@@ -2090,3 +2090,21 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
   .ch-card-top { flex-wrap: wrap; }
   .ch-hero .ch-card-top .ch-badge { order: 3; }
 }
+
+/* Desafios · frequência dos hábitos */
+.ch-habit-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ch-habit.static { width: 100%; display: flex; align-items: center; gap: 10px; border: 1px solid var(--ch-line); border-radius: 11px; padding: 9px 11px; font: 500 13.5px "DM Sans", sans-serif; color: var(--ch-ink); background: #fbfafd; }
+.ch-habit .ch-check.on, .ch-habit.static .ch-check.on { background: var(--ch); border-color: var(--ch); color: #fff; }
+.ch-freq-tag { flex: none; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 99px; background: #f3f1f7; color: var(--ch-muted); white-space: nowrap; }
+.ch-freq-tag.met { background: color-mix(in srgb, var(--ch) 13%, #fff); color: var(--ch); }
+.ch-freq-tag.urgent { background: #fdeceb; color: #b4453c; }
+.ch-bars li span em { font-style: normal; font-size: 11.5px; color: var(--ch-muted); }
+.ch-form-row.with-freq { grid-template-columns: minmax(0, 1fr) 28px; row-gap: 4px; margin-bottom: 10px; }
+.ch-freq-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ch-freq { border: 1px solid #e0d8ea; border-radius: 8px; padding: 6px 8px; font-size: 12.5px; color: #5d5470; background: #fff; }
+.ch-form-row[data-freq="daily"] .ch-freq-days, .ch-form-row[data-freq="daily"] .ch-freq-times,
+.ch-form-row[data-freq="weekdays"] .ch-freq-times, .ch-form-row[data-freq="weekly"] .ch-freq-days { display: none; }
+.ch-freq-days { display: flex; flex-wrap: wrap; gap: 4px; }
+.ch-daychk.sm span { padding: 5px 0; width: 26px; text-align: center; font-size: 11.5px; }
+.ch-freq-times { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #5d5470; }
+.ch-freq-times input { width: 56px; border: 1px solid #e0d8ea; border-radius: 8px; padding: 6px 8px; font-size: 13px; }
