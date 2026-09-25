@@ -185,6 +185,16 @@ function normalizeStudies(raw) {
       createdAt: Number((t && t.createdAt) || 0),
       planId: String((t && t.planId) || ""),
       reviewTopicId: String((t && t.reviewTopicId) || ""),
+      // Questões resolvidas no assunto: { date, total, correct, note }.
+      questions: (Array.isArray(t && t.questions) ? t.questions : []).map((q) => {
+        const total = Math.max(0, Math.round(Number(q && q.total) || 0));
+        return {
+          date: /^\d{4}-\d{2}-\d{2}$/.test(String((q && q.date) || "")) ? q.date : today(),
+          total,
+          correct: Math.min(total, Math.max(0, Math.round(Number(q && q.correct) || 0))),
+          note: String((q && q.note) || "").slice(0, 400)
+        };
+      }).filter((q) => q.total > 0).slice(-200),
       stages: {
         conhecimento: normalizeStageItems(t && t.stages && t.stages.conhecimento),
         reconhecimento: normalizeStageItems(t && t.stages && t.stages.reconhecimento),

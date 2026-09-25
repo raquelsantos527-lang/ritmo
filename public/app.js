@@ -476,6 +476,16 @@ function normalizeStudies(raw) {
       createdAt: Number((t && t.createdAt) || 0),
       planId: String((t && t.planId) || ""),
       reviewTopicId: String((t && t.reviewTopicId) || ""),
+      // Questões resolvidas no assunto: { date, total, correct, note }.
+      questions: (Array.isArray(t && t.questions) ? t.questions : []).map((q) => {
+        const total = Math.max(0, Math.round(Number(q && q.total) || 0));
+        return {
+          date: /^\d{4}-\d{2}-\d{2}$/.test(String((q && q.date) || "")) ? q.date : today(),
+          total,
+          correct: Math.min(total, Math.max(0, Math.round(Number(q && q.correct) || 0))),
+          note: String((q && q.note) || "").slice(0, 400)
+        };
+      }).filter((q) => q.total > 0).slice(-200),
       stages: {
         conhecimento: normalizeStageItems(t && t.stages && t.stages.conhecimento),
         reconhecimento: normalizeStageItems(t && t.stages && t.stages.reconhecimento),
@@ -5556,7 +5566,7 @@ function deleteDoneStudyTasks() {
   renderCalendar();
   showToast(done.length === 1 ? "1 tarefa excluída" : `${done.length} tarefas excluídas`);
 }
-let studiesTab = "tasks";
+let studiesTab = "today";
 let pomoInterval = null;
 
 function studiesCountBadge() {
@@ -5632,6 +5642,8 @@ function renderStudies() {
   updateStudiesNavCount();
   $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === studiesTab));
   $("#studiesPanelTasks").classList.toggle("hidden", studiesTab !== "tasks");
+  $("#studiesPanelToday")?.classList.toggle("hidden", studiesTab !== "today");
+  if (studiesTab === "today") { renderStudiesToday(); return; }
   $("#studiesPanelReviews").classList.toggle("hidden", studiesTab !== "reviews");
   $("#studiesPanelPomodoro").classList.toggle("hidden", studiesTab !== "pomodoro");
   $("#studiesPanelStats").classList.toggle("hidden", studiesTab !== "stats");
@@ -5724,7 +5736,7 @@ function renderStudies() {
       dateB.textContent = "📅 " + formatDate(t.date);
       titleWrap.appendChild(dateB);
     }
-    titleWrap.insertAdjacentHTML("beforeend", editalTagsHtml(tagIndex, t.title));
+    titleWrap.insertAdjacentHTML("beforeend", editalTagsHtml(tagIndex, t.title) + studyAccuracyChip(t));
     const more = document.createElement("button");
     more.className = "more-button";
     more.textContent = "⋯";
@@ -5743,6 +5755,14 @@ function renderStudies() {
     item.appendChild(top);
     const trail = studyTrail(t, studyTaskReviewTopic(t));
     item.insertAdjacentHTML("beforeend", studyTrailHtml(trail));
+    if (!t.done && trail.kind === "stage" && trail.stageIndex === 2) {
+      const q = document.createElement("button");
+      q.type = "button";
+      q.className = "study-send-review study-add-questions";
+      q.textContent = "＋ Registrar questões";
+      q.addEventListener("click", () => openStudyQuestionsModal(t));
+      item.appendChild(q);
+    }
     if (trail.kind === "ready" && t.done) {
       const send = document.createElement("button");
       send.type = "button";
@@ -6733,6 +6753,256 @@ function addSelectedEditalTopics() {
   showToast(addedCount + " tópico(s) viraram tarefas. Abra cada uma para escolher o dia.");
 }
 
+// ==================== Estudos · Hoje ====================
+// Primeira aba dos Estudos: o que fazer agora, no método de sempre (etapas e
+// revisões). Mostra a contagem das provas, a fila de revisões, os assuntos em
+// andamento com o próximo item, os próximos temas da prova mais próxima, a
+// reta final (temas fracos perto da prova) e o caderno de erros.
+const STUDY_FINAL_STRETCH_DAYS = 21;
+
+function studyUpcomingExams() {
+  const now = today();
+  return studyLibState.exams
+    .filter((e) => e.status === "agendada" && e.date && e.date >= now)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+function studyExamEdital(exam) {
+  return exam && exam.editalId ? studiesState.editalHistory.find((h) => h.id === exam.editalId) || null : null;
+}
+function studyExamLabel(exam) {
+  const edital = studyExamEdital(exam);
+  return (edital && edital.short) || exam.name;
+}
+function studyTaskByTitle(title) {
+  const key = normalizeSearchText(title);
+  return studiesState.tasks.find((t) => normalizeSearchText(t.title) === key) || null;
+}
+function studyTopicByTitle(title) {
+  const key = normalizeSearchText(title);
+  return studiesState.reviewTopics.find((t) => normalizeSearchText(t.title) === key) || null;
+}
+function studyTaskStarted(task) {
+  return task.done || (task.questions || []).length > 0 || STUDY_STAGE_KEYS.some((k) => (task.stages[k] || []).some((i) => i.done));
+}
+function studyNextItem(task) {
+  for (const k of STUDY_STAGE_KEYS) {
+    const idx = (task.stages[k] || []).findIndex((i) => !i.done);
+    if (idx >= 0) return { stage: k, idx, item: task.stages[k][idx] };
+  }
+  return null;
+}
+
+// Tema do edital: em que pé está (não começado, em andamento, em revisão...).
+function studyEditalTopicState(topic) {
+  const task = studyTaskByTitle(topic.title);
+  const review = (task && studyTaskReviewTopic(task)) || studyTopicByTitle(topic.title);
+  const trail = task || review ? studyTrail(task, review) : null;
+  return { task, review, trail, started: Boolean((task && studyTaskStarted(task)) || review) };
+}
+
+function studyWeakness(state) {
+  const graded = state.review ? state.review.reviews.filter((r) => r.done && r.grade) : [];
+  const lastGrade = graded.length ? graded[graded.length - 1].grade : "";
+  const acc = state.task ? studyAccuracy([state.task]) : { total: 0, pct: null };
+  const reasons = [];
+  if (lastGrade === "mal") reasons.push("última revisão: fui mal");
+  else if (lastGrade === "medio") reasons.push("última revisão: mais ou menos");
+  if (acc.total >= 5 && acc.pct < 70) reasons.push(`${acc.pct}% de acerto`);
+  return reasons;
+}
+
+function renderStudiesToday() {
+  const panel = $("#studiesPanelToday");
+  if (!panel) return;
+  const now = today();
+  const exams = studyUpcomingExams();
+  const nextExam = exams.find((e) => studyExamEdital(e)) || null;
+  const edital = studyExamEdital(nextExam);
+  const dateLabel = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+
+  const examsHtml = exams.length ? `<div class="hj-exams">${exams.slice(0, 4).map((e) => {
+    const days = daysUntil(e.date);
+    const final = days <= STUDY_FINAL_STRETCH_DAYS;
+    return `<div class="hj-exam${final ? " final" : ""}"><b>${days === 0 ? "Hoje" : days === 1 ? "Amanhã" : days + " dias"}</b><span>${escapeHtml(studyExamLabel(e))}</span><small>${escapeHtml(formatDate(e.date))}${final ? " · reta final" : ""}</small></div>`;
+  }).join("")}</div>` : "";
+
+  // 1. Revisões
+  const reviews = reviewEntries((r) => !r.done && r.dueDate <= now);
+  const reviewsHtml = reviews.length
+    ? `<ul class="hj-list">${reviews.slice(0, 8).map(({ topic, review, stageIndex }) => `
+        <li class="${review.dueDate < now ? "late" : ""}">
+          <div><b>${escapeHtml(topic.title)}</b><small>${escapeHtml(topic.subject)} · ${escapeHtml(review.stage)} · ${review.dueDate < now ? "atrasada desde " + escapeHtml(formatDate(review.dueDate)) : "hoje"}</small></div>
+          <button type="button" class="hj-btn primary" data-hj-review="${escapeHtml(topic.id)}|${stageIndex}">Revisar</button>
+        </li>`).join("")}</ul>${reviews.length > 8 ? `<p class="hj-more">e mais ${reviews.length - 8} na aba Revisões.</p>` : ""}`
+    : `<p class="hj-empty">Nenhuma revisão para hoje. 🎉</p>`;
+
+  // 2. Continuar
+  const doing = studiesState.tasks
+    .filter((t) => !t.done && studyNextItem(t) && (studyTaskStarted(t) || (t.date && t.date <= now)))
+    .sort((a, b) => Number(studyTaskStarted(b)) - Number(studyTaskStarted(a)) || (a.date || "9999").localeCompare(b.date || "9999"));
+  const tagIndex = editalTagIndex();
+  const doingHtml = doing.length
+    ? `<ul class="hj-list">${doing.slice(0, 6).map((t) => {
+        const next = studyNextItem(t);
+        return `<li>
+          <div>
+            <b>${escapeHtml(t.title)}</b>
+            <small>${escapeHtml(studiesSubjectName(t.subject) || "Sem matéria")} · ${escapeHtml(studyStageTitle(next.stage))}</small>
+            <label class="hj-next"><input type="checkbox" data-hj-item="${escapeHtml(t.id)}|${next.stage}|${next.idx}" /> <span>${escapeHtml(next.item.text)}</span></label>
+            <div class="hj-tags">${editalTagsHtml(tagIndex, t.title)}${studyAccuracyChip(t)}</div>
+          </div>
+          <div class="hj-actions">
+            ${next.stage === "solidificacao" ? `<button type="button" class="hj-btn" data-hj-questions="${escapeHtml(t.id)}">＋ Questões</button>` : ""}
+            <button type="button" class="hj-btn" data-hj-open="${escapeHtml(t.id)}">Abrir</button>
+          </div>
+        </li>`;
+      }).join("")}</ul>${doing.length > 6 ? `<p class="hj-more">e mais ${doing.length - 6} na aba Tarefas.</p>` : ""}`
+    : `<p class="hj-empty">Nenhum assunto em andamento. Escolha um dos próximos temas abaixo ou crie um em Tarefas.</p>`;
+
+  // 3. Próximos temas e 4. Reta final (prova mais próxima com edital)
+  let nextHtml = "", finalHtml = "";
+  if (edital) {
+    const states = edital.topics.map((topic, index) => ({ topic, index, ...studyEditalTopicState(topic) }));
+    const high = states.filter((s) => s.topic.priority === "alta");
+    const highDone = high.filter((s) => s.started).length;
+    const pending = states.filter((s) => !s.started && s.topic.priority !== "baixa")
+      .sort((a, b) => STUDY_PLAN_PRIORITY[a.topic.priority] - STUDY_PLAN_PRIORITY[b.topic.priority] || a.index - b.index);
+    const pct = high.length ? Math.round((highDone / high.length) * 100) : 0;
+    nextHtml = `
+      <section class="hj-card">
+        <div class="hj-card-head"><h3>Próximos temas · ${escapeHtml(studyExamLabel(nextExam))}</h3><span>${highDone} de ${high.length} temas 🔥 já começados</span></div>
+        <div class="hj-progress" aria-hidden="true"><i style="width:${pct}%"></i></div>
+        ${pending.length ? `<ul class="hj-list">${pending.slice(0, 5).map((s) => `
+          <li>
+            <div><b>${escapeHtml(s.topic.title)}</b><small>${escapeHtml(s.topic.subject)} · prioridade ${escapeHtml(editalPriorityLabel(s.topic.priority).toLowerCase())}${s.topic.reason ? " · " + escapeHtml(s.topic.reason) : ""}</small></div>
+            <button type="button" class="hj-btn primary" data-hj-start="${escapeHtml(edital.id)}|${s.index}">${s.task ? "Estudar hoje" : "＋ Começar"}</button>
+          </li>`).join("")}</ul>${pending.length > 5 ? `<p class="hj-more">faltam ${pending.length} temas de prioridade alta e média.</p>` : ""}`
+          : `<p class="hj-empty">Todos os temas de prioridade alta e média já começaram. 👏</p>`}
+      </section>`;
+
+    if (daysUntil(nextExam.date) <= STUDY_FINAL_STRETCH_DAYS) {
+      const weak = states.filter((s) => s.started).map((s) => ({ ...s, reasons: studyWeakness(s) })).filter((s) => s.reasons.length);
+      const notStartedHigh = high.length - highDone;
+      finalHtml = `
+        <section class="hj-card final">
+          <div class="hj-card-head"><h3>Reta final · ${escapeHtml(studyExamLabel(nextExam))} em ${daysUntil(nextExam.date)} dias</h3><span>Reforce o que está fraco antes da prova</span></div>
+          ${weak.length ? `<ul class="hj-list">${weak.slice(0, 6).map((s) => {
+            const nextReview = s.review ? s.review.reviews.findIndex((r) => !r.done) : -1;
+            const action = nextReview >= 0 && s.review.reviews[nextReview].dueDate > now
+              ? `<button type="button" class="hj-btn" data-hj-antecipar="${escapeHtml(s.review.id)}">Antecipar revisão</button>`
+              : s.task ? `<button type="button" class="hj-btn" data-hj-questions="${escapeHtml(s.task.id)}">＋ Questões</button>` : "";
+            return `<li><div><b>${escapeHtml(s.topic.title)}</b><small>${escapeHtml(s.reasons.join(" · "))}</small></div>${action}</li>`;
+          }).join("")}</ul>` : `<p class="hj-empty">Nenhum tema fraco registrado. Registre questões e diga "como foi" nas revisões para o app apontar o que reforçar.</p>`}
+          ${notStartedHigh ? `<p class="hj-more">${notStartedHigh} ${notStartedHigh === 1 ? "tema 🔥 ainda não começou" : "temas 🔥 ainda não começaram"}: comece pelos de prioridade alta em "Próximos temas".</p>` : ""}
+        </section>`;
+    }
+  } else if (!exams.length) {
+    nextHtml = `
+      <section class="hj-card">
+        <div class="hj-card-head"><h3>Prova à vista?</h3><span>Os temas do edital viram assuntos com as 3 etapas</span></div>
+        <p class="hj-empty">Adicione um edital pronto (TCE-SP, Transpetro, ANPD) ou analise o seu na aba Edital.</p>
+        <button type="button" class="hj-btn primary" data-hj-tab="edital">Abrir editais</button>
+      </section>`;
+  }
+
+  // 5. Caderno de erros
+  const errors = studyErrorNotes("");
+  const errorsHtml = `
+    <section class="hj-card">
+      <div class="hj-card-head"><h3>Caderno de erros</h3><span>${errors.length ? errors.length + (errors.length === 1 ? " anotação" : " anotações") : ""}</span></div>
+      ${studyErrorNotesHtml(errors, 3)}
+      ${errors.length > 3 ? `<button type="button" class="hj-btn" data-hj-tab="subjects">Ver por matéria</button>` : ""}
+    </section>`;
+
+  panel.innerHTML = `
+    <div class="studies-top">
+      <div class="studies-brand">
+        <span class="studies-r lg">r</span>
+        <div>
+          <h2>Hoje nos estudos</h2>
+          <p>${escapeHtml(dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1))} · revisões primeiro, depois continue a trilha.</p>
+        </div>
+      </div>
+    </div>
+    ${examsHtml}
+    <div class="hj-grid">
+      <section class="hj-card">
+        <div class="hj-card-head"><h3>🔁 Revisões</h3><span>${reviews.length ? reviews.length + (reviews.length === 1 ? " para hoje" : " para hoje") : ""}</span></div>
+        ${reviewsHtml}
+      </section>
+      <section class="hj-card">
+        <div class="hj-card-head"><h3>▶ Continuar</h3><span>O próximo item de cada assunto</span></div>
+        ${doingHtml}
+      </section>
+      ${finalHtml}
+      ${nextHtml}
+      ${errorsHtml}
+    </div>`;
+}
+
+// "Começar" um tema do edital: vira assunto (se ainda não for) com data de hoje.
+function startEditalTopic(editalId, index) {
+  const edital = studiesState.editalHistory.find((h) => h.id === editalId);
+  const topic = edital && edital.topics[index];
+  if (!topic) return;
+  let task = studyTaskByTitle(topic.title);
+  if (!task) {
+    task = { id: makeId(), title: topic.title, subject: ensureStudySubject(topic.subject), date: today(), done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", questions: [], stages: defaultStudyStages() };
+    studiesState.tasks.push(task);
+  } else {
+    task.date = today();
+  }
+  topic.added = true;
+  if (edital.id === studiesState.editalActiveId) setActiveEdital(edital.id);
+  saveStudies();
+  renderStudiesToday();
+  renderCalendar();
+  showToast(`"${topic.title}" está em Continuar, na etapa de Conhecimento.`);
+}
+
+function initStudiesToday() {
+  const panel = $("#studiesPanelToday");
+  if (!panel) return;
+  panel.addEventListener("change", (e) => {
+    const cb = e.target.closest("[data-hj-item]");
+    if (!cb) return;
+    const [taskId, stage, idx] = cb.dataset.hjItem.split("|");
+    const task = studiesState.tasks.find((t) => t.id === taskId);
+    const item = task && task.stages[stage] && task.stages[stage][Number(idx)];
+    if (!item) return;
+    item.done = cb.checked;
+    onStudyStageItemChanged(task);
+  });
+  panel.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const d = btn.dataset;
+    if (d.hjReview) {
+      const [topicId, idx] = d.hjReview.split("|");
+      return openCompleteReviewModal(topicId, Number(idx));
+    }
+    if (d.hjOpen || d.hjQuestions) {
+      const task = studiesState.tasks.find((t) => t.id === (d.hjOpen || d.hjQuestions));
+      if (!task) return;
+      return d.hjOpen ? openStudiesModal(task) : openStudyQuestionsModal(task);
+    }
+    if (d.hjStart) {
+      const [editalId, idx] = d.hjStart.split("|");
+      return startEditalTopic(editalId, Number(idx));
+    }
+    if (d.hjAntecipar) {
+      const topic = studiesState.reviewTopics.find((t) => t.id === d.hjAntecipar);
+      const next = topic && topic.reviews.find((r) => !r.done);
+      if (!next) return;
+      next.dueDate = today();
+      saveStudies();
+      renderStudiesToday();
+      renderCalendar();
+      return showToast(`${next.stage} de "${topic.title}" antecipada para hoje.`);
+    }
+    if (d.hjTab) return setStudiesTab(d.hjTab);
+  });
+}
 // ==================== Estudos · Matérias ====================
 // Painel por matéria: quantos assuntos estão em cada parada da trilha
 // (Conhecimento, Reconhecimento, Solidificação, em revisão, dominado), revisões
@@ -6794,12 +7064,13 @@ function subjectStats(group) {
   const key = normalizeSearchText(group.name);
   const juris = studyLibState.jurisprudence.filter((j) => normalizeSearchText(j.subject) === key).length;
   const total = group.items.length;
+  const accuracy = studyAccuracy(group.items.filter((i) => i.task).map((i) => i.task));
   const status = !total ? ["muted", "Sem assuntos"]
     : overdue ? ["warn", overdue === 1 ? "1 revisão atrasada" : overdue + " revisões atrasadas"]
     : counts[0] === total ? ["amber", "Só começou"]
     : counts[4] === total ? ["ok", "Tudo dominado"]
     : ["ok", "Em dia"];
-  return { counts, total, overdue, graded, good, bad, juris, status };
+  return { counts, total, overdue, graded, good, bad, juris, status, accuracy };
 }
 
 function subjectEditalFilter(groups) {
@@ -6858,6 +7129,7 @@ function renderSubjectsPanel() {
       <td>${bar}<small class="subj-counts">${st.counts.map((c, i) => c ? `${c} ${SUBJECT_COLUMNS[i][1].toLowerCase()}` : "").filter(Boolean).join(" · ") || "nenhum assunto"}</small></td>
       <td class="num">${st.total}</td>
       <td>${grades}</td>
+      <td class="num">${st.accuracy.total ? `<span class="study-acc-chip ${studyAccuracyClass(st.accuracy.pct)}">${st.accuracy.pct}%</span> <small class="subj-counts">${st.accuracy.total} questões</small>` : "—"}</td>
       <td class="num">${st.juris || "—"}</td>
       <td><span class="subj-status ${st.status[0]}">${escapeHtml(st.status[1])}</span></td>
     </tr>`;
@@ -6865,7 +7137,7 @@ function renderSubjectsPanel() {
   panel.innerHTML = head + coverage + legend + `
     <div class="subj-table-wrap">
       <table class="subj-table">
-        <thead><tr><th>Matéria</th><th>Assuntos na trilha</th><th>Total</th><th>Revisões</th><th>Julgados</th><th>Situação</th></tr></thead>
+        <thead><tr><th>Matéria</th><th>Assuntos na trilha</th><th>Total</th><th>Revisões</th><th>Acerto</th><th>Julgados</th><th>Situação</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </div>`;
@@ -6891,9 +7163,13 @@ function renderSubjectDetail(group) {
     <div class="subj-detail-head">
       <button type="button" class="juris-link" data-subj-back>‹ Todas as matérias</button>
       <h3>${escapeHtml(group.name)}</h3>
-      <p>${[`${st.total} ${st.total === 1 ? "assunto" : "assuntos"}`, st.overdue ? `${st.overdue} ${st.overdue === 1 ? "revisão atrasada" : "revisões atrasadas"}` : "", st.juris ? `${st.juris} ${st.juris === 1 ? "julgado" : "julgados"}` : ""].filter(Boolean).join(" · ")}</p>
+      <p>${[`${st.total} ${st.total === 1 ? "assunto" : "assuntos"}`, st.accuracy.total ? `${st.accuracy.pct}% de acerto em ${st.accuracy.total} questões` : "", st.overdue ? `${st.overdue} ${st.overdue === 1 ? "revisão atrasada" : "revisões atrasadas"}` : "", st.juris ? `${st.juris} ${st.juris === 1 ? "julgado" : "julgados"}` : ""].filter(Boolean).join(" · ")}</p>
     </div>
-    <div class="subj-board-wrap"><div class="subj-board">${cols}</div></div>`;
+    <div class="subj-board-wrap"><div class="subj-board">${cols}</div></div>
+    <section class="subj-errors">
+      <h4>Caderno de erros</h4>
+      ${studyErrorNotesHtml(studyErrorNotes(group.name))}
+    </section>`;
 }
 
 function openSubjectItem(item) {
@@ -6931,6 +7207,94 @@ function initSubjectsPanel() {
     const row = e.target.closest("tr[data-subj-open]");
     if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); subjectsPanelOpen = row.dataset.subjOpen; renderSubjectsPanel(); }
   });
+}
+// ==================== Estudos · Questões e caderno de erros ====================
+// Questões resolvidas por assunto (feitas/certas e o que errou). Registrar
+// questões marca o item de questões da Solidificação e alimenta o acerto do
+// assunto e da matéria. O caderno de erros junta o que foi anotado nas
+// questões e nas revisões "mais ou menos" / "fui mal".
+let studyQuestionsTaskId = null;
+
+function studyAccuracy(tasks) {
+  let total = 0, correct = 0;
+  tasks.forEach((t) => (t.questions || []).forEach((q) => { total += q.total; correct += q.correct; }));
+  return { total, correct, pct: total ? Math.round((correct / total) * 100) : null };
+}
+function studyAccuracyClass(pct) {
+  return pct == null ? "" : pct >= 80 ? "good" : pct >= 65 ? "mid" : "low";
+}
+function studyAccuracyChip(task) {
+  const acc = studyAccuracy([task]);
+  if (!acc.total) return "";
+  return `<span class="study-acc-chip ${studyAccuracyClass(acc.pct)}" title="${acc.correct} de ${acc.total} questões certas">🎯 ${acc.pct}% · ${acc.total}q</span>`;
+}
+
+function openStudyQuestionsModal(task) {
+  const backdrop = $("#studyQuestionsBackdrop");
+  if (!backdrop) return;
+  studyQuestionsTaskId = task.id;
+  $("#studyQuestionsTitle").textContent = task.title;
+  $("#studyQTotal").value = "";
+  $("#studyQCorrect").value = "";
+  $("#studyQNote").value = "";
+  const acc = studyAccuracy([task]);
+  const last = (task.questions || []).slice(-3).reverse().map((q) => `${formatDate(q.date)}: ${q.correct}/${q.total}`);
+  $("#studyQHistory").textContent = acc.total ? `Até agora: ${acc.correct} de ${acc.total} (${acc.pct}%). Últimas: ${last.join(" · ")}` : "Primeiro registro deste assunto.";
+  backdrop.classList.remove("hidden");
+  setTimeout(() => $("#studyQTotal")?.focus(), 30);
+}
+function closeStudyQuestionsModal() {
+  $("#studyQuestionsBackdrop")?.classList.add("hidden");
+  studyQuestionsTaskId = null;
+}
+function submitStudyQuestions(event) {
+  event.preventDefault();
+  const task = studiesState.tasks.find((t) => t.id === studyQuestionsTaskId);
+  if (!task) return closeStudyQuestionsModal();
+  const total = Math.round(Number($("#studyQTotal").value) || 0);
+  const correct = Math.round(Number($("#studyQCorrect").value) || 0);
+  if (total <= 0 || correct < 0 || correct > total) { showToast("Confira os números: as certas não podem passar das feitas."); return; }
+  task.questions = [...(task.questions || []), { date: today(), total, correct, note: $("#studyQNote").value.trim().slice(0, 400) }];
+  // O item de questões da Solidificação fica feito.
+  const item = task.stages.solidificacao.find((i) => !i.done && /quest/i.test(i.text)) || null;
+  if (item) item.done = true;
+  closeStudyQuestionsModal();
+  showToast(`${total} ${total === 1 ? "questão" : "questões"}, ${Math.round((correct / total) * 100)}% de acerto.`);
+  if (item) onStudyStageItemChanged(task);
+  else { saveStudies(); studyRerender(); }
+}
+
+// Caderno de erros de uma matéria (ou de todas, sem nome): mais recentes primeiro.
+function studyErrorNotes(subjectName) {
+  const key = subjectName ? normalizeSearchText(subjectName) : "";
+  const out = [];
+  studiesState.tasks.forEach((t) => {
+    if (key && normalizeSearchText(studiesSubjectName(t.subject)) !== key) return;
+    (t.questions || []).forEach((q) => {
+      if (q.note) out.push({ date: q.date, title: t.title, subject: studiesSubjectName(t.subject), tag: `questões ${q.correct}/${q.total}`, note: q.note });
+    });
+  });
+  studiesState.reviewTopics.forEach((topic) => {
+    if (key && normalizeSearchText(topic.subject) !== key) return;
+    topic.reviews.forEach((r) => {
+      if (r.done && r.notes && (r.grade === "medio" || r.grade === "mal")) {
+        out.push({ date: String(r.completedAt || "").slice(0, 10) || topic.studyDate, title: topic.title, subject: topic.subject, tag: `${r.stage} · ${r.grade === "mal" ? "fui mal" : "mais ou menos"}`, note: r.notes });
+      }
+    });
+  });
+  return out.sort((a, b) => b.date.localeCompare(a.date));
+}
+function studyErrorNotesHtml(notes, limit) {
+  if (!notes.length) return `<p class="study-errors-empty">Nada anotado ainda. O que você escrever em "O que você errou?" nas questões e nas revisões "mais ou menos" ou "fui mal" aparece aqui.</p>`;
+  return `<ul class="study-errors">${notes.slice(0, limit || notes.length).map((n) => `
+    <li><div class="study-errors-head"><b>${escapeHtml(n.title)}</b><span>${escapeHtml(n.tag)} · ${escapeHtml(formatDate(n.date))}</span></div><p>${escapeHtml(n.note)}</p></li>`).join("")}</ul>`;
+}
+
+function initStudyQuestions() {
+  $("#studyQuestionsForm")?.addEventListener("submit", submitStudyQuestions);
+  $("#studyQuestionsClose")?.addEventListener("click", closeStudyQuestionsModal);
+  $("#studyQuestionsCancel")?.addEventListener("click", closeStudyQuestionsModal);
+  $("#studyQuestionsBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudyQuestionsModal(); });
 }
 // ==================== Estudos · Revisão Espaçada ====================
 let reviewActiveFilter = "today";
@@ -7328,6 +7692,8 @@ initJurisPanel();
 initExamsPanel();
 initStudyTrail();
 initSubjectsPanel();
+initStudyQuestions();
+initStudiesToday();
 $("#studiesSearchInput")?.addEventListener("input", (event) => {
   studiesSearchQuery = event.target.value;
   renderStudies();
@@ -9008,7 +9374,7 @@ function renderStudiesList(container) {
       subB.textContent = "r " + studiesSubjectName(t.subject);
       titleWrap.appendChild(subB);
     }
-    titleWrap.insertAdjacentHTML("beforeend", editalTagsHtml(tagIndex, t.title));
+    titleWrap.insertAdjacentHTML("beforeend", editalTagsHtml(tagIndex, t.title) + studyAccuracyChip(t));
     const more = document.createElement("button");
     more.className = "more-button";
     more.textContent = "⋯";

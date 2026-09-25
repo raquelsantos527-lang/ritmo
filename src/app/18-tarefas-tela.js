@@ -283,7 +283,7 @@ function renderStudiesList(container) {
       subB.textContent = "r " + studiesSubjectName(t.subject);
       titleWrap.appendChild(subB);
     }
-    titleWrap.insertAdjacentHTML("beforeend", editalTagsHtml(tagIndex, t.title));
+    titleWrap.insertAdjacentHTML("beforeend", editalTagsHtml(tagIndex, t.title) + studyAccuracyChip(t));
     const more = document.createElement("button");
     more.className = "more-button";
     more.textContent = "⋯";

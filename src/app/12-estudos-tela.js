@@ -10,7 +10,7 @@ function deleteDoneStudyTasks() {
   renderCalendar();
   showToast(done.length === 1 ? "1 tarefa excluída" : `${done.length} tarefas excluídas`);
 }
-let studiesTab = "tasks";
+let studiesTab = "today";
 let pomoInterval = null;
 
 function studiesCountBadge() {
@@ -86,6 +86,8 @@ function renderStudies() {
   updateStudiesNavCount();
   $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === studiesTab));
   $("#studiesPanelTasks").classList.toggle("hidden", studiesTab !== "tasks");
+  $("#studiesPanelToday")?.classList.toggle("hidden", studiesTab !== "today");
+  if (studiesTab === "today") { renderStudiesToday(); return; }
   $("#studiesPanelReviews").classList.toggle("hidden", studiesTab !== "reviews");
   $("#studiesPanelPomodoro").classList.toggle("hidden", studiesTab !== "pomodoro");
   $("#studiesPanelStats").classList.toggle("hidden", studiesTab !== "stats");
@@ -178,7 +180,7 @@ function renderStudies() {
       dateB.textContent = "📅 " + formatDate(t.date);
       titleWrap.appendChild(dateB);
     }
-    titleWrap.insertAdjacentHTML("beforeend", editalTagsHtml(tagIndex, t.title));
+    titleWrap.insertAdjacentHTML("beforeend", editalTagsHtml(tagIndex, t.title) + studyAccuracyChip(t));
     const more = document.createElement("button");
     more.className = "more-button";
     more.textContent = "⋯";
@@ -197,6 +199,14 @@ function renderStudies() {
     item.appendChild(top);
     const trail = studyTrail(t, studyTaskReviewTopic(t));
     item.insertAdjacentHTML("beforeend", studyTrailHtml(trail));
+    if (!t.done && trail.kind === "stage" && trail.stageIndex === 2) {
+      const q = document.createElement("button");
+      q.type = "button";
+      q.className = "study-send-review study-add-questions";
+      q.textContent = "＋ Registrar questões";
+      q.addEventListener("click", () => openStudyQuestionsModal(t));
+      item.appendChild(q);
+    }
     if (trail.kind === "ready" && t.done) {
       const send = document.createElement("button");
       send.type = "button";

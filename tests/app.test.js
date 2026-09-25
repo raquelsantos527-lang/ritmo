@@ -349,7 +349,7 @@ test("Plano de estudos: distribui os tópicos do edital até a prova, marca atra
 
     // Concluir pelo botão da tarefa abre a janela; "Concluir e agendar" cria as revisões.
     app.document.querySelector('.nav-item[data-view="studies"]').click();
-    s.renderStudies();
+    s.setStudiesTab("tasks");
     const before = s.studiesState.reviewTopics.length;
     const card = [...app.document.querySelectorAll(".study-task-top")].find((el) => el.textContent.includes("Teoria do crime"));
     card.querySelector(".check-button").click();
@@ -818,6 +818,63 @@ test("Editais prontos e Matérias: TCE-SP vira edital, prova e assuntos com selo
     doc.querySelector("[data-subj-back]").click();
     doc.querySelector('[data-subj-edital="pack-tcesp-2026-direito"]').click();
     assert.ok(doc.querySelector(".subj-coverage").textContent.includes(`${expected} de ${pack.topics.length}`));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Estudos · Hoje: começar tema da prova, registrar questões, reta final e caderno de erros", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    const now = new Date();
+    const iso = (o) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + o, 12).toISOString().slice(0, 10);
+    s.addEditalPack("pack-tcesp-2026-direito");
+    s.studyLibState.exams.find((e) => e.editalId === "pack-tcesp-2026-direito").date = iso(10); // reta final
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    const panel = doc.querySelector("#studiesPanelToday");
+    assert.ok(!panel.classList.contains("hidden"), "Estudos abre em Hoje");
+    assert.ok(panel.textContent.includes("Próximos temas · TCE-SP"));
+    assert.ok(panel.textContent.includes("Reta final"));
+
+    const first = s.EDITAL_PACKS[0].topics.find((t) => t[2] === "alta");
+    panel.querySelector("[data-hj-start]").click();
+    const task = s.studiesState.tasks.find((t) => t.title === first[1]);
+    assert.ok(task, "tema virou assunto");
+    assert.equal(task.stages.solidificacao.length, 1);
+
+    // Marca Conhecimento e Reconhecimento pelo "Continuar".
+    for (let i = 0; i < 2; i++) {
+      const cb = panel.querySelector(`[data-hj-item^="${task.id}|"]`);
+      cb.checked = true;
+      cb.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    }
+    panel.querySelector(`[data-hj-questions="${task.id}"]`).click();
+    doc.querySelector("#studyQTotal").value = "10";
+    doc.querySelector("#studyQCorrect").value = "6";
+    doc.querySelector("#studyQNote").value = "confundi dispensa com inexigibilidade";
+    doc.querySelector("#studyQuestionsForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+    assert.equal(task.questions.length, 1);
+    assert.equal(task.stages.solidificacao[0].done, true, "questões marcam a Solidificação");
+    assert.ok(!doc.querySelector("#studyCompleteBackdrop").classList.contains("hidden"), "etapas completas: oferece as revisões");
+    doc.querySelector("#studyCompleteSchedule").click();
+
+    // 60% de acerto: aparece na reta final, e dá para antecipar a revisão.
+    const antecipar = panel.querySelector("[data-hj-antecipar]");
+    assert.ok(antecipar, "tema fraco na reta final");
+    assert.ok(antecipar.closest("li").textContent.includes("60% de acerto"));
+    antecipar.click();
+    const topic = s.studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId);
+    assert.equal(topic.reviews[0].dueDate, iso(0));
+    assert.ok(panel.querySelector(`[data-hj-review^="${topic.id}|"]`), "entrou nas revisões de hoje");
+    assert.ok(panel.textContent.includes("confundi dispensa com inexigibilidade"), "caderno de erros");
+
+    s.setStudiesTab("subjects");
+    const row = [...doc.querySelectorAll("#studiesPanelSubjects tbody tr")].find((r) => r.textContent.includes(first[0]));
+    assert.ok(row.textContent.includes("60%"), "acerto na matéria");
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();

@@ -1,0 +1,88 @@
+// ==================== Estudos · Questões e caderno de erros ====================
+// Questões resolvidas por assunto (feitas/certas e o que errou). Registrar
+// questões marca o item de questões da Solidificação e alimenta o acerto do
+// assunto e da matéria. O caderno de erros junta o que foi anotado nas
+// questões e nas revisões "mais ou menos" / "fui mal".
+let studyQuestionsTaskId = null;
+
+function studyAccuracy(tasks) {
+  let total = 0, correct = 0;
+  tasks.forEach((t) => (t.questions || []).forEach((q) => { total += q.total; correct += q.correct; }));
+  return { total, correct, pct: total ? Math.round((correct / total) * 100) : null };
+}
+function studyAccuracyClass(pct) {
+  return pct == null ? "" : pct >= 80 ? "good" : pct >= 65 ? "mid" : "low";
+}
+function studyAccuracyChip(task) {
+  const acc = studyAccuracy([task]);
+  if (!acc.total) return "";
+  return `<span class="study-acc-chip ${studyAccuracyClass(acc.pct)}" title="${acc.correct} de ${acc.total} questões certas">🎯 ${acc.pct}% · ${acc.total}q</span>`;
+}
+
+function openStudyQuestionsModal(task) {
+  const backdrop = $("#studyQuestionsBackdrop");
+  if (!backdrop) return;
+  studyQuestionsTaskId = task.id;
+  $("#studyQuestionsTitle").textContent = task.title;
+  $("#studyQTotal").value = "";
+  $("#studyQCorrect").value = "";
+  $("#studyQNote").value = "";
+  const acc = studyAccuracy([task]);
+  const last = (task.questions || []).slice(-3).reverse().map((q) => `${formatDate(q.date)}: ${q.correct}/${q.total}`);
+  $("#studyQHistory").textContent = acc.total ? `Até agora: ${acc.correct} de ${acc.total} (${acc.pct}%). Últimas: ${last.join(" · ")}` : "Primeiro registro deste assunto.";
+  backdrop.classList.remove("hidden");
+  setTimeout(() => $("#studyQTotal")?.focus(), 30);
+}
+function closeStudyQuestionsModal() {
+  $("#studyQuestionsBackdrop")?.classList.add("hidden");
+  studyQuestionsTaskId = null;
+}
+function submitStudyQuestions(event) {
+  event.preventDefault();
+  const task = studiesState.tasks.find((t) => t.id === studyQuestionsTaskId);
+  if (!task) return closeStudyQuestionsModal();
+  const total = Math.round(Number($("#studyQTotal").value) || 0);
+  const correct = Math.round(Number($("#studyQCorrect").value) || 0);
+  if (total <= 0 || correct < 0 || correct > total) { showToast("Confira os números: as certas não podem passar das feitas."); return; }
+  task.questions = [...(task.questions || []), { date: today(), total, correct, note: $("#studyQNote").value.trim().slice(0, 400) }];
+  // O item de questões da Solidificação fica feito.
+  const item = task.stages.solidificacao.find((i) => !i.done && /quest/i.test(i.text)) || null;
+  if (item) item.done = true;
+  closeStudyQuestionsModal();
+  showToast(`${total} ${total === 1 ? "questão" : "questões"}, ${Math.round((correct / total) * 100)}% de acerto.`);
+  if (item) onStudyStageItemChanged(task);
+  else { saveStudies(); studyRerender(); }
+}
+
+// Caderno de erros de uma matéria (ou de todas, sem nome): mais recentes primeiro.
+function studyErrorNotes(subjectName) {
+  const key = subjectName ? normalizeSearchText(subjectName) : "";
+  const out = [];
+  studiesState.tasks.forEach((t) => {
+    if (key && normalizeSearchText(studiesSubjectName(t.subject)) !== key) return;
+    (t.questions || []).forEach((q) => {
+      if (q.note) out.push({ date: q.date, title: t.title, subject: studiesSubjectName(t.subject), tag: `questões ${q.correct}/${q.total}`, note: q.note });
+    });
+  });
+  studiesState.reviewTopics.forEach((topic) => {
+    if (key && normalizeSearchText(topic.subject) !== key) return;
+    topic.reviews.forEach((r) => {
+      if (r.done && r.notes && (r.grade === "medio" || r.grade === "mal")) {
+        out.push({ date: String(r.completedAt || "").slice(0, 10) || topic.studyDate, title: topic.title, subject: topic.subject, tag: `${r.stage} · ${r.grade === "mal" ? "fui mal" : "mais ou menos"}`, note: r.notes });
+      }
+    });
+  });
+  return out.sort((a, b) => b.date.localeCompare(a.date));
+}
+function studyErrorNotesHtml(notes, limit) {
+  if (!notes.length) return `<p class="study-errors-empty">Nada anotado ainda. O que você escrever em "O que você errou?" nas questões e nas revisões "mais ou menos" ou "fui mal" aparece aqui.</p>`;
+  return `<ul class="study-errors">${notes.slice(0, limit || notes.length).map((n) => `
+    <li><div class="study-errors-head"><b>${escapeHtml(n.title)}</b><span>${escapeHtml(n.tag)} · ${escapeHtml(formatDate(n.date))}</span></div><p>${escapeHtml(n.note)}</p></li>`).join("")}</ul>`;
+}
+
+function initStudyQuestions() {
+  $("#studyQuestionsForm")?.addEventListener("submit", submitStudyQuestions);
+  $("#studyQuestionsClose")?.addEventListener("click", closeStudyQuestionsModal);
+  $("#studyQuestionsCancel")?.addEventListener("click", closeStudyQuestionsModal);
+  $("#studyQuestionsBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudyQuestionsModal(); });
+}

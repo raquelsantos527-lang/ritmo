@@ -394,6 +394,8 @@ initJurisPanel();
 initExamsPanel();
 initStudyTrail();
 initSubjectsPanel();
+initStudyQuestions();
+initStudiesToday();
 $("#studiesSearchInput")?.addEventListener("input", (event) => {
   studiesSearchQuery = event.target.value;
   renderStudies();

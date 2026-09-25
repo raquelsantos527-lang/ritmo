@@ -59,12 +59,13 @@ function subjectStats(group) {
   const key = normalizeSearchText(group.name);
   const juris = studyLibState.jurisprudence.filter((j) => normalizeSearchText(j.subject) === key).length;
   const total = group.items.length;
+  const accuracy = studyAccuracy(group.items.filter((i) => i.task).map((i) => i.task));
   const status = !total ? ["muted", "Sem assuntos"]
     : overdue ? ["warn", overdue === 1 ? "1 revisão atrasada" : overdue + " revisões atrasadas"]
     : counts[0] === total ? ["amber", "Só começou"]
     : counts[4] === total ? ["ok", "Tudo dominado"]
     : ["ok", "Em dia"];
-  return { counts, total, overdue, graded, good, bad, juris, status };
+  return { counts, total, overdue, graded, good, bad, juris, status, accuracy };
 }
 
 function subjectEditalFilter(groups) {
@@ -123,6 +124,7 @@ function renderSubjectsPanel() {
       <td>${bar}<small class="subj-counts">${st.counts.map((c, i) => c ? `${c} ${SUBJECT_COLUMNS[i][1].toLowerCase()}` : "").filter(Boolean).join(" · ") || "nenhum assunto"}</small></td>
       <td class="num">${st.total}</td>
       <td>${grades}</td>
+      <td class="num">${st.accuracy.total ? `<span class="study-acc-chip ${studyAccuracyClass(st.accuracy.pct)}">${st.accuracy.pct}%</span> <small class="subj-counts">${st.accuracy.total} questões</small>` : "—"}</td>
       <td class="num">${st.juris || "—"}</td>
       <td><span class="subj-status ${st.status[0]}">${escapeHtml(st.status[1])}</span></td>
     </tr>`;
@@ -130,7 +132,7 @@ function renderSubjectsPanel() {
   panel.innerHTML = head + coverage + legend + `
     <div class="subj-table-wrap">
       <table class="subj-table">
-        <thead><tr><th>Matéria</th><th>Assuntos na trilha</th><th>Total</th><th>Revisões</th><th>Julgados</th><th>Situação</th></tr></thead>
+        <thead><tr><th>Matéria</th><th>Assuntos na trilha</th><th>Total</th><th>Revisões</th><th>Acerto</th><th>Julgados</th><th>Situação</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
     </div>`;
@@ -156,9 +158,13 @@ function renderSubjectDetail(group) {
     <div class="subj-detail-head">
       <button type="button" class="juris-link" data-subj-back>‹ Todas as matérias</button>
       <h3>${escapeHtml(group.name)}</h3>
-      <p>${[`${st.total} ${st.total === 1 ? "assunto" : "assuntos"}`, st.overdue ? `${st.overdue} ${st.overdue === 1 ? "revisão atrasada" : "revisões atrasadas"}` : "", st.juris ? `${st.juris} ${st.juris === 1 ? "julgado" : "julgados"}` : ""].filter(Boolean).join(" · ")}</p>
+      <p>${[`${st.total} ${st.total === 1 ? "assunto" : "assuntos"}`, st.accuracy.total ? `${st.accuracy.pct}% de acerto em ${st.accuracy.total} questões` : "", st.overdue ? `${st.overdue} ${st.overdue === 1 ? "revisão atrasada" : "revisões atrasadas"}` : "", st.juris ? `${st.juris} ${st.juris === 1 ? "julgado" : "julgados"}` : ""].filter(Boolean).join(" · ")}</p>
     </div>
-    <div class="subj-board-wrap"><div class="subj-board">${cols}</div></div>`;
+    <div class="subj-board-wrap"><div class="subj-board">${cols}</div></div>
+    <section class="subj-errors">
+      <h4>Caderno de erros</h4>
+      ${studyErrorNotesHtml(studyErrorNotes(group.name))}
+    </section>`;
 }
 
 function openSubjectItem(item) {

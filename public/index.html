@@ -284,7 +284,8 @@
         <!-- Aba Estudos (r amarelo) -->
         <section class="studies-section hidden" id="studiesSection" aria-label="Aba estudos">
           <div class="studies-tabs" id="studiesTabs" role="tablist">
-            <button type="button" class="studies-tab active" data-studies-tab="tasks" role="tab">📚 Tarefas</button>
+            <button type="button" class="studies-tab active" data-studies-tab="today" role="tab">☀️ Hoje</button>
+            <button type="button" class="studies-tab" data-studies-tab="tasks" role="tab">📚 Tarefas</button>
             <button type="button" class="studies-tab" data-studies-tab="subjects" role="tab">🗂️ Matérias</button>
             <button type="button" class="studies-tab" data-studies-tab="reviews" role="tab">🔁 Revisões <b class="count-badge hidden" id="reviewsTabBadge">0</b></button>
             <button type="button" class="studies-tab" data-studies-tab="juris" role="tab">⚖️ Jurisprudência</button>
@@ -295,7 +296,9 @@
             <button type="button" class="studies-tab" data-studies-tab="notes" role="tab">📝 Notas</button>
           </div>
 
-          <div class="studies-panel" id="studiesPanelTasks">
+          <div class="studies-panel" id="studiesPanelToday"></div>
+
+          <div class="studies-panel hidden" id="studiesPanelTasks">
             <div class="studies-top">
               <div class="studies-brand">
                 <span class="studies-r lg">r</span>
@@ -1603,6 +1606,30 @@
           <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
             <button class="secondary-button" type="button" id="cancelCompleteReviewModalBtn">Cancelar</button>
             <button class="primary-button" type="submit">✓ Concluir revisão</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop hidden" id="studyQuestionsBackdrop">
+      <section class="task-modal study-questions-modal" role="dialog" aria-modal="true" aria-labelledby="studyQuestionsModalTitle">
+        <div class="modal-header">
+          <h2 id="studyQuestionsModalTitle">Questões</h2>
+          <button class="icon-button" type="button" id="studyQuestionsClose" aria-label="Fechar">×</button>
+        </div>
+        <p class="edital-summary" id="studyQuestionsTitle"></p>
+        <form id="studyQuestionsForm">
+          <div class="study-q-row">
+            <label for="studyQTotal">Feitas <input type="number" id="studyQTotal" min="1" max="500" inputmode="numeric" required /></label>
+            <label for="studyQCorrect">Certas <input type="number" id="studyQCorrect" min="0" max="500" inputmode="numeric" required /></label>
+          </div>
+          <label for="studyQNote">O que você errou? (opcional, vai para o caderno de erros)
+            <textarea id="studyQNote" maxlength="400" placeholder="Ex.: confundi dispensa com inexigibilidade no art. 74"></textarea>
+          </label>
+          <p class="study-q-history" id="studyQHistory"></p>
+          <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
+            <button class="secondary-button" type="button" id="studyQuestionsCancel">Cancelar</button>
+            <button class="primary-button" type="submit">Salvar</button>
           </div>
         </form>
       </section>
