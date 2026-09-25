@@ -6770,7 +6770,9 @@ function submitCompleteReview(event) {
   review.notes = $("#completeReviewNotesInput").value.trim();
   saveStudies();
   closeCompleteReviewModal();
-  renderReviewTopicsTab();
+  // Também pode ser concluída pelo planejamento (Hoje, semana, calendário).
+  if (currentView === "studies") renderReviewTopicsTab();
+  else render();
   showToast("Revisão concluída! 🎉");
 }
 
@@ -8168,8 +8170,10 @@ if (currentView === "today") {
     const todaySt = studiesState.tasks.filter((t) => t.date === today());
     const plannedSt = todaySt.filter((t) => !t.done);
     const doneSt = todaySt.filter((t) => t.done);
-    total = planned.length + completedToday.length + plannedSt.length;
-    completedCount = completedToday.length + doneSt.length;
+    const todayReviews = reviewsForDay(today());
+    const doneReviews = todayReviews.filter((e) => e.review.done).length;
+    total = planned.length + completedToday.length + plannedSt.length + todayReviews.length;
+    completedCount = completedToday.length + doneSt.length + doneReviews;
     percent = total ? Math.round((completedCount / total) * 100) : 0;
     encouragementText = percent === 100 && total
       ? "Dia concluído! Aproveite essa sensação e cuide do seu descanso."
@@ -8185,10 +8189,11 @@ if (currentView === "today") {
   } else if (currentView === "calendar") {
     const dayTasks = tasks.filter((t) => t.date === calSelectedDate);
     const dayDone = dayTasks.filter((t) => t.done).length;
-    total = dayTasks.length;
-    completedCount = dayDone;
+    const dayReviews = reviewsForDay(calSelectedDate);
+    total = dayTasks.length + dayReviews.length;
+    completedCount = dayDone + dayReviews.filter((e) => e.review.done).length;
     percent = total ? Math.round((completedCount / total) * 100) : 0;
-    encouragementText = total ? `Progresso do dia selecionado: ${completedCount}/${total} tarefas.` : "Nenhuma tarefa agendada para este dia.";
+    encouragementText = total ? `Progresso do dia selecionado: ${completedCount}/${total} ${dayReviews.length ? "itens" : "tarefas"}.` : "Nenhuma tarefa agendada para este dia.";
   } else if (currentView === "bucket" && currentBucket) {
     if (currentBucket === "Feito!") {
       const doneTotal = tasks.filter((t) => t.done || t.bucket === "Feito!").length;
@@ -8225,10 +8230,12 @@ const todayStudies = studiesState.tasks.filter((t) => !t.done && t.date === toda
   const weekEnd = inDays(6);
   const weekStudies = studiesState.tasks.filter((t) => !t.done && t.date && t.date >= today() && t.date <= weekEnd).length;
   const allStudies = studiesState.tasks.filter((t) => !t.done).length;
-  if ($("#todayCount")) $("#todayCount").textContent = tasks.filter(isTodayTask).length + todayStudies;
-  if ($("#allCount")) $("#allCount").textContent = tasks.filter((t) => !t.done).length + allStudies;
-  if ($("#weekCount")) $("#weekCount").textContent = tasks.filter(isThisWeekTask).length + weekStudies;
-  if ($("#calendarCount")) $("#calendarCount").textContent = tasks.filter((t) => !t.done && t.date).length + studiesState.tasks.filter((t) => !t.done && t.date).length;
+  const todayReviewsPending = reviewEntries((r) => !r.done && r.dueDate <= today()).length;
+  const weekReviewsPending = reviewEntries((r) => !r.done && r.dueDate <= weekEnd).length;
+  if ($("#todayCount")) $("#todayCount").textContent = tasks.filter(isTodayTask).length + todayStudies + todayReviewsPending;
+  if ($("#allCount")) $("#allCount").textContent = tasks.filter((t) => !t.done).length + allStudies + todayReviewsPending;
+  if ($("#weekCount")) $("#weekCount").textContent = tasks.filter(isThisWeekTask).length + weekStudies + weekReviewsPending;
+  if ($("#calendarCount")) $("#calendarCount").textContent = tasks.filter((t) => !t.done && t.date).length + studiesState.tasks.filter((t) => !t.done && t.date).length + reviewEntries((r) => !r.done).length;
 
   $$("[data-count-bucket]").forEach((badge) => {
     const bName = badge.dataset.countBucket;
@@ -8368,6 +8375,96 @@ function renderStudiesList(container) {
   container.appendChild(section);
 }
 
+// Revisões espaçadas no planejamento: entram sozinhas em Hoje, Meu painel,
+// Esta semana e no dia do Calendário, sem precisar abrir Estudos.
+function reviewEntries(filter) {
+  const out = [];
+  studiesState.reviewTopics.forEach((topic) => topic.reviews.forEach((review, stageIndex) => {
+    if (review.dueDate && filter(review)) out.push({ topic, review, stageIndex });
+  }));
+  return out.sort((a, b) => (Number(a.review.done) - Number(b.review.done)) || a.review.dueDate.localeCompare(b.review.dueDate));
+}
+
+function reviewDoneOn(review, iso) {
+  return Boolean(review.done && review.completedAt) && toIsoDate(new Date(review.completedAt)) === iso;
+}
+
+// Hoje carrega as atrasadas junto (e as feitas hoje, marcadas, para o dia não
+// "perder" o que já foi revisado).
+function reviewsForDay(iso) {
+  const now = today();
+  if (iso !== now) return reviewEntries((r) => r.dueDate === iso);
+  return reviewEntries((r) => (!r.done && r.dueDate <= now) || reviewDoneOn(r, now));
+}
+
+function reviewsForView() {
+  if (currentView === "today" || currentView === "all") return reviewsForDay(today());
+  if (currentView === "calendar") return reviewsForDay(calSelectedDate);
+  if (currentView === "week") {
+    const end = inDays(6);
+    return reviewEntries((r) => !r.done && r.dueDate <= end);
+  }
+  return [];
+}
+
+function reviewDueLabel(review) {
+  const now = today();
+  if (review.done) return "revisada";
+  if (review.dueDate < now) return "atrasada desde " + formatDate(review.dueDate);
+  if (review.dueDate === now) return "hoje";
+  return formatDate(review.dueDate);
+}
+
+function renderReviewsList(container) {
+  const entries = reviewsForView();
+  if (!container || !entries.length) return;
+  const section = document.createElement("div");
+  section.className = "day-studies-block day-reviews-block";
+  const head = document.createElement("div");
+  head.className = "day-studies-head";
+  const title = currentView === "week" ? "Revisões da semana"
+    : currentView === "calendar" && calSelectedDate !== today() ? "Revisões do dia" : "Revisões de hoje";
+  head.innerHTML = `<span aria-hidden="true">🔁</span> <strong>${title}</strong>`;
+  const allBtn = document.createElement("button");
+  allBtn.type = "button";
+  allBtn.className = "day-reviews-link";
+  allBtn.textContent = "Ver todas";
+  allBtn.addEventListener("click", () => openDeepLink("revisoes"));
+  head.appendChild(allBtn);
+  section.appendChild(head);
+
+  entries.forEach(({ topic, review, stageIndex }) => {
+    const item = document.createElement("div");
+    item.className = "task-item review-plan-item" + (review.done ? " done" : "") + (!review.done && review.dueDate < today() ? " is-overdue" : "");
+    const check = document.createElement("button");
+    check.type = "button";
+    check.className = "check-button";
+    check.setAttribute("aria-label", review.done ? "Reabrir revisão" : "Concluir revisão");
+    check.addEventListener("click", () => {
+      if (!review.done) { openCompleteReviewModal(topic.id, stageIndex); return; }
+      review.done = false;
+      review.completedAt = null;
+      saveStudies();
+      render();
+    });
+    const main = document.createElement("div");
+    main.className = "task-main";
+    const name = document.createElement("h3");
+    name.className = "task-name";
+    name.textContent = topic.title;
+    const meta = document.createElement("div");
+    meta.className = "task-meta";
+    meta.textContent = [topic.subject, `${review.stage} (${review.dayOffset}d)`, reviewDueLabel(review)].filter(Boolean).join(" · ");
+    main.appendChild(name);
+    main.appendChild(meta);
+    item.appendChild(check);
+    item.appendChild(main);
+    section.appendChild(item);
+  });
+
+  container.appendChild(section);
+}
+
 function renderCalendar() {
   const monthLabel = $("#calendarMonthLabel");
   const grid = $("#calendarGrid");
@@ -8433,6 +8530,13 @@ function createDayCell(dayNum, isoString, isOtherMonth) {
     tasksMarkup += `<span class="cal-studies-count" title="Tarefas de estudo pendentes">r ${pendingStudyOnDay}</span>`;
   } else if (doneStudyOnDay > 0) {
     tasksMarkup += `<span class="cal-studies-dot study" title="Estudos concluídos"></span>`;
+  }
+  const reviewsOnDay = reviewEntries((r) => r.dueDate === isoString);
+  const pendingReviewsOnDay = reviewsOnDay.filter((e) => !e.review.done).length;
+  if (pendingReviewsOnDay > 0) {
+    tasksMarkup += `<span class="cal-reviews-count${isoString < today() ? " overdue" : ""}" title="Revisões pendentes">🔁 ${pendingReviewsOnDay}</span>`;
+  } else if (reviewsOnDay.length > 0) {
+    tasksMarkup += `<span class="cal-reviews-dot" title="Revisões feitas"></span>`;
   }
   if (googleEventsOnDay > 0) {
     tasksMarkup += `<span class="cal-gcal-count" title="Eventos do Google Agenda">G ${googleEventsOnDay}</span>`;
@@ -8688,7 +8792,7 @@ function render() {
 const list = viewTasks();
   const container = $("#taskList");
   container.innerHTML = "";
-  const hasStudies = ["today", "all", "week", "calendar"].includes(currentView) && studiesForView().length > 0;
+  const hasStudies = ["today", "all", "week", "calendar"].includes(currentView) && (studiesForView().length > 0 || reviewsForView().length > 0);
   $("#emptyState").classList.toggle("hidden", list.length > 0 || hasStudies);
 
   list.forEach((task) => {
@@ -8761,6 +8865,7 @@ const list = viewTasks();
 
   if (currentView === "today" || currentView === "all" || currentView === "week" || currentView === "calendar") {
     renderStudiesList(container);
+    renderReviewsList(container);
   }
 
   updateNavActive();

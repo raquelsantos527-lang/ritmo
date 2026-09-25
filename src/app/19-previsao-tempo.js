@@ -205,7 +205,7 @@ function render() {
 const list = viewTasks();
   const container = $("#taskList");
   container.innerHTML = "";
-  const hasStudies = ["today", "all", "week", "calendar"].includes(currentView) && studiesForView().length > 0;
+  const hasStudies = ["today", "all", "week", "calendar"].includes(currentView) && (studiesForView().length > 0 || reviewsForView().length > 0);
   $("#emptyState").classList.toggle("hidden", list.length > 0 || hasStudies);
 
   list.forEach((task) => {
@@ -278,6 +278,7 @@ const list = viewTasks();
 
   if (currentView === "today" || currentView === "all" || currentView === "week" || currentView === "calendar") {
     renderStudiesList(container);
+    renderReviewsList(container);
   }
 
   updateNavActive();

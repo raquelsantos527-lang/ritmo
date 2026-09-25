@@ -283,7 +283,9 @@ function submitCompleteReview(event) {
   review.notes = $("#completeReviewNotesInput").value.trim();
   saveStudies();
   closeCompleteReviewModal();
-  renderReviewTopicsTab();
+  // Também pode ser concluída pelo planejamento (Hoje, semana, calendário).
+  if (currentView === "studies") renderReviewTopicsTab();
+  else render();
   showToast("Revisão concluída! 🎉");
 }
 

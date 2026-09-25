@@ -32,6 +32,7 @@ const EXPOSE = `
   mergeValue, itemIdentity, stableStringify, loadSyncBase, pendingDocs,
   get challengeState() { return challengeState; }, challengeStats, buildChallengePushReminders,
   challengeWeeklyDone, challengeWeeklyMet, challengeWeeklyUrgent, challengeDueHabits,
+  reviewsForView, get calSelectedDate() { return calSelectedDate; }, set calSelectedDate(v) { calSelectedDate = v; },
   SYNCED_DOC_IDS, BACKUP_SECTIONS, STATE_ROW_ID, FINANCE_ROW_ID
 `;
 

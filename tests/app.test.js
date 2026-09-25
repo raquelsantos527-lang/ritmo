@@ -645,3 +645,55 @@ test("Desafios: meta semanal cabe na semana, encerrar guarda o dia e não sobra 
     app.close();
   }
 });
+
+test("Revisões entram sozinhas em Hoje, na semana e no Calendário, e dá para concluir de lá", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const now = new Date();
+    const iso = (offset) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12).toISOString().slice(0, 10);
+    s.studiesState.reviewTopics = [
+      { id: "t1", subject: "Penal", title: "Crimes contra a vida", studyDate: iso(-8), reviews: [
+        { stage: "R1", dayOffset: 1, dueDate: iso(-7), done: true, completedAt: new Date(now.getTime() - 6 * 864e5).toISOString() },
+        { stage: "R7", dayOffset: 7, dueDate: iso(-1), done: false },
+        { stage: "R15", dayOffset: 15, dueDate: iso(7), done: false }
+      ] },
+      { id: "t2", subject: "Civil", title: "Posse", studyDate: iso(-1), reviews: [
+        { stage: "R1", dayOffset: 1, dueDate: iso(0), done: false },
+        { stage: "R7", dayOffset: 7, dueDate: iso(6), done: false }
+      ] }
+    ];
+    s.saveStudies();
+
+    app.document.querySelector('.nav-item[data-view="today"]').click();
+    let block = app.document.querySelector("#taskList .day-reviews-block");
+    assert.ok(block, "bloco de revisões aparece em Hoje");
+    assert.deepEqual(Array.from(block.querySelectorAll(".task-name"), (n) => n.textContent), ["Crimes contra a vida", "Posse"], "atrasada + de hoje");
+    assert.ok(block.querySelector(".is-overdue .task-meta").textContent.includes("atrasada"));
+    assert.equal(app.document.querySelector("#todayCount").textContent, "2");
+
+    // Concluir pelo check abre a janela da revisão; ao salvar, fica marcada no dia.
+    block.querySelectorAll(".check-button")[1].click();
+    assert.ok(!app.document.querySelector("#completeReviewModalBackdrop").classList.contains("hidden"));
+    app.document.querySelector("#completeReviewScoreInput").value = "8/10";
+    app.document.querySelector("#completeReviewModalBackdrop form").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+    assert.equal(s.studiesState.reviewTopics[1].reviews[0].done, true);
+    block = app.document.querySelector("#taskList .day-reviews-block");
+    assert.ok(block.querySelector(".review-plan-item.done"), "feita hoje continua na lista, marcada");
+    assert.equal(app.document.querySelector("#todayCount").textContent, "1");
+
+    app.document.querySelector('.nav-item[data-view="week"]').click();
+    const weekNames = Array.from(app.document.querySelectorAll("#taskList .day-reviews-block .task-name"), (n) => n.textContent);
+    assert.deepEqual(weekNames, ["Crimes contra a vida", "Posse"], "semana: atrasada e a de daqui a 6 dias, não a de 7");
+
+    app.document.querySelector('.nav-item[data-view="calendar"]').click();
+    s.calSelectedDate = iso(6);
+    s.render();
+    assert.deepEqual(Array.from(s.reviewsForView(), (e) => e.topic.title), ["Posse"]);
+    assert.ok(app.document.querySelector("#calendarGrid .cal-reviews-count"), "dia do calendário mostra o selo de revisões");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});

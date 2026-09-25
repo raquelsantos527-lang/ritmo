@@ -2113,3 +2113,15 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .ch-cell.free { background: #faf8fc; color: #b3abbd; box-shadow: 0 0 0 1px var(--ch-line) inset; }
 .ch-cell.week { background: color-mix(in srgb, var(--ch) 22%, #fff); color: var(--ch-ink); }
 .ch-legend i.week { background: color-mix(in srgb, var(--ch, #6d4bd1) 22%, #fff); }
+
+/* Revisões espaçadas no planejamento (Hoje, semana, calendário) */
+.day-reviews-block { border-top-color: #d9d4fb; }
+.day-reviews-block .day-studies-head { color: #5b4bc4; }
+.day-reviews-link { margin-left: auto; border: 0; background: transparent; color: #5b4bc4; font: 700 11.5px "DM Sans", sans-serif; cursor: pointer; padding: 2px 4px; }
+.day-reviews-link:hover { text-decoration: underline; }
+.review-plan-item { cursor: default; min-height: 56px; }
+.review-plan-item.is-overdue { border-color: #f0c3bd; }
+.review-plan-item.is-overdue .task-meta { color: #b4493b; }
+.cal-reviews-count { display: inline-block; background: #ede9fe; color: #5b4bc4; font-weight: 800; font-size: 10px; padding: 1px 6px; border-radius: 999px; margin-top: 2px; }
+.cal-reviews-count.overdue { background: #fde2dd; color: #b4493b; }
+.cal-reviews-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #b9aef7; margin-top: 2px; }
