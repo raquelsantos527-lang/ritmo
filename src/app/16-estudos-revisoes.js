@@ -133,6 +133,8 @@ function renderReviewTopicsTab() {
   }
 
   list.forEach(({ topic, review, stageIndex, isOverdue }) => {
+    // "Mais ou menos"/"Fui mal" com anotação: a anotação volta na próxima.
+    const flagged = topic.reviews.slice(0, stageIndex).reverse().find((r) => r.done && (r.grade === "medio" || r.grade === "mal") && r.notes);
     const card = document.createElement("div");
     card.className = "review-action-card " + (isOverdue ? "is-overdue" : "is-today");
     card.innerHTML =
@@ -143,7 +145,9 @@ function renderReviewTopicsTab() {
       "<h4 class='review-topic-title'>" + escapeHtml(topic.title) + "</h4>" +
       "<div class='review-meta-line'><span>📅 Previsto: <strong>" + formatDate(review.dueDate) + "</strong></span>" +
       (topic.notes ? "<span> · 📝 " + escapeHtml(topic.notes.slice(0, 50)) + (topic.notes.length > 50 ? "..." : "") + "</span>" : "") +
-      "</div></div></div>" +
+      "</div>" +
+      (flagged ? "<div class='review-flag-note'>⚠ Na " + escapeHtml(flagged.stage) + ": " + escapeHtml(flagged.notes) + "</div>" : "") +
+      "</div></div>" +
       "<div class='review-action-right'>" +
       "<button type='button' class='google-cal-btn small cal-review-btn' title='Agendar revisão no Google Agenda'>" +
       "<svg viewBox='0 0 24 24' width='14' height='14'><path fill='#4285F4' d='M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z'/></svg>" +
@@ -263,6 +267,17 @@ function openCompleteReviewModal(topicId, stageIndex) {
   $("#completeReviewTitle").textContent = topic.title + " — " + topic.reviews[stageIndex].stage;
   $("#completeReviewScoreInput").value = "";
   $("#completeReviewNotesInput").value = "";
+  $$("#completeReviewForm input[name='reviewGrade']").forEach((r) => { r.checked = false; });
+  // O que foi feito nas etapas: da tarefa ligada ou, sem ela, das notas do tópico.
+  const task = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
+  const recap = task ? studyStagesRecap(task) : "";
+  const recapEl = $("#completeReviewRecap");
+  if (recapEl) {
+    const prev = topic.reviews.slice(0, stageIndex).filter((r) => r.done && r.grade).map((r) => r.stage + " " + ({ bem: "bem", medio: "mais ou menos", mal: "fui mal" })[r.grade]);
+    recapEl.innerHTML = studyTrailHtml(studyTrail(task || null, topic)) +
+      (recap ? "<div class='review-recap'><b>O que você fez nas etapas</b><span>" + escapeHtml(recap).replace(/\n/g, "</span><span>") + "</span></div>" : "") +
+      (prev.length ? "<small class='review-recap-prev'>Antes: " + escapeHtml(prev.join(" · ")) + "</small>" : "");
+  }
   $("#completeReviewModalBackdrop").classList.remove("hidden");
 }
 
@@ -281,12 +296,17 @@ function submitCompleteReview(event) {
   review.completedAt = new Date().toISOString();
   review.score = $("#completeReviewScoreInput").value.trim();
   review.notes = $("#completeReviewNotesInput").value.trim();
+  review.grade = $("#completeReviewForm input[name='reviewGrade']:checked")?.value || "";
+  const wentBad = review.grade === "mal" ? studyReviewWentBad(topic, review) : null;
   saveStudies();
   closeCompleteReviewModal();
-  // Também pode ser concluída pelo planejamento (Hoje, semana, calendário).
-  if (currentView === "studies") renderReviewTopicsTab();
+  // Também pode ser concluída pelo planejamento (Hoje, semana, calendário) e
+  // pela aba Matérias.
+  if (currentView === "studies") renderStudies();
   else render();
-  showToast("Revisão concluída! 🎉");
+  showToast(wentBad
+    ? "Revisão registrada. \"Refazer questões\" entrou na Solidificação para " + formatDate(wentBad.date) + " e as próximas revisões andaram 2 dias."
+    : "Revisão concluída! 🎉");
 }
 
 function initStudiesEvents() {
@@ -372,6 +392,8 @@ initWorkouts();
 initChallenges();
 initJurisPanel();
 initExamsPanel();
+initStudyTrail();
+initSubjectsPanel();
 $("#studiesSearchInput")?.addEventListener("input", (event) => {
   studiesSearchQuery = event.target.value;
   renderStudies();

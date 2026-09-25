@@ -810,6 +810,8 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .studies-quick-add { margin-top: 2px; }
 
 .study-task {
+  /* Empilhado: título, trilha e etapas uma embaixo da outra. */
+  flex-direction: column; align-items: stretch; gap: 0;
   border: 1px solid #f3e1c2; background: #fff; border-radius: 1.25rem;
   padding: 14px; box-shadow: 0 3px 12px rgba(60,30,20,.05);
   transition: all .2s ease;
@@ -818,7 +820,8 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .study-task.done { opacity: .62; }
 .study-task-top { display: flex; align-items: center; gap: 10px; }
 .study-task-title-wrap { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
-.study-task-title-wrap .task-name { font: 700 14px "DM Sans", sans-serif; color: #2a2440; word-break: break-word; }
+.study-task-title-wrap .task-name { font: 700 14px "DM Sans", sans-serif; color: #2a2440; word-break: break-word; white-space: normal; }
+.study-task { min-width: 0; }
 .study-task.done .task-name { text-decoration: line-through; color: #8a8578; }
 .study-subject-badge {
   display: inline-flex; align-items: center; gap: 4px; align-self: flex-start;
@@ -2119,9 +2122,113 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .day-reviews-block .day-studies-head { color: #5b4bc4; }
 .day-reviews-link { margin-left: auto; border: 0; background: transparent; color: #5b4bc4; font: 700 11.5px "DM Sans", sans-serif; cursor: pointer; padding: 2px 4px; }
 .day-reviews-link:hover { text-decoration: underline; }
-.review-plan-item { cursor: default; min-height: 56px; }
+.day-studies-block { min-width: 0; }
+.review-plan-item { cursor: default; min-height: 56px; min-width: 0; }
+.review-plan-item .task-name, .day-studies-block .study-task .task-name { white-space: normal; }
+#reviewFilterWrap { flex-wrap: wrap; }
 .review-plan-item.is-overdue { border-color: #f0c3bd; }
 .review-plan-item.is-overdue .task-meta { color: #b4493b; }
 .cal-reviews-count { display: inline-block; background: #ede9fe; color: #5b4bc4; font-weight: 800; font-size: 10px; padding: 1px 6px; border-radius: 999px; margin-top: 2px; }
 .cal-reviews-count.overdue { background: #fde2dd; color: #b4493b; }
 .cal-reviews-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #b9aef7; margin-top: 2px; }
+
+/* ===== Estudos: trilha do assunto (3 etapas + revisões) ===== */
+.study-trail { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.study-trail-cells { display: flex; gap: 3px; flex: 0 1 190px; min-width: 120px; }
+.trail-cell { flex: 1; height: 6px; border-radius: 99px; background: #f1e6cf; }
+.trail-cell.stage.done { background: #f59e0b; }
+.trail-cell.review.done { background: #7c6be0; }
+.trail-cell.review.done.bad { background: #e0786a; }
+.trail-cell.now { background: #fff; box-shadow: inset 0 0 0 2px #f59e0b; }
+.trail-cell.review.now { box-shadow: inset 0 0 0 2px #7c6be0; }
+.trail-cell.review.now.late { box-shadow: inset 0 0 0 2px #d9534a; }
+.study-trail-label { font: 600 11.5px "DM Sans", sans-serif; color: #8a87a0; }
+.study-send-review { justify-self: start; margin-top: 8px; border: 1px solid #dedcfd; background: #f4f3ff; color: #4c3db0; border-radius: 999px; padding: 4px 11px; font: 700 11.5px "DM Sans", sans-serif; cursor: pointer; }
+.study-send-review:hover { border-color: #7c6be0; }
+.study-exam-tag { align-self: flex-start; display: inline-flex; align-items: center; border-radius: 999px; padding: 1px 8px; font: 700 10.5px "DM Sans", sans-serif; background: #f4f1ea; color: #6b6780; border: 1px solid #ebe5d8; }
+.study-exam-tag.hot { background: #fff0e6; color: #c2410c; border-color: #fed7b5; }
+
+/* janela: concluir assunto e agendar revisões */
+.study-complete-dates { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 4px 0 10px; }
+.study-complete-dates span { background: #f4f3ff; border: 1px solid #dedcfd; border-radius: 10px; padding: 7px 4px; text-align: center; font: 700 11px/1.3 "DM Sans", sans-serif; color: #4c3db0; }
+.study-complete-dates b { display: block; font-size: 13px; color: #1d1b2e; }
+.study-complete-hint { margin: 0 0 12px; font-size: 12.5px; color: #8a87a0; }
+
+/* janela: concluir revisão */
+.complete-review-recap { display: grid; gap: 8px; margin-bottom: 10px; }
+.complete-review-recap .study-trail { margin-top: 0; }
+.review-recap { display: grid; gap: 3px; background: #fffaf0; border: 1px solid #f3e3c3; border-radius: 12px; padding: 9px 12px; font-size: 12.5px; color: #2a2440; }
+.review-recap b { font-size: 11.5px; color: #8a87a0; }
+.review-recap-prev { font-size: 11.5px; color: #8a87a0; }
+.review-grade { border: 0; padding: 0; margin: 0 0 10px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.review-grade legend { font-size: 12.5px; font-weight: 700; color: #57536b; margin-bottom: 6px; padding: 0; }
+.review-grade label { display: flex; align-items: flex-start; gap: 6px; border: 1px solid #ece6da; border-radius: 12px; padding: 8px 9px; cursor: pointer; font-size: 12.5px; font-weight: 700; background: #fff; }
+.review-grade label small { display: block; font-weight: 500; font-size: 10.5px; color: #8a87a0; }
+.review-grade input { margin-top: 2px; }
+.review-grade label.g1:has(input:checked) { background: #dcf4e6; border-color: #9fdcb7; }
+.review-grade label.g2:has(input:checked) { background: #fdecc8; border-color: #f2c877; }
+.review-grade label.g3:has(input:checked) { background: #fde2dd; border-color: #f0a99c; }
+.review-flag-note { margin-top: 4px; font-size: 12px; color: #9f3a2c; background: #fdf0ed; border-radius: 8px; padding: 3px 8px; }
+@media (max-width: 480px) {
+  .review-grade { grid-template-columns: 1fr; }
+  .study-complete-dates { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* editais prontos */
+.edital-packs { display: grid; gap: 8px; margin-bottom: 14px; }
+.edital-pack-list { display: grid; gap: 6px; }
+.edital-pack { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border: 1px solid #f3e1c2; border-radius: 12px; background: #fff; padding: 10px 12px; }
+.edital-pack strong { display: block; font-size: 13px; color: #2a2440; }
+.edital-pack small { font-size: 11.5px; color: #8a87a0; }
+.edital-pack button { white-space: nowrap; }
+
+/* ===== Estudos: Matérias ===== */
+.subj-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.subj-filter { border: 1px solid #f3e3c3; background: #fff; color: #6b6780; border-radius: 999px; padding: 5px 12px; font: 700 12px "DM Sans", sans-serif; cursor: pointer; }
+.subj-filter.active { background: #d97706; border-color: #d97706; color: #fff; }
+.subj-coverage { margin: 0 0 10px; font-size: 13px; color: #57536b; }
+.subj-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 11.5px; color: #8a87a0; margin-bottom: 8px; }
+.subj-legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.subj-legend .lg-k::before, .subj-funnel .f-k { background: #fbbf24; }
+.subj-legend .lg-r::before, .subj-funnel .f-r { background: #a78bfa; }
+.subj-legend .lg-s::before, .subj-funnel .f-s { background: #4ade80; }
+.subj-legend .lg-v::before, .subj-funnel .f-v { background: #7c6be0; }
+.subj-legend .lg-d::before, .subj-funnel .f-d { background: #15803d; }
+.subj-table-wrap { overflow-x: auto; background: #fff; border: 1px solid #f3e3c3; border-radius: 16px; padding: 10px 12px; }
+.subj-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 640px; }
+.subj-table th { text-align: left; font: 800 10.5px "DM Sans", sans-serif; letter-spacing: .8px; text-transform: uppercase; color: #8a87a0; padding: 2px 8px 8px; white-space: nowrap; }
+.subj-table td { padding: 10px 8px; border-top: 1px solid #f5ecd9; vertical-align: middle; color: #2a2440; }
+.subj-table td.num { font-variant-numeric: tabular-nums; }
+.subj-table tbody tr { cursor: pointer; }
+.subj-table tbody tr:hover td, .subj-table tbody tr:focus td { background: #fffaf0; }
+.subj-table tbody tr:focus { outline: none; }
+.subj-table tbody tr:focus-visible td:first-child { box-shadow: inset 3px 0 0 #d97706; }
+.subj-name { font-weight: 700; }
+.subj-funnel { display: flex; height: 9px; width: 160px; max-width: 100%; border-radius: 99px; overflow: hidden; background: #f4ead6; }
+.subj-funnel i { display: block; height: 100%; }
+.subj-counts { display: block; margin-top: 3px; font-size: 11px; color: #8a87a0; }
+.subj-status { display: inline-block; border-radius: 999px; padding: 2px 9px; font: 700 11px "DM Sans", sans-serif; white-space: nowrap; }
+.subj-status.ok { background: #dcf4e6; color: #166534; }
+.subj-status.warn { background: #fde2dd; color: #9f3a2c; }
+.subj-status.amber { background: #fdecc8; color: #92400e; }
+.subj-status.muted { background: #f1efe9; color: #8a87a0; }
+.subj-detail-head { display: grid; gap: 2px; margin-bottom: 10px; }
+.subj-detail-head .juris-link { justify-self: start; }
+.subj-detail-head h3 { margin: 4px 0 0; font: 700 20px "Fraunces", serif; color: #1d1b2e; }
+.subj-detail-head p { margin: 0; font-size: 12.5px; color: #8a87a0; }
+.subj-board-wrap { overflow-x: auto; padding-bottom: 4px; }
+.subj-board { display: grid; grid-template-columns: repeat(5, minmax(160px, 1fr)); gap: 8px; min-width: 820px; }
+.subj-col { background: #fffdf8; border: 1px solid #f3e3c3; border-radius: 14px; padding: 8px; display: grid; gap: 6px; align-content: start; }
+.subj-col-h { display: flex; justify-content: space-between; font: 800 10.5px "DM Sans", sans-serif; letter-spacing: .8px; text-transform: uppercase; }
+.subj-col.c-k .subj-col-h { color: #b45309; }
+.subj-col.c-r .subj-col-h { color: #6d5bd0; }
+.subj-col.c-s .subj-col-h { color: #16803d; }
+.subj-col.c-v .subj-col-h { color: #4c3db0; }
+.subj-col.c-d .subj-col-h { color: #15803d; }
+.subj-col-empty { color: #c2bdb0; font-size: 12px; padding: 4px; }
+.subj-card { text-align: left; display: grid; gap: 3px; background: #fff; border: 1px solid #f0e6d2; border-radius: 10px; padding: 7px 9px; font: 600 12.5px/1.35 "DM Sans", sans-serif; color: #2a2440; cursor: pointer; }
+.subj-card:hover { border-color: #f2c877; }
+.subj-card em { font-style: normal; font-weight: 500; font-size: 11px; color: #8a87a0; }
+.subj-card.late { border-color: #f0c3bd; }
+.subj-card.late em { color: #9f3a2c; }
+.subj-card .study-exam-tag { justify-self: start; }

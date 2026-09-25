@@ -92,6 +92,8 @@ function renderStudies() {
   $("#studiesPanelNotes").classList.toggle("hidden", studiesTab !== "notes");
   $("#studiesPanelEdital").classList.toggle("hidden", studiesTab !== "edital");
   $("#studiesPanelJuris")?.classList.toggle("hidden", studiesTab !== "juris");
+  $("#studiesPanelSubjects")?.classList.toggle("hidden", studiesTab !== "subjects");
+  if (studiesTab === "subjects") { renderSubjectsPanel(); return; }
   $("#studiesPanelExams")?.classList.toggle("hidden", studiesTab !== "exams");
   if (studiesTab === "juris") { renderJurisPanel(); return; }
   if (studiesTab === "exams") { renderExamsPanel(); return; }
@@ -141,6 +143,7 @@ function renderStudies() {
     ? "Tarefas de " + studiesSubjectName(studiesSubjectFilter)
     : studiesTaskFilter === "done" ? "Tarefas concluídas" : "Tarefas de estudo";
 
+  const tagIndex = editalTagIndex();
   list.forEach((t) => {
     const item = document.createElement("div");
     item.className = "task-item study-task" + (t.done ? " done" : "");
@@ -156,13 +159,7 @@ function renderStudies() {
     check.className = "check-button";
     check.setAttribute("aria-label", t.done ? "Reabrir tarefa de estudo" : "Concluir tarefa de estudo");
     check.innerHTML = t.done ? "✓" : "";
-    check.addEventListener("click", () => {
-      t.done = !t.done;
-      studyPlanOnTaskToggled(t);
-      saveStudies();
-      renderStudies();
-      renderCalendar();
-    });
+    check.addEventListener("click", () => onStudyTaskCheck(t));
     const titleWrap = document.createElement("div");
     titleWrap.className = "study-task-title-wrap";
     const title = document.createElement("h4");
@@ -181,6 +178,7 @@ function renderStudies() {
       dateB.textContent = "📅 " + formatDate(t.date);
       titleWrap.appendChild(dateB);
     }
+    titleWrap.insertAdjacentHTML("beforeend", editalTagsHtml(tagIndex, t.title));
     const more = document.createElement("button");
     more.className = "more-button";
     more.textContent = "⋯";
@@ -197,6 +195,16 @@ function renderStudies() {
     top.appendChild(del);
     top.appendChild(more);
     item.appendChild(top);
+    const trail = studyTrail(t, studyTaskReviewTopic(t));
+    item.insertAdjacentHTML("beforeend", studyTrailHtml(trail));
+    if (trail.kind === "ready" && t.done) {
+      const send = document.createElement("button");
+      send.type = "button";
+      send.className = "study-send-review";
+      send.textContent = "🔁 Mandar para as revisões";
+      send.addEventListener("click", () => sendDoneTaskToReview(t));
+      item.appendChild(send);
+    }
 
     const stagesWrap = document.createElement("div");
     stagesWrap.className = "study-stages-view";
@@ -205,6 +213,7 @@ function renderStudies() {
       if (!items.length) return;
       const block = document.createElement("div");
       block.className = "study-stage-view-block";
+      block.dataset.stage = k;
       const head = document.createElement("div");
       head.className = "study-stage-view-head";
       const lbl = document.createElement("span");
@@ -224,9 +233,7 @@ function renderStudies() {
         cb.checked = it.done;
         cb.addEventListener("change", () => {
           it.done = cb.checked;
-          saveStudies();
-          renderStudies();
-          renderCalendar();
+          onStudyStageItemChanged(t);
         });
         const txt = document.createElement("span");
         txt.innerHTML = highlightSearch(it.text, query);
@@ -360,11 +367,7 @@ function addQuickStudyTask() {
     date: "",
     done: false,
     createdAt: Date.now(),
-    stages: {
-      conhecimento: [{ text: "Assistir videoaula / leitura", done: false }],
-      reconhecimento: [{ text: "Fazer resumo ou flashcards", done: false }],
-      solidificacao: [{ text: "Resolver questões", done: false }]
-    }
+    stages: defaultStudyStages()
   });
   input.value = "";
   saveStudies();

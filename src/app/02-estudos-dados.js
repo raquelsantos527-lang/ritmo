@@ -117,7 +117,7 @@ function applyStudyLibRemote(data) {
   if (isTypingNow()) { retryRemoteApplyLater("studyLib", () => applyStudyLibRemote(data)); return; }
   studyLibState = normalizeStudyLib(data);
   localStorage.setItem(STUDY_LIB_STORAGE_KEY, JSON.stringify(studyLibState));
-  if (currentView === "studies" && (studiesTab === "juris" || studiesTab === "exams")) {
+  if (currentView === "studies" && (studiesTab === "juris" || studiesTab === "exams" || studiesTab === "subjects")) {
     const scrollBefore = window.scrollY;
     renderStudies();
     if (scrollBefore > 0) window.scrollTo({ top: scrollBefore });
@@ -153,6 +153,15 @@ function defaultStudiesState() {
 }
 
 const STUDY_STAGE_KEYS = ["conhecimento", "reconhecimento", "solidificacao"];
+
+// Itens com que todo assunto novo nasce (campo rápido, edital e plano).
+function defaultStudyStages() {
+  return {
+    conhecimento: [{ text: "Assistir videoaula / leitura", done: false }],
+    reconhecimento: [{ text: "Fazer resumo ou flashcards", done: false }],
+    solidificacao: [{ text: "Resolver questões", done: false }]
+  };
+}
 
 function normalizeStageItems(arr) {
   return (Array.isArray(arr) ? arr : [])
@@ -304,7 +313,9 @@ function normalizeReviewTopics(raw) {
       done: Boolean(r && r.done),
       completedAt: (r && r.completedAt) || null,
       score: String((r && r.score) || ""),
-      notes: String((r && r.notes) || "")
+      notes: String((r && r.notes) || ""),
+      // Como foi a revisão: "bem", "medio", "mal" ou "" (não informado).
+      grade: ["bem", "medio", "mal"].includes(r && r.grade) ? r.grade : ""
     })) : [],
     notes: String((t && t.notes) || ""),
     difficulty: String((t && t.difficulty) || "medium"),
@@ -317,6 +328,8 @@ function normalizeEditalAnalysis(raw) {
   return {
     banca: raw.banca ? String(raw.banca) : null,
     examName: raw.examName ? String(raw.examName) : null,
+    // Nome curto para os selos (ex.: "TCE-SP"); vem nos editais prontos.
+    short: raw.short ? String(raw.short).slice(0, 20) : "",
     summary: String(raw.summary || ""),
     analyzedAt: Number(raw.analyzedAt) || Date.now(),
     topics: raw.topics.map((t) => ({

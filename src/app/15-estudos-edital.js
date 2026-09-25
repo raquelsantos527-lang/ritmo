@@ -112,6 +112,7 @@ function renderEditalHistory() {
 }
 
 function renderEditalPanel() {
+  renderEditalPacks();
   renderEditalFileChips();
   renderEditalHistory();
   const analysis = activeEdital();
@@ -256,7 +257,7 @@ function addSelectedEditalTopics() {
     studiesState.tasks.push({
       id: makeId(), title: t.title, subject: subjectId, date: "", done: false,
       createdAt: Date.now(),
-      stages: { conhecimento: [], reconhecimento: [], solidificacao: [] }
+      stages: defaultStudyStages()
     });
     added++;
   });

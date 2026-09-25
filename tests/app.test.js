@@ -347,12 +347,15 @@ test("Plano de estudos: distribui os tópicos do edital até a prova, marca atra
     s.replanStudyPlan(r.plan);
     assert.equal(s.studyPlanStatus(r.plan).behind, 0);
 
-    // Concluir pelo botão da tarefa cria as revisões.
+    // Concluir pelo botão da tarefa abre a janela; "Concluir e agendar" cria as revisões.
     app.document.querySelector('.nav-item[data-view="studies"]').click();
     s.renderStudies();
     const before = s.studiesState.reviewTopics.length;
     const card = [...app.document.querySelectorAll(".study-task-top")].find((el) => el.textContent.includes("Teoria do crime"));
     card.querySelector(".check-button").click();
+    assert.ok(!app.document.querySelector("#studyCompleteBackdrop").classList.contains("hidden"), "janela de concluir abre");
+    assert.equal(s.studiesState.reviewTopics.length, before, "nada muda antes de escolher");
+    app.document.querySelector("#studyCompleteSchedule").click();
     assert.equal(s.studiesState.reviewTopics.length, before + 1);
     assert.equal(s.studiesState.reviewTopics[0].title, "Teoria do crime");
     assert.deepEqual(app.errors, []);
@@ -692,6 +695,129 @@ test("Revisões entram sozinhas em Hoje, na semana e no Calendário, e dá para 
     s.render();
     assert.deepEqual(Array.from(s.reviewsForView(), (e) => e.topic.title), ["Posse"]);
     assert.ok(app.document.querySelector("#calendarGrid .cal-reviews-count"), "dia do calendário mostra o selo de revisões");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Trilha: assunto nasce com as 3 etapas e, ao terminar, a janela agenda as revisões", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("tasks");
+    doc.querySelector("#studiesQuickInput").value = "Licitações: contratação direta";
+    doc.querySelector("#studiesQuickAddBtn").click();
+    const task = s.studiesState.tasks.find((t) => t.title === "Licitações: contratação direta");
+    assert.deepEqual(["conhecimento", "reconhecimento", "solidificacao"].map((k) => task.stages[k].length), [1, 1, 1]);
+
+    // Marcar os três itens: o último abre a janela.
+    for (let i = 0; i < 3; i++) {
+      const card = [...doc.querySelectorAll(".study-task")].find((el) => el.textContent.includes("contratação direta"));
+      card.querySelectorAll(".study-stage-item-row input")[i].click();
+    }
+    assert.ok(!doc.querySelector("#studyCompleteBackdrop").classList.contains("hidden"), "janela abre no último item");
+    assert.equal(doc.querySelectorAll("#studyCompleteDates span").length, 5);
+    doc.querySelector("#studyCompleteSchedule").click();
+    assert.equal(task.done, true);
+    const topic = s.studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId);
+    assert.ok(topic, "virou tópico de revisão");
+    assert.equal(topic.reviews.length, 5);
+    assert.ok(topic.notes.includes("Resolver questões"), "resumo das etapas vai junto");
+    assert.equal(s.studyTrail(task, topic).kind, "review");
+
+    // "Só concluir" não agenda; a concluída ganha o botão para mandar depois.
+    doc.querySelector("#studiesQuickInput").value = "Terceiro setor";
+    doc.querySelector("#studiesQuickAddBtn").click();
+    const other = s.studiesState.tasks.find((t) => t.title === "Terceiro setor");
+    let card = [...doc.querySelectorAll(".study-task")].find((el) => el.textContent.includes("Terceiro setor"));
+    card.querySelector(".check-button").click();
+    doc.querySelector("#studyCompleteOnly").click();
+    assert.equal(other.done, true);
+    assert.ok(!other.reviewTopicId, "sem revisão");
+    card = [...doc.querySelectorAll(".study-task")].find((el) => el.textContent.includes("Terceiro setor"));
+    card.querySelector(".study-send-review").click();
+    assert.ok(s.studiesState.reviewTopics.some((t) => t.id === other.reviewTopicId));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Revisão: 'Fui mal' devolve o assunto para a Solidificação e adia as próximas", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    const now = new Date();
+    const iso = (o) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + o, 12).toISOString().slice(0, 10);
+    s.studiesState.subjects = [{ id: "fin", name: "Direito Financeiro", color: "amber" }];
+    s.studiesState.tasks = [{ id: "t1", title: "LRF: despesa com pessoal", subject: "fin", date: "", done: true, createdAt: 1, planId: "", reviewTopicId: "rt1",
+      stages: { conhecimento: [{ text: "Ler arts. 18 a 23", done: true }], reconhecimento: [{ text: "Resumo dos limites", done: true }], solidificacao: [{ text: "25 questões", done: true }] } }];
+    s.studiesState.reviewTopics = [{ id: "rt1", subject: "Direito Financeiro", title: "LRF: despesa com pessoal", studyDate: iso(-1), notes: "",
+      reviews: [{ stage: "R1", dayOffset: 1, dueDate: iso(0), done: false }, { stage: "R7", dayOffset: 7, dueDate: iso(6), done: false }] }];
+    s.saveStudies();
+
+    doc.querySelector('.nav-item[data-view="today"]').click();
+    doc.querySelector("#taskList .day-reviews-block .check-button").click();
+    assert.ok(doc.querySelector("#completeReviewRecap").textContent.includes("Resumo dos limites"), "mostra o que foi feito nas etapas");
+    doc.querySelector("#completeReviewForm input[value='mal']").checked = true;
+    doc.querySelector("#completeReviewForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+
+    const task = s.studiesState.tasks[0];
+    const topic = s.studiesState.reviewTopics[0];
+    assert.equal(topic.reviews[0].grade, "mal");
+    assert.equal(task.done, false, "tarefa reaberta");
+    assert.ok(task.stages.solidificacao.at(-1).text.startsWith("Refazer questões"));
+    assert.equal(task.date, iso(2));
+    assert.equal(topic.reviews[1].dueDate, iso(8), "próxima revisão andou 2 dias");
+    assert.equal(s.studyTrail(task, topic).kind, "stage");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Editais prontos e Matérias: TCE-SP vira edital, prova e assuntos com selo; o painel separa por matéria", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("edital");
+    assert.ok(doc.querySelector("#editalPacks").textContent.includes("Transpetro"));
+    assert.ok(doc.querySelector("#editalPacks").textContent.includes("ANPD"));
+    doc.querySelector('[data-edital-pack="pack-tcesp-2026-direito"]').click();
+    doc.querySelector('[data-edital-pack="pack-tcesp-2026-direito"]').click(); // de novo: não duplica
+    assert.equal(s.studiesState.editalHistory.filter((h) => h.id === "pack-tcesp-2026-direito").length, 1);
+    const exams = s.studyLibState.exams.filter((e) => e.editalId === "pack-tcesp-2026-direito");
+    assert.equal(exams.length, 1);
+    assert.equal(exams[0].date, "2026-10-11");
+
+    doc.querySelector("#editalAddTopicsBtn").click();
+    const pack = s.EDITAL_PACKS[0];
+    const expected = pack.topics.filter((t) => t[2] !== "baixa").length;
+    assert.equal(s.studiesState.tasks.length, expected, "alta e média viram assuntos");
+    assert.ok(s.studiesState.tasks.every((t) => t.stages.solidificacao.length === 1), "já com as 3 etapas");
+
+    s.setStudiesTab("tasks");
+    assert.ok([...doc.querySelectorAll(".study-exam-tag.hot")].some((el) => el.textContent.includes("TCE-SP")), "selo 🔥 da prova");
+
+    s.setStudiesTab("subjects");
+    const rows = [...doc.querySelectorAll("#studiesPanelSubjects tbody tr")];
+    const fin = rows.find((r) => r.textContent.includes("Direito Financeiro"));
+    assert.ok(fin, "linha da matéria");
+    fin.click();
+    assert.ok(doc.querySelector("#studiesPanelSubjects .subj-board"), "abre as colunas da matéria");
+    assert.equal(doc.querySelector("#studiesPanelSubjects .subj-col.c-k .subj-col-h span").textContent, "6");
+    doc.querySelector("[data-subj-back]").click();
+    doc.querySelector('[data-subj-edital="pack-tcesp-2026-direito"]').click();
+    assert.ok(doc.querySelector(".subj-coverage").textContent.includes(`${expected} de ${pack.topics.length}`));
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();

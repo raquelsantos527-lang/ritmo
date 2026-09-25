@@ -1,0 +1,214 @@
+// ==================== Estudos · Trilha do assunto ====================
+// Cada assunto percorre as três etapas (Conhecimento, Reconhecimento,
+// Solidificação) e depois as revisões espaçadas. Aqui ficam: a barrinha da
+// trilha, a janela que agenda as revisões quando as etapas terminam (antes só
+// as tarefas do plano iam sozinhas para a revisão) e o "Fui mal" da revisão,
+// que devolve o assunto para a Solidificação.
+const STUDY_REVIEW_INTERVALS = [1, 7, 15, 30, 60];
+let studyCompleteTaskId = null;
+let studyCompleteFromStage = false;
+
+function studyTaskReviewTopic(task) {
+  return task && task.reviewTopicId ? studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId) || null : null;
+}
+function studyTaskAllStagesDone(task) {
+  const items = STUDY_STAGE_KEYS.flatMap((k) => task.stages[k] || []);
+  return items.length > 0 && items.every((i) => i.done);
+}
+function studyStageDone(task, key) {
+  const items = task.stages[key] || [];
+  if (items.length) return items.every((i) => i.done);
+  return task.done;
+}
+// Etapa em que o assunto está: a primeira com item por fazer.
+function studyTaskStageIndex(task) {
+  const idx = STUDY_STAGE_KEYS.findIndex((k) => (task.stages[k] || []).some((i) => !i.done));
+  if (idx >= 0) return idx;
+  return STUDY_STAGE_KEYS.some((k) => (task.stages[k] || []).length) ? 2 : 0;
+}
+
+// Estado da trilha de um assunto (tarefa e/ou tópico de revisão).
+// kind: "stage" (0..2 = etapa atual), "ready" (etapas feitas, sem revisão),
+// "review" (revisões em andamento), "mastered" (todas as revisões feitas).
+function studyTrail(task, topic) {
+  const reviews = topic ? topic.reviews : [];
+  const cells = [];
+  if (task) STUDY_STAGE_KEYS.forEach((k) => cells.push({ type: "stage", key: k, done: studyStageDone(task, k) }));
+  else STUDY_STAGE_KEYS.forEach((k) => cells.push({ type: "stage", key: k, done: true }));
+  const now = today();
+  (reviews.length ? reviews : STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, done: false, dueDate: "" })))
+    .forEach((r) => cells.push({ type: "review", stage: r.stage, done: r.done, dueDate: r.dueDate, late: !r.done && r.dueDate && r.dueDate < now, grade: r.grade || "" }));
+  let kind, stageIndex = -1, next = null;
+  if (task && !task.done && !studyTaskAllStagesDone(task)) {
+    kind = "stage";
+    stageIndex = studyTaskStageIndex(task);
+  } else if (!topic) {
+    kind = "ready";
+  } else {
+    next = reviews.find((r) => !r.done) || null;
+    kind = next ? "review" : "mastered";
+  }
+  const current = kind === "stage" ? stageIndex : kind === "review" ? 3 + reviews.indexOf(next) : -1;
+  return { cells, kind, stageIndex, next, current };
+}
+
+function studyTrailLabel(trail) {
+  if (trail.kind === "stage") return `Etapa ${trail.stageIndex + 1} de 3 · ${studyStageTitle(STUDY_STAGE_KEYS[trail.stageIndex]).replace(/^\d\.\s*/, "")}`;
+  if (trail.kind === "ready") return "Etapas concluídas · sem revisão agendada";
+  if (trail.kind === "mastered") return "Dominado · todas as revisões feitas";
+  const r = trail.next;
+  const now = today();
+  if (r.dueDate < now) return `Revisão ${r.stage} atrasada desde ${formatDate(r.dueDate)}`;
+  if (r.dueDate === now) return `Revisão ${r.stage} hoje`;
+  if (r.dueDate === inDays(1)) return `Revisão ${r.stage} amanhã`;
+  return `Revisão ${r.stage} em ${formatDate(r.dueDate)}`;
+}
+
+function studyTrailHtml(trail) {
+  const cells = trail.cells.map((c, i) => {
+    const cls = ["trail-cell", c.type === "stage" ? "stage" : "review"];
+    if (c.done) cls.push("done");
+    if (i === trail.current) cls.push("now");
+    if (c.late) cls.push("late");
+    if (c.grade === "mal") cls.push("bad");
+    const title = c.type === "stage" ? studyStageTitle(c.key) : c.stage + (c.dueDate ? " · " + formatDate(c.dueDate) : "");
+    return `<i class="${cls.join(" ")}" title="${escapeHtml(title)}"></i>`;
+  }).join("");
+  return `<div class="study-trail" aria-label="${escapeHtml(studyTrailLabel(trail))}"><div class="study-trail-cells" aria-hidden="true">${cells}</div><span class="study-trail-label">${escapeHtml(studyTrailLabel(trail))}</span></div>`;
+}
+
+// ---- Agendar as revisões quando as etapas terminam ----
+function studyStagesRecap(task) {
+  return STUDY_STAGE_KEYS.map((k) => {
+    const items = (task.stages[k] || []).map((i) => i.text).filter(Boolean);
+    return items.length ? `${studyStageIcon(k)} ${items.join(" · ")}` : "";
+  }).filter(Boolean).join("\n");
+}
+
+function sendStudyTaskToReview(task) {
+  const existing = studyTaskReviewTopic(task);
+  if (existing) return existing;
+  const studyDate = today();
+  const topic = {
+    id: makeId(),
+    subject: studiesSubjectName(task.subject) || "Geral",
+    title: task.title,
+    studyDate,
+    difficulty: "medium",
+    cycleModel: "classic",
+    customIntervals: STUDY_REVIEW_INTERVALS,
+    reviews: generateReviewSchedule(studyDate, STUDY_REVIEW_INTERVALS),
+    notes: studyStagesRecap(task).slice(0, 1500),
+    createdAt: new Date().toISOString()
+  };
+  studiesState.reviewTopics.unshift(topic);
+  task.reviewTopicId = topic.id;
+  return topic;
+}
+
+function studyRerender() {
+  if (currentView === "studies") renderStudies();
+  else render();
+  renderCalendar();
+}
+
+// Revisão que cai na prova ou na véspera de uma prova agendada.
+function studyReviewExamHint(dates) {
+  const exams = studyLibState.exams.filter((e) => e.status === "agendada" && e.date && e.date >= today());
+  for (const d of dates) {
+    for (const e of exams) {
+      if (d.date === e.date) return `A ${d.stage} cai no dia da prova ${e.name}.`;
+      if (d.date === addDaysIso(e.date, -1)) return `A ${d.stage} cai na véspera da prova ${e.name}.`;
+    }
+  }
+  return "";
+}
+
+function openStudyCompleteModal(task, fromStage) {
+  const backdrop = $("#studyCompleteBackdrop");
+  if (!backdrop) return;
+  studyCompleteTaskId = task.id;
+  studyCompleteFromStage = fromStage;
+  const dates = STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, date: addDaysIso(today(), d) }));
+  const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "short" });
+  $("#studyCompleteTitle").textContent = fromStage ? "Etapas concluídas 🎉" : "Concluir assunto";
+  $("#studyCompleteText").textContent = `${task.title}. Mandar para as revisões?`;
+  $("#studyCompleteDates").innerHTML = dates.map((d) => `<span>${d.stage}<b>${escapeHtml(formatShortDate(d.date))}</b>${escapeHtml(weekday.format(dateOfIsoSafe(d.date)).replace(".", ""))}</span>`).join("");
+  const hint = studyReviewExamHint(dates);
+  $("#studyCompleteHint").textContent = (hint ? hint + " " : "") + "As datas aparecem em Hoje, no Calendário e na aba Revisões.";
+  $("#studyCompleteOnly").textContent = fromStage ? "Agora não" : "Só concluir";
+  backdrop.classList.remove("hidden");
+}
+function closeStudyCompleteModal() {
+  $("#studyCompleteBackdrop")?.classList.add("hidden");
+  studyCompleteTaskId = null;
+}
+function confirmStudyComplete(schedule) {
+  const task = studiesState.tasks.find((t) => t.id === studyCompleteTaskId);
+  const fromStage = studyCompleteFromStage;
+  closeStudyCompleteModal();
+  if (!task) return;
+  if (!schedule && fromStage) return;
+  task.done = true;
+  if (schedule) sendStudyTaskToReview(task);
+  saveStudies();
+  studyRerender();
+  showToast(schedule ? "Assunto concluído. As revisões R1, R7, R15, R30 e R60 estão agendadas." : "Assunto concluído.");
+}
+
+// Check da tarefa (aba Estudos e blocos de Hoje/semana/calendário).
+function onStudyTaskCheck(task) {
+  if (task.done) {
+    task.done = false;
+    saveStudies();
+    studyRerender();
+    return;
+  }
+  if (studyTaskReviewTopic(task)) {
+    task.done = true;
+    saveStudies();
+    studyRerender();
+    return;
+  }
+  openStudyCompleteModal(task, false);
+}
+// Item de etapa marcado: se era o último, oferece agendar as revisões.
+function onStudyStageItemChanged(task) {
+  saveStudies();
+  studyRerender();
+  if (!task.done && !studyTaskReviewTopic(task) && studyTaskAllStagesDone(task)) openStudyCompleteModal(task, true);
+}
+function sendDoneTaskToReview(task) {
+  sendStudyTaskToReview(task);
+  saveStudies();
+  studyRerender();
+  showToast("Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.");
+}
+
+// ---- Revisão: "Como foi?" ----
+// Fui mal: o assunto volta para a Solidificação (item "Refazer questões" daqui
+// a 2 dias) e as revisões seguintes andam 2 dias.
+function studyReviewWentBad(topic, review) {
+  const retryDate = addDaysIso(today(), 2);
+  let task = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
+  if (!task) {
+    task = {
+      id: makeId(), title: topic.title, subject: ensureStudySubject(topic.subject || "Geral"), date: retryDate, done: false,
+      createdAt: Date.now(), planId: "", reviewTopicId: topic.id,
+      stages: { conhecimento: [], reconhecimento: [], solidificacao: [] }
+    };
+    studiesState.tasks.push(task);
+  }
+  task.stages.solidificacao.push({ text: `Refazer questões (${review.stage} com dificuldade)`, done: false });
+  task.done = false;
+  task.date = retryDate;
+  topic.reviews.forEach((r) => { if (!r.done && r.dueDate) r.dueDate = addDaysIso(r.dueDate, 2); });
+  return task;
+}
+
+function initStudyTrail() {
+  $("#studyCompleteSchedule")?.addEventListener("click", () => confirmStudyComplete(true));
+  $("#studyCompleteOnly")?.addEventListener("click", () => confirmStudyComplete(false));
+  $("#studyCompleteClose")?.addEventListener("click", closeStudyCompleteModal);
+  $("#studyCompleteBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudyCompleteModal(); });
+}

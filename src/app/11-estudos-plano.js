@@ -1,11 +1,10 @@
 // ==================== Estudos · Plano até a prova ====================
 // A partir de uma prova agendada com edital ligado, distribui os tópicos do
 // edital pelos dias de estudo que faltam (as tarefas ganham data e aparecem no
-// calendário), cria as revisões espaçadas conforme cada tópico é concluído e
+// calendário; as revisões ao concluir ficam em 16-estudos-trilha.js) e
 // mostra se o plano está em dia. Os planos ficam em studiesState.studyPlans;
 // as tarefas do plano levam o campo planId.
 const STUDY_PLAN_PRIORITY = { alta: 0, media: 1, baixa: 2 };
-const STUDY_PLAN_REVIEW_INTERVALS = [1, 7, 15, 30, 60];
 let studyPlanExamId = null;
 
 function addDaysIso(iso, days) {
@@ -84,7 +83,7 @@ function createStudyPlan(exam, options) {
       studiesState.tasks.push({
         id: makeId(), title: topic.title, subject: subjectId, date: dates[i], done: false, createdAt: Date.now(),
         planId: plan.id, reviewTopicId: "",
-        stages: { conhecimento: [], reconhecimento: [], solidificacao: [] }
+        stages: defaultStudyStages()
       });
     }
     edital.topics[topic.index].added = true;
@@ -113,28 +112,6 @@ function removeStudyPlan(plan, { keepPlanRecord = false } = {}) {
   // Tarefas feitas continuam (com as revisões); as pendentes do plano saem.
   studiesState.tasks = studiesState.tasks.filter((t) => t.planId !== plan.id || t.done);
   if (!keepPlanRecord) studiesState.studyPlans = (studiesState.studyPlans || []).filter((p) => p.id !== plan.id);
-}
-
-// Tarefa de um plano concluída: o tópico entra na revisão espaçada.
-function studyPlanOnTaskToggled(task) {
-  if (!task.done || !task.planId || reviewTopicExists(task.reviewTopicId)) return;
-  const studyDate = today();
-  const subject = studiesState.subjects.find((s) => s.id === task.subject);
-  const topic = {
-    id: makeId(),
-    subject: subject ? subject.name : "Geral",
-    title: task.title,
-    studyDate,
-    difficulty: "medium",
-    cycleModel: "classic",
-    customIntervals: STUDY_PLAN_REVIEW_INTERVALS,
-    reviews: generateReviewSchedule(studyDate, STUDY_PLAN_REVIEW_INTERVALS),
-    notes: "",
-    createdAt: new Date().toISOString()
-  };
-  studiesState.reviewTopics.unshift(topic);
-  task.reviewTopicId = topic.id;
-  showToast("Tópico concluído. As revisões (R1, R7, R15…) já estão na aba Revisões.");
 }
 
 // ---- Cartão da prova ----

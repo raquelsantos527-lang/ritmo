@@ -285,6 +285,7 @@
         <section class="studies-section hidden" id="studiesSection" aria-label="Aba estudos">
           <div class="studies-tabs" id="studiesTabs" role="tablist">
             <button type="button" class="studies-tab active" data-studies-tab="tasks" role="tab">📚 Tarefas</button>
+            <button type="button" class="studies-tab" data-studies-tab="subjects" role="tab">🗂️ Matérias</button>
             <button type="button" class="studies-tab" data-studies-tab="reviews" role="tab">🔁 Revisões <b class="count-badge hidden" id="reviewsTabBadge">0</b></button>
             <button type="button" class="studies-tab" data-studies-tab="juris" role="tab">⚖️ Jurisprudência</button>
             <button type="button" class="studies-tab" data-studies-tab="exams" role="tab">📝 Provas</button>
@@ -469,6 +470,7 @@
             </div>
           </div>
 
+          <div class="studies-panel hidden" id="studiesPanelSubjects"></div>
           <div class="studies-panel hidden" id="studiesPanelJuris"></div>
           <div class="studies-panel hidden" id="studiesPanelExams"></div>
 
@@ -499,6 +501,8 @@
                   <p>Anexe o edital (imagem ou texto) e a IA extrai os tópicos que mais caem, já prontos para virar tarefas. Cada análise fica salva para consultar depois.</p>
                 </div>
               </div>
+
+              <div class="edital-packs" id="editalPacks"></div>
 
               <div class="edital-history hidden" id="editalHistory"></div>
 
@@ -1584,8 +1588,15 @@
           <button class="icon-button" id="closeCompleteReviewModalBtn" aria-label="Fechar">×</button>
         </div>
         <p class="edital-summary" id="completeReviewTitle"></p>
+        <div class="complete-review-recap" id="completeReviewRecap"></div>
         <form id="completeReviewForm">
-          <label for="completeReviewScoreInput">Como foi? (nota, % de acerto, opcional)
+          <fieldset class="review-grade">
+            <legend>Como foi?</legend>
+            <label class="g1"><input type="radio" name="reviewGrade" value="bem" /> <span>Bem<small>segue para a próxima</small></span></label>
+            <label class="g2"><input type="radio" name="reviewGrade" value="medio" /> <span>Mais ou menos<small>a anotação volta na próxima</small></span></label>
+            <label class="g3"><input type="radio" name="reviewGrade" value="mal" /> <span>Fui mal<small>refazer questões em 2 dias</small></span></label>
+          </fieldset>
+          <label for="completeReviewScoreInput">Acertos (nota ou %, opcional)
             <input id="completeReviewScoreInput" maxlength="20" placeholder="Ex.: 8/10, 90%" />
           </label>
           <label for="completeReviewNotesInput">Notas <textarea id="completeReviewNotesInput" maxlength="400" placeholder="O que precisa reforçar..."></textarea></label>
@@ -1594,6 +1605,22 @@
             <button class="primary-button" type="submit">✓ Concluir revisão</button>
           </div>
         </form>
+      </section>
+    </div>
+
+    <div class="modal-backdrop hidden" id="studyCompleteBackdrop">
+      <section class="task-modal study-complete-modal" role="dialog" aria-modal="true" aria-labelledby="studyCompleteTitle">
+        <div class="modal-header">
+          <h2 id="studyCompleteTitle">Etapas concluídas 🎉</h2>
+          <button class="icon-button" type="button" id="studyCompleteClose" aria-label="Fechar">×</button>
+        </div>
+        <p class="edital-summary" id="studyCompleteText"></p>
+        <div class="study-complete-dates" id="studyCompleteDates"></div>
+        <p class="study-complete-hint" id="studyCompleteHint"></p>
+        <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button class="secondary-button" type="button" id="studyCompleteOnly">Só concluir</button>
+          <button class="primary-button" type="button" id="studyCompleteSchedule">Concluir e agendar revisões</button>
+        </div>
       </section>
     </div>
 

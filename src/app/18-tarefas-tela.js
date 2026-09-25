@@ -259,6 +259,7 @@ function renderStudiesList(container) {
   head.innerHTML = `<span class="studies-r sm">r</span> <strong>${studiesBlockTitle()}</strong>`;
   section.appendChild(head);
 
+  const tagIndex = editalTagIndex();
   studies.forEach((t) => {
     const item = document.createElement("div");
     item.className = "task-item study-task" + (t.done ? " done" : "");
@@ -269,11 +270,7 @@ function renderStudiesList(container) {
     check.className = "check-button";
     check.innerHTML = t.done ? "✓" : "";
     check.setAttribute("aria-label", "Concluir tarefa de estudo");
-    check.addEventListener("click", () => {
-      t.done = !t.done;
-      saveStudies();
-      render();
-    });
+    check.addEventListener("click", () => onStudyTaskCheck(t));
     const titleWrap = document.createElement("div");
     titleWrap.className = "study-task-title-wrap";
     const title = document.createElement("h4");
@@ -286,6 +283,7 @@ function renderStudiesList(container) {
       subB.textContent = "r " + studiesSubjectName(t.subject);
       titleWrap.appendChild(subB);
     }
+    titleWrap.insertAdjacentHTML("beforeend", editalTagsHtml(tagIndex, t.title));
     const more = document.createElement("button");
     more.className = "more-button";
     more.textContent = "⋯";
@@ -294,6 +292,7 @@ function renderStudiesList(container) {
     top.appendChild(titleWrap);
     top.appendChild(more);
     item.appendChild(top);
+    item.insertAdjacentHTML("beforeend", studyTrailHtml(studyTrail(t, studyTaskReviewTopic(t))));
 
     const stagesWrap = document.createElement("div");
     stagesWrap.className = "study-stages-view";
@@ -314,8 +313,7 @@ function renderStudiesList(container) {
         cb.checked = it.done;
         cb.addEventListener("change", () => {
           it.done = cb.checked;
-          saveStudies();
-          render();
+          onStudyStageItemChanged(t);
         });
         const txt = document.createElement("span");
         txt.textContent = it.text;

@@ -408,7 +408,7 @@ function applyStudyLibRemote(data) {
   if (isTypingNow()) { retryRemoteApplyLater("studyLib", () => applyStudyLibRemote(data)); return; }
   studyLibState = normalizeStudyLib(data);
   localStorage.setItem(STUDY_LIB_STORAGE_KEY, JSON.stringify(studyLibState));
-  if (currentView === "studies" && (studiesTab === "juris" || studiesTab === "exams")) {
+  if (currentView === "studies" && (studiesTab === "juris" || studiesTab === "exams" || studiesTab === "subjects")) {
     const scrollBefore = window.scrollY;
     renderStudies();
     if (scrollBefore > 0) window.scrollTo({ top: scrollBefore });
@@ -444,6 +444,15 @@ function defaultStudiesState() {
 }
 
 const STUDY_STAGE_KEYS = ["conhecimento", "reconhecimento", "solidificacao"];
+
+// Itens com que todo assunto novo nasce (campo rápido, edital e plano).
+function defaultStudyStages() {
+  return {
+    conhecimento: [{ text: "Assistir videoaula / leitura", done: false }],
+    reconhecimento: [{ text: "Fazer resumo ou flashcards", done: false }],
+    solidificacao: [{ text: "Resolver questões", done: false }]
+  };
+}
 
 function normalizeStageItems(arr) {
   return (Array.isArray(arr) ? arr : [])
@@ -595,7 +604,9 @@ function normalizeReviewTopics(raw) {
       done: Boolean(r && r.done),
       completedAt: (r && r.completedAt) || null,
       score: String((r && r.score) || ""),
-      notes: String((r && r.notes) || "")
+      notes: String((r && r.notes) || ""),
+      // Como foi a revisão: "bem", "medio", "mal" ou "" (não informado).
+      grade: ["bem", "medio", "mal"].includes(r && r.grade) ? r.grade : ""
     })) : [],
     notes: String((t && t.notes) || ""),
     difficulty: String((t && t.difficulty) || "medium"),
@@ -608,6 +619,8 @@ function normalizeEditalAnalysis(raw) {
   return {
     banca: raw.banca ? String(raw.banca) : null,
     examName: raw.examName ? String(raw.examName) : null,
+    // Nome curto para os selos (ex.: "TCE-SP"); vem nos editais prontos.
+    short: raw.short ? String(raw.short).slice(0, 20) : "",
     summary: String(raw.summary || ""),
     analyzedAt: Number(raw.analyzedAt) || Date.now(),
     topics: raw.topics.map((t) => ({
@@ -4996,11 +5009,10 @@ function initJurisPanel() {
 // ==================== Estudos · Plano até a prova ====================
 // A partir de uma prova agendada com edital ligado, distribui os tópicos do
 // edital pelos dias de estudo que faltam (as tarefas ganham data e aparecem no
-// calendário), cria as revisões espaçadas conforme cada tópico é concluído e
+// calendário; as revisões ao concluir ficam em 16-estudos-trilha.js) e
 // mostra se o plano está em dia. Os planos ficam em studiesState.studyPlans;
 // as tarefas do plano levam o campo planId.
 const STUDY_PLAN_PRIORITY = { alta: 0, media: 1, baixa: 2 };
-const STUDY_PLAN_REVIEW_INTERVALS = [1, 7, 15, 30, 60];
 let studyPlanExamId = null;
 
 function addDaysIso(iso, days) {
@@ -5079,7 +5091,7 @@ function createStudyPlan(exam, options) {
       studiesState.tasks.push({
         id: makeId(), title: topic.title, subject: subjectId, date: dates[i], done: false, createdAt: Date.now(),
         planId: plan.id, reviewTopicId: "",
-        stages: { conhecimento: [], reconhecimento: [], solidificacao: [] }
+        stages: defaultStudyStages()
       });
     }
     edital.topics[topic.index].added = true;
@@ -5108,28 +5120,6 @@ function removeStudyPlan(plan, { keepPlanRecord = false } = {}) {
   // Tarefas feitas continuam (com as revisões); as pendentes do plano saem.
   studiesState.tasks = studiesState.tasks.filter((t) => t.planId !== plan.id || t.done);
   if (!keepPlanRecord) studiesState.studyPlans = (studiesState.studyPlans || []).filter((p) => p.id !== plan.id);
-}
-
-// Tarefa de um plano concluída: o tópico entra na revisão espaçada.
-function studyPlanOnTaskToggled(task) {
-  if (!task.done || !task.planId || reviewTopicExists(task.reviewTopicId)) return;
-  const studyDate = today();
-  const subject = studiesState.subjects.find((s) => s.id === task.subject);
-  const topic = {
-    id: makeId(),
-    subject: subject ? subject.name : "Geral",
-    title: task.title,
-    studyDate,
-    difficulty: "medium",
-    cycleModel: "classic",
-    customIntervals: STUDY_PLAN_REVIEW_INTERVALS,
-    reviews: generateReviewSchedule(studyDate, STUDY_PLAN_REVIEW_INTERVALS),
-    notes: "",
-    createdAt: new Date().toISOString()
-  };
-  studiesState.reviewTopics.unshift(topic);
-  task.reviewTopicId = topic.id;
-  showToast("Tópico concluído. As revisões (R1, R7, R15…) já estão na aba Revisões.");
 }
 
 // ---- Cartão da prova ----
@@ -5648,6 +5638,8 @@ function renderStudies() {
   $("#studiesPanelNotes").classList.toggle("hidden", studiesTab !== "notes");
   $("#studiesPanelEdital").classList.toggle("hidden", studiesTab !== "edital");
   $("#studiesPanelJuris")?.classList.toggle("hidden", studiesTab !== "juris");
+  $("#studiesPanelSubjects")?.classList.toggle("hidden", studiesTab !== "subjects");
+  if (studiesTab === "subjects") { renderSubjectsPanel(); return; }
   $("#studiesPanelExams")?.classList.toggle("hidden", studiesTab !== "exams");
   if (studiesTab === "juris") { renderJurisPanel(); return; }
   if (studiesTab === "exams") { renderExamsPanel(); return; }
@@ -5697,6 +5689,7 @@ function renderStudies() {
     ? "Tarefas de " + studiesSubjectName(studiesSubjectFilter)
     : studiesTaskFilter === "done" ? "Tarefas concluídas" : "Tarefas de estudo";
 
+  const tagIndex = editalTagIndex();
   list.forEach((t) => {
     const item = document.createElement("div");
     item.className = "task-item study-task" + (t.done ? " done" : "");
@@ -5712,13 +5705,7 @@ function renderStudies() {
     check.className = "check-button";
     check.setAttribute("aria-label", t.done ? "Reabrir tarefa de estudo" : "Concluir tarefa de estudo");
     check.innerHTML = t.done ? "✓" : "";
-    check.addEventListener("click", () => {
-      t.done = !t.done;
-      studyPlanOnTaskToggled(t);
-      saveStudies();
-      renderStudies();
-      renderCalendar();
-    });
+    check.addEventListener("click", () => onStudyTaskCheck(t));
     const titleWrap = document.createElement("div");
     titleWrap.className = "study-task-title-wrap";
     const title = document.createElement("h4");
@@ -5737,6 +5724,7 @@ function renderStudies() {
       dateB.textContent = "📅 " + formatDate(t.date);
       titleWrap.appendChild(dateB);
     }
+    titleWrap.insertAdjacentHTML("beforeend", editalTagsHtml(tagIndex, t.title));
     const more = document.createElement("button");
     more.className = "more-button";
     more.textContent = "⋯";
@@ -5753,6 +5741,16 @@ function renderStudies() {
     top.appendChild(del);
     top.appendChild(more);
     item.appendChild(top);
+    const trail = studyTrail(t, studyTaskReviewTopic(t));
+    item.insertAdjacentHTML("beforeend", studyTrailHtml(trail));
+    if (trail.kind === "ready" && t.done) {
+      const send = document.createElement("button");
+      send.type = "button";
+      send.className = "study-send-review";
+      send.textContent = "🔁 Mandar para as revisões";
+      send.addEventListener("click", () => sendDoneTaskToReview(t));
+      item.appendChild(send);
+    }
 
     const stagesWrap = document.createElement("div");
     stagesWrap.className = "study-stages-view";
@@ -5761,6 +5759,7 @@ function renderStudies() {
       if (!items.length) return;
       const block = document.createElement("div");
       block.className = "study-stage-view-block";
+      block.dataset.stage = k;
       const head = document.createElement("div");
       head.className = "study-stage-view-head";
       const lbl = document.createElement("span");
@@ -5780,9 +5779,7 @@ function renderStudies() {
         cb.checked = it.done;
         cb.addEventListener("change", () => {
           it.done = cb.checked;
-          saveStudies();
-          renderStudies();
-          renderCalendar();
+          onStudyStageItemChanged(t);
         });
         const txt = document.createElement("span");
         txt.innerHTML = highlightSearch(it.text, query);
@@ -5916,11 +5913,7 @@ function addQuickStudyTask() {
     date: "",
     done: false,
     createdAt: Date.now(),
-    stages: {
-      conhecimento: [{ text: "Assistir videoaula / leitura", done: false }],
-      reconhecimento: [{ text: "Fazer resumo ou flashcards", done: false }],
-      solidificacao: [{ text: "Resolver questões", done: false }]
-    }
+    stages: defaultStudyStages()
   });
   input.value = "";
   saveStudies();
@@ -6215,6 +6208,260 @@ function deleteStudyNote(id) {
   renderStudyNotes();
 }
 
+// ==================== Estudos · Editais prontos ====================
+// Conteúdo programático dos editais que a usuária mandou (TCE-SP 2026,
+// Transpetro 2026 e o PSS 2025 da ANPD), já separado por matéria e com a
+// prioridade de cada tema. Entram como um edital salvo comum (aba Edital) e,
+// quando há data, como prova agendada ligada a ele. A prioridade é uma
+// estimativa pelo peso no edital e pelo histórico da banca.
+const EDITAL_PACKS = [
+  {
+    id: "pack-tcesp-2026-direito",
+    short: "TCE-SP",
+    examName: "TCE-SP 2026 · Auditor de Controle Externo (Direito)",
+    banca: "VUNESP",
+    exam: { name: "TCE-SP · Auditor de Controle Externo (Direito)", board: "VUNESP", date: "2026-10-11", time: "08:00", place: "São Paulo" },
+    summary: "Prova em 11/10/2026. Manhã: 80 questões (20 de conhecimentos gerais e 60 específicas). Tarde: prova escrita com 2 estudos de caso, 4 horas. Todas as leis e a jurisprudência com as atualizações até a publicação do edital.",
+    topics: [
+      ["Língua Portuguesa", "Interpretação de texto, sinônimos e sentido das palavras", "alta", "Maior bloco dos conhecimentos gerais."],
+      ["Língua Portuguesa", "Concordância, regência e crase", "alta", "Cobrança constante da VUNESP."],
+      ["Língua Portuguesa", "Pontuação, colocação pronominal e classes de palavras", "media", ""],
+      ["Raciocínio Lógico", "Proposições, conectivos, quantificadores e negação", "media", ""],
+      ["Raciocínio Lógico", "Argumentação e sequências numéricas ou figurais", "baixa", ""],
+      ["Ética Pública e Integridade", "Código de Ética de SP (Dec. 69.328/2025), Código de Ética do TCE-SP e Lei 12.813/2013", "media", ""],
+      ["Ética Pública e Integridade", "Integridade e compliance: UNCAC, OCDE e Plano Estadual (Dec. 67.683/2023)", "baixa", ""],
+      ["Legislação do TCE-SP", "LC estadual 709/1993, Regimento Interno e Instruções nº 1/2024 do TCE-SP", "alta", "Base do trabalho do auditor e do estudo de caso."],
+      ["Legislação do TCE-SP", "Sistemas de controle: arts. 70 a 75 da CF", "alta", ""],
+      ["Legislação do TCE-SP", "Lei 10.261/1968: deveres, proibições e responsabilidades", "media", ""],
+      ["Direito Constitucional", "Controle de constitucionalidade: difuso, concentrado e estadual", "alta", ""],
+      ["Direito Constitucional", "Fiscalização pelo Legislativo e Tribunais de Contas; MP de Contas", "alta", ""],
+      ["Direito Constitucional", "Organização do Estado, repartição de competências e intervenção", "alta", ""],
+      ["Direito Constitucional", "Administração Pública na CF: princípios, servidores, remuneração e previdência", "alta", ""],
+      ["Direito Constitucional", "Processo legislativo e espécies normativas", "media", ""],
+      ["Direito Constitucional", "Direitos fundamentais, remédios constitucionais e direitos políticos", "media", ""],
+      ["Direito Constitucional", "Poder Executivo, Poder Judiciário, ordem social e ordem econômica", "baixa", ""],
+      ["Direito Administrativo", "Licitações e contratos (Lei 14.133/2021) e controle prévio pelos Tribunais de Contas", "alta", "Tema central da fiscalização e do estudo de caso."],
+      ["Direito Administrativo", "Terceiro setor: OS, OSCIP, MROSC, convênios e contratos de gestão", "alta", "Repasses ao terceiro setor são foco do TCE-SP."],
+      ["Direito Administrativo", "Controle da Administração e responsabilidade civil do Estado", "alta", ""],
+      ["Direito Administrativo", "Atos administrativos: elementos, vícios, convalidação, revogação e invalidação", "media", ""],
+      ["Direito Administrativo", "Organização administrativa, estatais (Lei 13.303/2016) e consórcios públicos", "media", ""],
+      ["Direito Administrativo", "Servidores públicos: concurso, estabilidade, regime disciplinar, PAD e aposentadoria", "media", ""],
+      ["Direito Administrativo", "Concessões, permissões e PPPs (Leis 8.987/1995 e 11.079/2004)", "media", ""],
+      ["Direito Administrativo", "Processo administrativo: Lei 9.784/1999 e Lei estadual 10.177/1998", "media", ""],
+      ["Direito Administrativo", "Lei Anticorrupção (12.846/2013) e responsabilidade de prefeitos (DL 201/1967)", "media", ""],
+      ["Direito Administrativo", "LINDB, LAI e LGPD na Administração", "media", ""],
+      ["Direito Administrativo", "Poderes administrativos, poder de polícia e sanções", "media", ""],
+      ["Direito Administrativo", "Intervenção na propriedade, desapropriação e bens públicos", "baixa", ""],
+      ["Direito Administrativo", "Serviços públicos: usuário (Lei 13.460/2017), SUS, educação e saneamento", "baixa", ""],
+      ["Direito Financeiro", "LRF: despesa com pessoal, limites, metas fiscais e fim de mandato", "alta", ""],
+      ["Direito Financeiro", "Lei 4.320/1964: receita, despesa, estágios, restos a pagar e créditos adicionais", "alta", ""],
+      ["Direito Financeiro", "Orçamento: PPA, LDO, LOA, princípios e emendas parlamentares impositivas", "alta", ""],
+      ["Direito Financeiro", "Controle interno e externo da execução orçamentária", "alta", ""],
+      ["Direito Financeiro", "Precatórios: art. 100 da CF e arts. 33 e 97 do ADCT", "media", ""],
+      ["Direito Financeiro", "Operações de crédito, dívida pública e transferências voluntárias", "media", ""],
+      ["Direito Tributário", "Limitações ao poder de tributar e imunidades", "alta", ""],
+      ["Direito Tributário", "Crédito tributário: lançamento, suspensão, extinção e exclusão", "alta", ""],
+      ["Direito Tributário", "Obrigação e responsabilidade tributária", "media", ""],
+      ["Direito Tributário", "Competência, espécies tributárias e repartição de receitas", "media", ""],
+      ["Direito Tributário", "Administração tributária, dívida ativa e certidões", "baixa", ""],
+      ["Direito Penal", "Crimes contra a Administração Pública (CP, arts. 312 a 337-A)", "alta", ""],
+      ["Direito Penal", "Crimes contra as finanças públicas (CP, arts. 359-A a 359-H) e Lei 10.028", "alta", ""],
+      ["Direito Civil e Empresarial", "Negócio jurídico, invalidade, prescrição e decadência", "media", ""],
+      ["Direito Civil e Empresarial", "Contratos no Código Civil e boa-fé objetiva", "media", ""],
+      ["Direito Civil e Empresarial", "Responsabilidade civil e teorias do dano", "media", ""],
+      ["Direito Civil e Empresarial", "LC 95/1998: elaboração e redação das leis", "media", ""],
+      ["Direito Civil e Empresarial", "Posse, propriedade, parcelamento do solo, Reurb e condomínios", "baixa", ""],
+      ["Direito Civil e Empresarial", "Recuperação judicial, falência e LC 123/2006", "baixa", ""],
+      ["Estudo de Caso", "Estudo de caso: estrutura da resposta e treino com casos de fiscalização", "alta", "Prova escrita eliminatória à tarde."]
+    ]
+  },
+  {
+    id: "pack-transpetro-2026-advocacia",
+    short: "Transpetro",
+    examName: "Transpetro 2026 · Profissional Nível Superior (Advocacia)",
+    banca: "Cesgranrio",
+    exam: { name: "Transpetro · Advocacia", board: "Cesgranrio", date: "2026-12-06", time: "", place: "" },
+    summary: "Prova em 06/12/2026. 50 questões específicas, 10 de Língua Portuguesa e 10 de Língua Inglesa, mais 2 questões discursivas (10 pontos cada), no mesmo caderno.",
+    topics: [
+      ["Língua Portuguesa", "Compreensão de textos e coesão textual", "alta", "10 questões."],
+      ["Língua Portuguesa", "Concordância, regência, crase, pontuação e colocação pronominal", "media", ""],
+      ["Língua Inglesa", "Compreensão de texto em inglês", "alta", "10 questões; é eliminatória."],
+      ["Direito Empresarial", "Sociedade anônima: ações, órgãos, acionista controlador, capital e dividendos", "alta", ""],
+      ["Direito Empresarial", "Sociedade de economia mista, alienação de controle, grupos e reorganizações (fusão, cisão, incorporação)", "alta", ""],
+      ["Direito Empresarial", "Falência e recuperação judicial e extrajudicial", "alta", ""],
+      ["Direito Empresarial", "Teoria geral: empresário, estabelecimento, nome e sociedades", "media", ""],
+      ["Direito Empresarial", "Títulos de crédito e contratos mercantis", "media", ""],
+      ["Direito Empresarial", "Direito concorrencial (Lei 12.529/2011) e propriedade intelectual", "baixa", ""],
+      ["Licitações e Contratações", "Lei 13.303/2016 (arts. 28 a 91): licitações e contratos das estatais", "alta", ""],
+      ["Licitações e Contratações", "Dispensa, inexigibilidade, recursos e sanções nas estatais", "alta", ""],
+      ["Licitações e Contratações", "Leis anticorrupção: Lei 12.846/2013, Decreto 11.129/2022, FCPA e UK Bribery Act", "alta", ""],
+      ["Licitações e Contratações", "Conflito de interesses (Lei 12.813/2013) e nepotismo (Decreto 7.203/2010)", "media", ""],
+      ["Licitações e Contratações", "LC 123/2006 (arts. 42 a 49) e Decreto 2.745/1998", "baixa", ""],
+      ["Direito Administrativo", "ANP, Lei do Petróleo (9.478/1997), Petrobras e subsidiárias", "alta", ""],
+      ["Direito Administrativo", "Estatais, administração indireta e princípios", "alta", ""],
+      ["Direito Administrativo", "Atos administrativos: validade, revogação e anulação", "media", ""],
+      ["Direito Administrativo", "Lei dos Portos (12.815/2013): arrendamento, autorização e OGMO", "media", ""],
+      ["Direito Administrativo", "Controle da Administração, agentes públicos e responsabilidade", "media", ""],
+      ["Direito Administrativo", "Desapropriação, bens públicos e intervenção na propriedade", "baixa", ""],
+      ["Direito Civil", "Contratos: princípios, revisão, extinção e contratos em espécie", "alta", ""],
+      ["Direito Civil", "Responsabilidade civil e desconsideração da personalidade jurídica", "alta", ""],
+      ["Direito Civil", "Negócio jurídico, prescrição e decadência", "media", ""],
+      ["Direito Civil", "Obrigações: pagamento, mora, inadimplemento e cessão", "media", ""],
+      ["Direito Civil", "Direitos reais e garantias (hipoteca, penhor, alienação fiduciária)", "baixa", ""],
+      ["Direito Ambiental", "Licenciamento ambiental, EIA e resoluções do CONAMA", "alta", ""],
+      ["Direito Ambiental", "Responsabilidade ambiental civil, administrativa e penal (Lei 9.605/1998)", "alta", ""],
+      ["Direito Ambiental", "Poluição por óleo (Lei 9.966/2000) e convenções (MARPOL, responsabilidade por óleo)", "alta", "Tema próprio do setor."],
+      ["Direito Ambiental", "PNMA, SISNAMA e competências (LC 140/2011)", "media", ""],
+      ["Direito Ambiental", "Código Florestal, SNUC, recursos hídricos, resíduos sólidos e clima", "baixa", ""],
+      ["Direito Constitucional", "Ordem econômica, monopólio do petróleo e intervenção do Estado", "alta", ""],
+      ["Direito Constitucional", "Controle de constitucionalidade", "media", ""],
+      ["Direito Constitucional", "Direitos fundamentais e remédios constitucionais", "media", ""],
+      ["Direito Constitucional", "Organização dos Poderes, orçamento e fiscalização", "baixa", ""],
+      ["Direito Tributário", "Regimes do setor: REPETRO, REPENEC, REIDI, drawback e CIDE-Combustíveis", "alta", ""],
+      ["Direito Tributário", "Crédito tributário, decadência e prescrição", "media", ""],
+      ["Direito Tributário", "ICMS (CONFAZ e guerra fiscal), ISS e IR", "media", ""],
+      ["Direito Tributário", "Processo tributário: execução fiscal, anulatória, MS e repetição de indébito", "media", ""],
+      ["Direito Tributário", "Princípios, competência e responsabilidade tributária", "media", ""],
+      ["Direito Processual Civil", "Recursos, precedentes e repercussão geral", "alta", ""],
+      ["Direito Processual Civil", "Tutelas provisórias e procedimento comum", "media", ""],
+      ["Direito Processual Civil", "Execução, execução fiscal e execução contra a Fazenda", "media", ""],
+      ["Direito Processual Civil", "Ação civil pública, ação popular, improbidade e mandado de segurança", "media", ""],
+      ["Direito Processual Civil", "Intervenção de terceiros, litisconsórcio e arbitragem", "baixa", ""],
+      ["Direito Internacional e Marítimo", "Contratos internacionais, Incoterms e arbitragem internacional", "media", ""],
+      ["Direito Internacional e Marítimo", "Direito marítimo e portuário: afretamento, Tribunal Marítimo e ANTAQ", "media", ""],
+      ["Direito do Trabalho", "Terceirização e responsabilidade subsidiária", "alta", ""],
+      ["Direito do Trabalho", "Reforma trabalhista (Lei 13.467/2017) e ADI 5.766", "alta", ""],
+      ["Direito do Trabalho", "Lei 5.811/1972 (petroleiros) e Lei 7.064/1982 (trabalho no exterior)", "alta", "Legislação própria do setor."],
+      ["Direito do Trabalho", "Jornada, intervalos, férias, remuneração e PLR", "media", ""],
+      ["Direito do Trabalho", "Extinção do contrato, estabilidade e FGTS", "media", ""],
+      ["Direito do Trabalho", "Direito coletivo: negociação, acordos e greve", "media", ""],
+      ["Direito Processual do Trabalho", "Recursos, execução e responsabilidade subsidiária", "media", ""],
+      ["Direito Processual do Trabalho", "Competência da Justiça do Trabalho e ações coletivas", "media", ""],
+      ["Direito do Trabalho", "Meio ambiente do trabalho: NRs e CAT", "baixa", ""],
+      ["Direito Penal", "Crimes contra a Administração Pública e crimes em licitações", "media", ""],
+      ["Direito Penal", "Crimes ambientais, tributários e contra a ordem econômica", "media", ""],
+      ["Direito Penal", "Parte geral: crime, tipicidade, ilicitude e concurso de pessoas", "baixa", ""],
+      ["Discursiva", "Discursiva: resposta a caso prático", "alta", "2 questões de 10 pontos; eliminatória."]
+    ]
+  },
+  {
+    id: "pack-anpd-2025-base",
+    short: "ANPD",
+    examName: "ANPD · base de estudo (edital do PSS 2025)",
+    banca: "IADES",
+    exam: null,
+    summary: "Base para o concurso previsto: edital do Processo Seletivo Simplificado 1/2025 (IADES). 50 questões: Português e Redação Oficial (8), Legislação Administrativa (8), Cidadania (4) e Conhecimentos Específicos (30, peso 2). O edital do concurso pode trazer outro conteúdo.",
+    topics: [
+      ["Proteção de Dados (LGPD)", "LGPD: conceitos, princípios e hipóteses legais de tratamento", "alta", "Núcleo dos conhecimentos específicos."],
+      ["Proteção de Dados (LGPD)", "Direitos dos titulares e obrigações de controladores e operadores", "alta", ""],
+      ["Proteção de Dados (LGPD)", "Encarregado, governança de privacidade e RIPD", "alta", ""],
+      ["Proteção de Dados (LGPD)", "Incidentes de segurança e comunicação à ANPD e aos titulares", "alta", ""],
+      ["Proteção de Dados (LGPD)", "Transferência internacional de dados e cláusulas-padrão", "alta", ""],
+      ["Proteção de Dados (LGPD)", "Tratamento de dados pelo Poder Público", "alta", ""],
+      ["Proteção de Dados (LGPD)", "Sanções, dosimetria e processo fiscalizatório e sancionador da ANPD", "alta", ""],
+      ["Proteção de Dados (LGPD)", "Competências da ANPD, resoluções e guias orientativos", "alta", ""],
+      ["Proteção de Dados (LGPD)", "Agentes de tratamento de pequeno porte", "media", ""],
+      ["Proteção de Dados (LGPD)", "Marco Civil da Internet, LAI e CDC na interface com a LGPD", "media", ""],
+      ["Regulação", "Teoria da regulação, captura e análise de impacto regulatório", "media", ""],
+      ["Regulação", "Lei 13.460/2017: direitos dos usuários de serviços públicos", "baixa", ""],
+      ["Segurança da Informação", "ISO/IEC 27001, 27002 e 29151, criptografia e resposta a incidentes", "media", ""],
+      ["Segurança da Informação", "Gestão de riscos", "baixa", ""],
+      ["Inteligência Artificial", "Inteligência artificial e proteção de dados pessoais", "media", ""],
+      ["Políticas Públicas", "Ciclo de políticas públicas, indicadores e uso de evidências", "baixa", ""],
+      ["Políticas Públicas", "Estatística básica e análise de dados", "baixa", ""],
+      ["Língua Portuguesa", "Interpretação, reescrita e coesão", "media", ""],
+      ["Língua Portuguesa", "Redação oficial (Manual da Presidência da República)", "media", ""],
+      ["Legislação Administrativa", "Lei 9.784/1999 e Lei 8.112/1990", "media", ""],
+      ["Legislação Administrativa", "Lei 14.133/2021 e Decretos 11.246/2022 e 10.024/2019", "media", ""],
+      ["Cidadania", "CF, Títulos I e II", "baixa", ""],
+      ["Cidadania", "Ética, integridade, assédio e discriminação no serviço público federal", "baixa", ""]
+    ]
+  }
+];
+
+function editalPackAdded(pack) {
+  return studiesState.editalHistory.some((h) => h.id === pack.id);
+}
+
+// Tópico que já existe como assunto (tarefa ou revisão) volta marcado como
+// "já é tarefa", para não duplicar.
+function studyTopicExists(subjectName, title) {
+  const key = normalizeSearchText(title);
+  const subjectId = studiesState.subjects.find((s) => s.name.toLowerCase() === subjectName.toLowerCase())?.id;
+  return studiesState.tasks.some((t) => normalizeSearchText(t.title) === key && (!subjectId || t.subject === subjectId))
+    || studiesState.reviewTopics.some((t) => normalizeSearchText(t.title) === key);
+}
+
+function addEditalPack(packId) {
+  const pack = EDITAL_PACKS.find((p) => p.id === packId);
+  if (!pack) return null;
+  if (!editalPackAdded(pack)) {
+    const analysis = normalizeEditalAnalysis({
+      banca: pack.banca, examName: pack.examName, short: pack.short, summary: pack.summary, analyzedAt: Date.now(),
+      topics: pack.topics.map(([subject, title, priority, reason]) => ({ subject, title, priority, reason, added: studyTopicExists(subject, title) }))
+    });
+    studiesState.editalHistory = [{ ...analysis, id: pack.id }, ...studiesState.editalHistory].slice(0, EDITAL_HISTORY_MAX);
+  }
+  setActiveEdital(pack.id);
+  const active = activeEdital();
+  editalSelectedTopics = new Set(active.topics.map((t, i) => (t.added || t.priority === "baixa" ? -1 : i)).filter((i) => i >= 0));
+  if (pack.exam && !studyLibState.exams.some((e) => e.editalId === pack.id)) {
+    studyLibState.exams.unshift({
+      id: makeId(), status: "agendada", kind: "Prova oficial", ...pack.exam, editalId: pack.id,
+      total: 0, correct: 0, wrong: 0, minutes: 0, cutoff: 0, cebraspe: false, subjects: [], notes: "", createdAt: Date.now()
+    });
+    studyLibState = normalizeStudyLib(studyLibState);
+    saveStudyLib();
+  }
+  saveStudies();
+  return active;
+}
+
+function renderEditalPacks() {
+  const wrap = document.getElementById("editalPacks");
+  if (!wrap) return;
+  wrap.innerHTML =
+    "<div class='edital-history-head'><h3>Editais prontos</h3><span>Temas já separados por matéria e prioridade</span></div>" +
+    "<div class='edital-pack-list'>" +
+    EDITAL_PACKS.map((pack) => {
+      const added = editalPackAdded(pack);
+      const high = pack.topics.filter((t) => t[2] === "alta").length;
+      const when = pack.exam && pack.exam.date ? "prova em " + formatDate(pack.exam.date) : "sem data (base)";
+      return "<div class='edital-pack'>" +
+        "<div><strong>" + escapeHtml(pack.examName) + "</strong>" +
+        "<small>" + escapeHtml([pack.banca, when, pack.topics.length + " temas", high + " de prioridade alta"].join(" · ")) + "</small></div>" +
+        "<button type='button' class='" + (added ? "secondary-button" : "primary-button") + "' data-edital-pack='" + pack.id + "'>" + (added ? "Abrir" : "＋ Adicionar") + "</button>" +
+        "</div>";
+    }).join("") +
+    "</div>";
+  wrap.querySelectorAll("[data-edital-pack]").forEach((btn) => btn.addEventListener("click", () => {
+    const wasAdded = editalPackAdded(EDITAL_PACKS.find((p) => p.id === btn.dataset.editalPack));
+    const active = addEditalPack(btn.dataset.editalPack);
+    renderEditalPanel();
+    document.getElementById("editalResult")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!wasAdded && active) showToast("Edital salvo. Os temas de prioridade alta e média já estão marcados: confira e toque em \"Adicionar selecionados\".");
+  }));
+}
+
+// Selos de prova nos assuntos: título igual a um tema de edital salvo.
+function editalTagIndex() {
+  const index = new Map();
+  studiesState.editalHistory.forEach((h) => {
+    const label = h.short || h.banca || (h.examName || "").slice(0, 18);
+    if (!label) return;
+    h.topics.forEach((t) => {
+      const key = normalizeSearchText(t.title);
+      const list = index.get(key) || [];
+      if (!list.some((x) => x.label === label)) list.push({ label, priority: t.priority, editalId: h.id });
+      index.set(key, list);
+    });
+  });
+  return index;
+}
+function editalTagsHtml(index, title) {
+  const tags = index.get(normalizeSearchText(title)) || [];
+  return tags.map((t) => `<span class="study-exam-tag${t.priority === "alta" ? " hot" : ""}">${t.priority === "alta" ? "🔥 " : ""}${escapeHtml(t.label)}</span>`).join("");
+}
 // ==================== Estudos · Edital (IA) ====================
 // Arquivos anexados (ainda não enviados) e seleção de tópicos da última análise.
 let editalFiles = [];
@@ -6329,6 +6576,7 @@ function renderEditalHistory() {
 }
 
 function renderEditalPanel() {
+  renderEditalPacks();
   renderEditalFileChips();
   renderEditalHistory();
   const analysis = activeEdital();
@@ -6473,7 +6721,7 @@ function addSelectedEditalTopics() {
     studiesState.tasks.push({
       id: makeId(), title: t.title, subject: subjectId, date: "", done: false,
       createdAt: Date.now(),
-      stages: { conhecimento: [], reconhecimento: [], solidificacao: [] }
+      stages: defaultStudyStages()
     });
     added++;
   });
@@ -6485,6 +6733,205 @@ function addSelectedEditalTopics() {
   showToast(addedCount + " tópico(s) viraram tarefas. Abra cada uma para escolher o dia.");
 }
 
+// ==================== Estudos · Matérias ====================
+// Painel por matéria: quantos assuntos estão em cada parada da trilha
+// (Conhecimento, Reconhecimento, Solidificação, em revisão, dominado), revisões
+// atrasadas, como foram as revisões e julgados. Tocar numa matéria mostra os
+// assuntos em colunas. Só lê os dados de Tarefas, Revisões e Jurisprudência.
+const SUBJECT_COLUMNS = [
+  ["k", "Conhecimento"],
+  ["r", "Reconhecimento"],
+  ["s", "Solidificação"],
+  ["v", "Em revisão"],
+  ["d", "Dominado"]
+];
+let subjectsPanelEdital = "";
+let subjectsPanelOpen = "";
+
+function subjectColumn(trail) {
+  if (trail.kind === "stage") return trail.stageIndex;
+  if (trail.kind === "ready") return 2;
+  return trail.kind === "review" ? 3 : 4;
+}
+
+function studySubjectGroups() {
+  const map = new Map();
+  const group = (name) => {
+    const key = (name || "").trim() || "Sem matéria";
+    const found = [...map.keys()].find((k) => k.toLowerCase() === key.toLowerCase());
+    if (found) return map.get(found);
+    const g = { name: key, items: [] };
+    map.set(key, g);
+    return g;
+  };
+  studiesState.subjects.forEach((s) => group(s.name));
+  const linked = new Set();
+  studiesState.tasks.forEach((task) => {
+    const topic = studyTaskReviewTopic(task);
+    if (topic) linked.add(topic.id);
+    const trail = studyTrail(task, topic);
+    group(studiesSubjectName(task.subject)).items.push({ title: task.title, task, topic, trail, col: subjectColumn(trail) });
+  });
+  studiesState.reviewTopics.forEach((topic) => {
+    if (linked.has(topic.id)) return;
+    const trail = studyTrail(null, topic);
+    group(topic.subject).items.push({ title: topic.title, task: null, topic, trail, col: subjectColumn(trail) });
+  });
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+}
+
+function subjectStats(group) {
+  const now = today();
+  const counts = SUBJECT_COLUMNS.map(() => 0);
+  let overdue = 0, graded = 0, good = 0, bad = 0;
+  group.items.forEach((item) => {
+    counts[item.col]++;
+    (item.topic ? item.topic.reviews : []).forEach((r) => {
+      if (!r.done && r.dueDate && r.dueDate < now) overdue++;
+      if (r.done && r.grade) { graded++; if (r.grade === "bem") good++; if (r.grade === "mal") bad++; }
+    });
+  });
+  const key = normalizeSearchText(group.name);
+  const juris = studyLibState.jurisprudence.filter((j) => normalizeSearchText(j.subject) === key).length;
+  const total = group.items.length;
+  const status = !total ? ["muted", "Sem assuntos"]
+    : overdue ? ["warn", overdue === 1 ? "1 revisão atrasada" : overdue + " revisões atrasadas"]
+    : counts[0] === total ? ["amber", "Só começou"]
+    : counts[4] === total ? ["ok", "Tudo dominado"]
+    : ["ok", "Em dia"];
+  return { counts, total, overdue, graded, good, bad, juris, status };
+}
+
+function subjectEditalFilter(groups) {
+  const edital = studiesState.editalHistory.find((h) => h.id === subjectsPanelEdital);
+  if (!edital) return { groups, edital: null, covered: 0 };
+  const titles = new Set(edital.topics.map((t) => normalizeSearchText(t.title)));
+  const inTrail = new Set();
+  const filtered = groups.map((g) => {
+    const items = g.items.filter((item) => titles.has(normalizeSearchText(item.title)));
+    items.forEach((item) => inTrail.add(normalizeSearchText(item.title)));
+    return { ...g, items };
+  }).filter((g) => g.items.length);
+  return { groups: filtered, edital, covered: inTrail.size };
+}
+
+function renderSubjectsPanel() {
+  const panel = $("#studiesPanelSubjects");
+  if (!panel) return;
+  const all = studySubjectGroups();
+  const { groups, edital, covered } = subjectEditalFilter(all);
+  const editais = studiesState.editalHistory.filter((h) => h.topics.length);
+  if (subjectsPanelEdital && !edital) subjectsPanelEdital = "";
+  const chip = (id, label) => `<button type="button" class="subj-filter${subjectsPanelEdital === id ? " active" : ""}" data-subj-edital="${escapeHtml(id)}">${escapeHtml(label)}</button>`;
+  const legend = `<div class="subj-legend">${SUBJECT_COLUMNS.map(([k, label]) => `<span class="lg-${k}">${label}</span>`).join("")}</div>`;
+  const head = `
+    <div class="studies-top">
+      <div class="studies-brand">
+        <span class="studies-r lg">r</span>
+        <div>
+          <h2>Matérias</h2>
+          <p>Onde cada assunto está na trilha: etapas, revisões e dominados.</p>
+        </div>
+      </div>
+    </div>
+    ${editais.length ? `<div class="subj-filters" role="group" aria-label="Filtrar por edital">${chip("", "Todas")}${editais.map((h) => chip(h.id, (h.short ? "🔥 " + h.short : editalDisplayName(h)))).join("")}</div>` : ""}`;
+
+  const open = subjectsPanelOpen && groups.find((g) => g.name === subjectsPanelOpen);
+  if (open) { panel.innerHTML = head + renderSubjectDetail(open); return; }
+  subjectsPanelOpen = "";
+
+  if (!all.some((g) => g.items.length)) {
+    panel.innerHTML = head + `<div class="empty-state"><span>🗂️</span><h3>Nenhum assunto ainda</h3><p>Crie tarefas de estudo (ou adicione os temas de um edital) e elas aparecem aqui, separadas por matéria.</p></div>`;
+    return;
+  }
+  const coverage = edital
+    ? `<p class="subj-coverage"><b>${covered}</b> de ${edital.topics.length} temas de ${escapeHtml(edital.short || editalDisplayName(edital))} já estão na trilha.${covered < edital.topics.length ? ` <button type="button" class="juris-link" data-subj-open-edital="${escapeHtml(edital.id)}">Ver o edital</button>` : ""}</p>`
+    : "";
+  const rows = groups.map((g) => {
+    const st = subjectStats(g);
+    const bar = st.total
+      ? `<div class="subj-funnel" aria-hidden="true">${st.counts.map((c, i) => c ? `<i class="f-${SUBJECT_COLUMNS[i][0]}" style="width:${(c / st.total) * 100}%"></i>` : "").join("")}</div>`
+      : `<div class="subj-funnel empty" aria-hidden="true"></div>`;
+    const grades = st.graded ? `${Math.round((st.good / st.graded) * 100)}% bem${st.bad ? ` · ${st.bad} fui mal` : ""}` : "—";
+    return `<tr data-subj-open="${escapeHtml(g.name)}" tabindex="0">
+      <td class="subj-name">${escapeHtml(g.name)}</td>
+      <td>${bar}<small class="subj-counts">${st.counts.map((c, i) => c ? `${c} ${SUBJECT_COLUMNS[i][1].toLowerCase()}` : "").filter(Boolean).join(" · ") || "nenhum assunto"}</small></td>
+      <td class="num">${st.total}</td>
+      <td>${grades}</td>
+      <td class="num">${st.juris || "—"}</td>
+      <td><span class="subj-status ${st.status[0]}">${escapeHtml(st.status[1])}</span></td>
+    </tr>`;
+  }).join("");
+  panel.innerHTML = head + coverage + legend + `
+    <div class="subj-table-wrap">
+      <table class="subj-table">
+        <thead><tr><th>Matéria</th><th>Assuntos na trilha</th><th>Total</th><th>Revisões</th><th>Julgados</th><th>Situação</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+function renderSubjectDetail(group) {
+  const st = subjectStats(group);
+  const tagIndex = editalTagIndex();
+  const cols = SUBJECT_COLUMNS.map(([k, label], i) => {
+    const items = group.items.filter((it) => it.col === i);
+    const cards = items.map((it) => {
+      const late = it.trail.next && it.trail.next.dueDate < today();
+      const idx = group.items.indexOf(it);
+      return `<button type="button" class="subj-card${late ? " late" : ""}" data-subj-item="${idx}">
+        <span>${escapeHtml(it.title)}</span>
+        <em>${escapeHtml(studyTrailLabel(it.trail))}</em>
+        ${editalTagsHtml(tagIndex, it.title)}
+      </button>`;
+    }).join("");
+    return `<div class="subj-col c-${k}"><div class="subj-col-h">${label} <span>${items.length}</span></div>${cards || `<small class="subj-col-empty">—</small>`}</div>`;
+  }).join("");
+  return `
+    <div class="subj-detail-head">
+      <button type="button" class="juris-link" data-subj-back>‹ Todas as matérias</button>
+      <h3>${escapeHtml(group.name)}</h3>
+      <p>${[`${st.total} ${st.total === 1 ? "assunto" : "assuntos"}`, st.overdue ? `${st.overdue} ${st.overdue === 1 ? "revisão atrasada" : "revisões atrasadas"}` : "", st.juris ? `${st.juris} ${st.juris === 1 ? "julgado" : "julgados"}` : ""].filter(Boolean).join(" · ")}</p>
+    </div>
+    <div class="subj-board-wrap"><div class="subj-board">${cols}</div></div>`;
+}
+
+function openSubjectItem(item) {
+  if (item.col >= 3 && item.topic) {
+    const idx = item.topic.reviews.findIndex((r) => !r.done);
+    if (idx >= 0 && item.topic.reviews[idx].dueDate <= today()) return openCompleteReviewModal(item.topic.id, idx);
+    if (!item.task) return openReviewTopicModal(item.topic);
+  }
+  if (item.task) return openStudiesModal(item.task);
+  if (item.topic) openReviewTopicModal(item.topic);
+}
+
+function initSubjectsPanel() {
+  const panel = $("#studiesPanelSubjects");
+  if (!panel) return;
+  panel.addEventListener("click", (e) => {
+    const el = e.target.closest("button, tr[data-subj-open]");
+    if (!el) return;
+    if (el.dataset.subjEdital !== undefined) { subjectsPanelEdital = el.dataset.subjEdital; return renderSubjectsPanel(); }
+    if (el.dataset.subjOpen !== undefined) { subjectsPanelOpen = el.dataset.subjOpen; return renderSubjectsPanel(); }
+    if (el.dataset.subjBack !== undefined) { subjectsPanelOpen = ""; return renderSubjectsPanel(); }
+    if (el.dataset.subjOpenEdital) {
+      setActiveEdital(el.dataset.subjOpenEdital);
+      saveStudies();
+      return setStudiesTab("edital");
+    }
+    if (el.dataset.subjItem !== undefined) {
+      const { groups } = subjectEditalFilter(studySubjectGroups());
+      const group = groups.find((g) => g.name === subjectsPanelOpen);
+      const item = group && group.items[Number(el.dataset.subjItem)];
+      if (item) openSubjectItem(item);
+    }
+  });
+  panel.addEventListener("keydown", (e) => {
+    const row = e.target.closest("tr[data-subj-open]");
+    if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); subjectsPanelOpen = row.dataset.subjOpen; renderSubjectsPanel(); }
+  });
+}
 // ==================== Estudos · Revisão Espaçada ====================
 let reviewActiveFilter = "today";
 let currentEditingReviewTopicId = null;
@@ -6620,6 +7067,8 @@ function renderReviewTopicsTab() {
   }
 
   list.forEach(({ topic, review, stageIndex, isOverdue }) => {
+    // "Mais ou menos"/"Fui mal" com anotação: a anotação volta na próxima.
+    const flagged = topic.reviews.slice(0, stageIndex).reverse().find((r) => r.done && (r.grade === "medio" || r.grade === "mal") && r.notes);
     const card = document.createElement("div");
     card.className = "review-action-card " + (isOverdue ? "is-overdue" : "is-today");
     card.innerHTML =
@@ -6630,7 +7079,9 @@ function renderReviewTopicsTab() {
       "<h4 class='review-topic-title'>" + escapeHtml(topic.title) + "</h4>" +
       "<div class='review-meta-line'><span>📅 Previsto: <strong>" + formatDate(review.dueDate) + "</strong></span>" +
       (topic.notes ? "<span> · 📝 " + escapeHtml(topic.notes.slice(0, 50)) + (topic.notes.length > 50 ? "..." : "") + "</span>" : "") +
-      "</div></div></div>" +
+      "</div>" +
+      (flagged ? "<div class='review-flag-note'>⚠ Na " + escapeHtml(flagged.stage) + ": " + escapeHtml(flagged.notes) + "</div>" : "") +
+      "</div></div>" +
       "<div class='review-action-right'>" +
       "<button type='button' class='google-cal-btn small cal-review-btn' title='Agendar revisão no Google Agenda'>" +
       "<svg viewBox='0 0 24 24' width='14' height='14'><path fill='#4285F4' d='M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z'/></svg>" +
@@ -6750,6 +7201,17 @@ function openCompleteReviewModal(topicId, stageIndex) {
   $("#completeReviewTitle").textContent = topic.title + " — " + topic.reviews[stageIndex].stage;
   $("#completeReviewScoreInput").value = "";
   $("#completeReviewNotesInput").value = "";
+  $$("#completeReviewForm input[name='reviewGrade']").forEach((r) => { r.checked = false; });
+  // O que foi feito nas etapas: da tarefa ligada ou, sem ela, das notas do tópico.
+  const task = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
+  const recap = task ? studyStagesRecap(task) : "";
+  const recapEl = $("#completeReviewRecap");
+  if (recapEl) {
+    const prev = topic.reviews.slice(0, stageIndex).filter((r) => r.done && r.grade).map((r) => r.stage + " " + ({ bem: "bem", medio: "mais ou menos", mal: "fui mal" })[r.grade]);
+    recapEl.innerHTML = studyTrailHtml(studyTrail(task || null, topic)) +
+      (recap ? "<div class='review-recap'><b>O que você fez nas etapas</b><span>" + escapeHtml(recap).replace(/\n/g, "</span><span>") + "</span></div>" : "") +
+      (prev.length ? "<small class='review-recap-prev'>Antes: " + escapeHtml(prev.join(" · ")) + "</small>" : "");
+  }
   $("#completeReviewModalBackdrop").classList.remove("hidden");
 }
 
@@ -6768,12 +7230,17 @@ function submitCompleteReview(event) {
   review.completedAt = new Date().toISOString();
   review.score = $("#completeReviewScoreInput").value.trim();
   review.notes = $("#completeReviewNotesInput").value.trim();
+  review.grade = $("#completeReviewForm input[name='reviewGrade']:checked")?.value || "";
+  const wentBad = review.grade === "mal" ? studyReviewWentBad(topic, review) : null;
   saveStudies();
   closeCompleteReviewModal();
-  // Também pode ser concluída pelo planejamento (Hoje, semana, calendário).
-  if (currentView === "studies") renderReviewTopicsTab();
+  // Também pode ser concluída pelo planejamento (Hoje, semana, calendário) e
+  // pela aba Matérias.
+  if (currentView === "studies") renderStudies();
   else render();
-  showToast("Revisão concluída! 🎉");
+  showToast(wentBad
+    ? "Revisão registrada. \"Refazer questões\" entrou na Solidificação para " + formatDate(wentBad.date) + " e as próximas revisões andaram 2 dias."
+    : "Revisão concluída! 🎉");
 }
 
 function initStudiesEvents() {
@@ -6859,6 +7326,8 @@ initWorkouts();
 initChallenges();
 initJurisPanel();
 initExamsPanel();
+initStudyTrail();
+initSubjectsPanel();
 $("#studiesSearchInput")?.addEventListener("input", (event) => {
   studiesSearchQuery = event.target.value;
   renderStudies();
@@ -6894,6 +7363,220 @@ $("#reviewReminderOff")?.addEventListener("click", () => {
   renderReviewTopicsTab();
   showToast("Aviso das revisões desligado");
 });
+// ==================== Estudos · Trilha do assunto ====================
+// Cada assunto percorre as três etapas (Conhecimento, Reconhecimento,
+// Solidificação) e depois as revisões espaçadas. Aqui ficam: a barrinha da
+// trilha, a janela que agenda as revisões quando as etapas terminam (antes só
+// as tarefas do plano iam sozinhas para a revisão) e o "Fui mal" da revisão,
+// que devolve o assunto para a Solidificação.
+const STUDY_REVIEW_INTERVALS = [1, 7, 15, 30, 60];
+let studyCompleteTaskId = null;
+let studyCompleteFromStage = false;
+
+function studyTaskReviewTopic(task) {
+  return task && task.reviewTopicId ? studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId) || null : null;
+}
+function studyTaskAllStagesDone(task) {
+  const items = STUDY_STAGE_KEYS.flatMap((k) => task.stages[k] || []);
+  return items.length > 0 && items.every((i) => i.done);
+}
+function studyStageDone(task, key) {
+  const items = task.stages[key] || [];
+  if (items.length) return items.every((i) => i.done);
+  return task.done;
+}
+// Etapa em que o assunto está: a primeira com item por fazer.
+function studyTaskStageIndex(task) {
+  const idx = STUDY_STAGE_KEYS.findIndex((k) => (task.stages[k] || []).some((i) => !i.done));
+  if (idx >= 0) return idx;
+  return STUDY_STAGE_KEYS.some((k) => (task.stages[k] || []).length) ? 2 : 0;
+}
+
+// Estado da trilha de um assunto (tarefa e/ou tópico de revisão).
+// kind: "stage" (0..2 = etapa atual), "ready" (etapas feitas, sem revisão),
+// "review" (revisões em andamento), "mastered" (todas as revisões feitas).
+function studyTrail(task, topic) {
+  const reviews = topic ? topic.reviews : [];
+  const cells = [];
+  if (task) STUDY_STAGE_KEYS.forEach((k) => cells.push({ type: "stage", key: k, done: studyStageDone(task, k) }));
+  else STUDY_STAGE_KEYS.forEach((k) => cells.push({ type: "stage", key: k, done: true }));
+  const now = today();
+  (reviews.length ? reviews : STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, done: false, dueDate: "" })))
+    .forEach((r) => cells.push({ type: "review", stage: r.stage, done: r.done, dueDate: r.dueDate, late: !r.done && r.dueDate && r.dueDate < now, grade: r.grade || "" }));
+  let kind, stageIndex = -1, next = null;
+  if (task && !task.done && !studyTaskAllStagesDone(task)) {
+    kind = "stage";
+    stageIndex = studyTaskStageIndex(task);
+  } else if (!topic) {
+    kind = "ready";
+  } else {
+    next = reviews.find((r) => !r.done) || null;
+    kind = next ? "review" : "mastered";
+  }
+  const current = kind === "stage" ? stageIndex : kind === "review" ? 3 + reviews.indexOf(next) : -1;
+  return { cells, kind, stageIndex, next, current };
+}
+
+function studyTrailLabel(trail) {
+  if (trail.kind === "stage") return `Etapa ${trail.stageIndex + 1} de 3 · ${studyStageTitle(STUDY_STAGE_KEYS[trail.stageIndex]).replace(/^\d\.\s*/, "")}`;
+  if (trail.kind === "ready") return "Etapas concluídas · sem revisão agendada";
+  if (trail.kind === "mastered") return "Dominado · todas as revisões feitas";
+  const r = trail.next;
+  const now = today();
+  if (r.dueDate < now) return `Revisão ${r.stage} atrasada desde ${formatDate(r.dueDate)}`;
+  if (r.dueDate === now) return `Revisão ${r.stage} hoje`;
+  if (r.dueDate === inDays(1)) return `Revisão ${r.stage} amanhã`;
+  return `Revisão ${r.stage} em ${formatDate(r.dueDate)}`;
+}
+
+function studyTrailHtml(trail) {
+  const cells = trail.cells.map((c, i) => {
+    const cls = ["trail-cell", c.type === "stage" ? "stage" : "review"];
+    if (c.done) cls.push("done");
+    if (i === trail.current) cls.push("now");
+    if (c.late) cls.push("late");
+    if (c.grade === "mal") cls.push("bad");
+    const title = c.type === "stage" ? studyStageTitle(c.key) : c.stage + (c.dueDate ? " · " + formatDate(c.dueDate) : "");
+    return `<i class="${cls.join(" ")}" title="${escapeHtml(title)}"></i>`;
+  }).join("");
+  return `<div class="study-trail" aria-label="${escapeHtml(studyTrailLabel(trail))}"><div class="study-trail-cells" aria-hidden="true">${cells}</div><span class="study-trail-label">${escapeHtml(studyTrailLabel(trail))}</span></div>`;
+}
+
+// ---- Agendar as revisões quando as etapas terminam ----
+function studyStagesRecap(task) {
+  return STUDY_STAGE_KEYS.map((k) => {
+    const items = (task.stages[k] || []).map((i) => i.text).filter(Boolean);
+    return items.length ? `${studyStageIcon(k)} ${items.join(" · ")}` : "";
+  }).filter(Boolean).join("\n");
+}
+
+function sendStudyTaskToReview(task) {
+  const existing = studyTaskReviewTopic(task);
+  if (existing) return existing;
+  const studyDate = today();
+  const topic = {
+    id: makeId(),
+    subject: studiesSubjectName(task.subject) || "Geral",
+    title: task.title,
+    studyDate,
+    difficulty: "medium",
+    cycleModel: "classic",
+    customIntervals: STUDY_REVIEW_INTERVALS,
+    reviews: generateReviewSchedule(studyDate, STUDY_REVIEW_INTERVALS),
+    notes: studyStagesRecap(task).slice(0, 1500),
+    createdAt: new Date().toISOString()
+  };
+  studiesState.reviewTopics.unshift(topic);
+  task.reviewTopicId = topic.id;
+  return topic;
+}
+
+function studyRerender() {
+  if (currentView === "studies") renderStudies();
+  else render();
+  renderCalendar();
+}
+
+// Revisão que cai na prova ou na véspera de uma prova agendada.
+function studyReviewExamHint(dates) {
+  const exams = studyLibState.exams.filter((e) => e.status === "agendada" && e.date && e.date >= today());
+  for (const d of dates) {
+    for (const e of exams) {
+      if (d.date === e.date) return `A ${d.stage} cai no dia da prova ${e.name}.`;
+      if (d.date === addDaysIso(e.date, -1)) return `A ${d.stage} cai na véspera da prova ${e.name}.`;
+    }
+  }
+  return "";
+}
+
+function openStudyCompleteModal(task, fromStage) {
+  const backdrop = $("#studyCompleteBackdrop");
+  if (!backdrop) return;
+  studyCompleteTaskId = task.id;
+  studyCompleteFromStage = fromStage;
+  const dates = STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, date: addDaysIso(today(), d) }));
+  const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "short" });
+  $("#studyCompleteTitle").textContent = fromStage ? "Etapas concluídas 🎉" : "Concluir assunto";
+  $("#studyCompleteText").textContent = `${task.title}. Mandar para as revisões?`;
+  $("#studyCompleteDates").innerHTML = dates.map((d) => `<span>${d.stage}<b>${escapeHtml(formatShortDate(d.date))}</b>${escapeHtml(weekday.format(dateOfIsoSafe(d.date)).replace(".", ""))}</span>`).join("");
+  const hint = studyReviewExamHint(dates);
+  $("#studyCompleteHint").textContent = (hint ? hint + " " : "") + "As datas aparecem em Hoje, no Calendário e na aba Revisões.";
+  $("#studyCompleteOnly").textContent = fromStage ? "Agora não" : "Só concluir";
+  backdrop.classList.remove("hidden");
+}
+function closeStudyCompleteModal() {
+  $("#studyCompleteBackdrop")?.classList.add("hidden");
+  studyCompleteTaskId = null;
+}
+function confirmStudyComplete(schedule) {
+  const task = studiesState.tasks.find((t) => t.id === studyCompleteTaskId);
+  const fromStage = studyCompleteFromStage;
+  closeStudyCompleteModal();
+  if (!task) return;
+  if (!schedule && fromStage) return;
+  task.done = true;
+  if (schedule) sendStudyTaskToReview(task);
+  saveStudies();
+  studyRerender();
+  showToast(schedule ? "Assunto concluído. As revisões R1, R7, R15, R30 e R60 estão agendadas." : "Assunto concluído.");
+}
+
+// Check da tarefa (aba Estudos e blocos de Hoje/semana/calendário).
+function onStudyTaskCheck(task) {
+  if (task.done) {
+    task.done = false;
+    saveStudies();
+    studyRerender();
+    return;
+  }
+  if (studyTaskReviewTopic(task)) {
+    task.done = true;
+    saveStudies();
+    studyRerender();
+    return;
+  }
+  openStudyCompleteModal(task, false);
+}
+// Item de etapa marcado: se era o último, oferece agendar as revisões.
+function onStudyStageItemChanged(task) {
+  saveStudies();
+  studyRerender();
+  if (!task.done && !studyTaskReviewTopic(task) && studyTaskAllStagesDone(task)) openStudyCompleteModal(task, true);
+}
+function sendDoneTaskToReview(task) {
+  sendStudyTaskToReview(task);
+  saveStudies();
+  studyRerender();
+  showToast("Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.");
+}
+
+// ---- Revisão: "Como foi?" ----
+// Fui mal: o assunto volta para a Solidificação (item "Refazer questões" daqui
+// a 2 dias) e as revisões seguintes andam 2 dias.
+function studyReviewWentBad(topic, review) {
+  const retryDate = addDaysIso(today(), 2);
+  let task = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
+  if (!task) {
+    task = {
+      id: makeId(), title: topic.title, subject: ensureStudySubject(topic.subject || "Geral"), date: retryDate, done: false,
+      createdAt: Date.now(), planId: "", reviewTopicId: topic.id,
+      stages: { conhecimento: [], reconhecimento: [], solidificacao: [] }
+    };
+    studiesState.tasks.push(task);
+  }
+  task.stages.solidificacao.push({ text: `Refazer questões (${review.stage} com dificuldade)`, done: false });
+  task.done = false;
+  task.date = retryDate;
+  topic.reviews.forEach((r) => { if (!r.done && r.dueDate) r.dueDate = addDaysIso(r.dueDate, 2); });
+  return task;
+}
+
+function initStudyTrail() {
+  $("#studyCompleteSchedule")?.addEventListener("click", () => confirmStudyComplete(true));
+  $("#studyCompleteOnly")?.addEventListener("click", () => confirmStudyComplete(false));
+  $("#studyCompleteClose")?.addEventListener("click", closeStudyCompleteModal);
+  $("#studyCompleteBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudyCompleteModal(); });
+}
 function renderFinanceSummary() {
   const m = financeActiveMonth();
   const t = activeMonthTotals();
@@ -8301,6 +8984,7 @@ function renderStudiesList(container) {
   head.innerHTML = `<span class="studies-r sm">r</span> <strong>${studiesBlockTitle()}</strong>`;
   section.appendChild(head);
 
+  const tagIndex = editalTagIndex();
   studies.forEach((t) => {
     const item = document.createElement("div");
     item.className = "task-item study-task" + (t.done ? " done" : "");
@@ -8311,11 +8995,7 @@ function renderStudiesList(container) {
     check.className = "check-button";
     check.innerHTML = t.done ? "✓" : "";
     check.setAttribute("aria-label", "Concluir tarefa de estudo");
-    check.addEventListener("click", () => {
-      t.done = !t.done;
-      saveStudies();
-      render();
-    });
+    check.addEventListener("click", () => onStudyTaskCheck(t));
     const titleWrap = document.createElement("div");
     titleWrap.className = "study-task-title-wrap";
     const title = document.createElement("h4");
@@ -8328,6 +9008,7 @@ function renderStudiesList(container) {
       subB.textContent = "r " + studiesSubjectName(t.subject);
       titleWrap.appendChild(subB);
     }
+    titleWrap.insertAdjacentHTML("beforeend", editalTagsHtml(tagIndex, t.title));
     const more = document.createElement("button");
     more.className = "more-button";
     more.textContent = "⋯";
@@ -8336,6 +9017,7 @@ function renderStudiesList(container) {
     top.appendChild(titleWrap);
     top.appendChild(more);
     item.appendChild(top);
+    item.insertAdjacentHTML("beforeend", studyTrailHtml(studyTrail(t, studyTaskReviewTopic(t))));
 
     const stagesWrap = document.createElement("div");
     stagesWrap.className = "study-stages-view";
@@ -8356,8 +9038,7 @@ function renderStudiesList(container) {
         cb.checked = it.done;
         cb.addEventListener("change", () => {
           it.done = cb.checked;
-          saveStudies();
-          render();
+          onStudyStageItemChanged(t);
         });
         const txt = document.createElement("span");
         txt.textContent = it.text;
