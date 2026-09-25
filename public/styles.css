@@ -2016,7 +2016,7 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .ch-hero-title small { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--ch); }
 .ch-hero-title h2 { margin: 1px 0 2px; font: 600 22px Fraunces, Georgia, serif; color: var(--ch-ink); overflow-wrap: anywhere; }
 .ch-why { margin: 0; padding: 8px 12px; border-left: 3px solid var(--ch); background: color-mix(in srgb, var(--ch) 6%, #fff); border-radius: 0 10px 10px 0; font: italic 14px Fraunces, Georgia, serif; color: #4a4157; }
-.ch-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.ch-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; }
 .ch-stats > div { display: flex; flex-direction: column; gap: 2px; background: #fff; border: 1px solid var(--ch-line); border-radius: 13px; padding: 12px 14px; min-width: 0; }
 .ch-stats span { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--ch-muted); }
 .ch-stats strong { font-size: 20px; color: var(--ch-ink); }
@@ -2108,3 +2108,8 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .ch-daychk.sm span { padding: 5px 0; width: 26px; text-align: center; font-size: 11.5px; }
 .ch-freq-times { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #5d5470; }
 .ch-freq-times input { width: 56px; border: 1px solid #e0d8ea; border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+
+/* Desafios · dias sem hábito vencendo e dias com hábito da semana marcado */
+.ch-cell.free { background: #faf8fc; color: #b3abbd; box-shadow: 0 0 0 1px var(--ch-line) inset; }
+.ch-cell.week { background: color-mix(in srgb, var(--ch) 22%, #fff); color: var(--ch-ink); }
+.ch-legend i.week { background: color-mix(in srgb, var(--ch, #6d4bd1) 22%, #fff); }

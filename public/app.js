@@ -733,6 +733,7 @@ function normalizeChallenges(raw) {
     const maxEnd = toIsoDate(new Date(y, m - 1, d + CHALLENGE_MAX_DAYS - 1));
     if (end > maxEnd) end = maxEnd;
     const weekdays = [...new Set((Array.isArray(c.weekdays) ? c.weekdays : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort();
+    const activeWeekdays = weekdays.length ? weekdays : [0, 1, 2, 3, 4, 5, 6];
     const habits = (Array.isArray(c.habits) ? c.habits : []).map((h) => {
       const days = [...new Set((Array.isArray(h && h.days) ? h.days : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort();
       // Sem frequência (desafios criados antes dos hábitos semanais): todo dia.
@@ -743,7 +744,9 @@ function normalizeChallenges(raw) {
         title: str(h && h.title, 80).trim(),
         freq,
         days: freq === "weekdays" ? days : [],
-        times: freq === "weekly" ? Math.max(1, Math.min(7, Math.round(Number(h && h.times) || 1))) : 0
+        // Mais vezes do que os dias que o desafio tem na semana seria meta
+        // impossível (ficaria sempre "atrasada").
+        times: freq === "weekly" ? Math.max(1, Math.min(activeWeekdays.length, Math.round(Number(h && h.times) || 1))) : 0
       };
     }).filter((h) => h.title).slice(0, 12);
     const habitIds = new Set(habits.map((h) => h.id));
@@ -766,7 +769,7 @@ function normalizeChallenges(raw) {
       why: str(c.why, 500).trim(),
       start,
       end,
-      weekdays: weekdays.length ? weekdays : [0, 1, 2, 3, 4, 5, 6],
+      weekdays: activeWeekdays,
       habits,
       goals: (Array.isArray(c.goals) ? c.goals : [])
         .map((g) => ({ id: str(g && g.id, 80) || makeId(), title: str(g && g.title, 120).trim(), done: Boolean(g && g.done) }))
@@ -846,10 +849,6 @@ function challengeDueHabits(c, iso) {
 function challengeWeeklyHabits(c) {
   return c.habits.filter((h) => h.freq === "weekly");
 }
-// O dia aparece para marcar quando tem hábito do dia ou algum semanal.
-function challengeScheduled(c, iso) {
-  return challengeOnDay(c, iso) && (challengeDueHabits(c, iso).length > 0 || challengeWeeklyHabits(c).length > 0);
-}
 function challengeDoneCount(c, iso) {
   const marks = c.log[iso] || {};
   return challengeDueHabits(c, iso).filter((h) => marks[h.id]).length;
@@ -891,6 +890,7 @@ function challengeWeeklyMet(c, h, iso) {
 // Falta mais do que os dias que ainda restam na semana: precisa ser hoje.
 function challengeWeeklyUrgent(c, h, iso) {
   if (challengeWeeklyMet(c, h, iso)) return false;
+  if ((c.log[iso] || {})[h.id]) return false; // já marcado hoje: não dá para fazer de novo
   const missing = challengeWeeklyTarget(c, h, iso) - challengeWeeklyDone(c, h, iso);
   const left = challengeWeekDays(c, iso).filter((d) => d >= iso && c.weekdays.includes(challengeWeekday(d)) && !(c.log[d] || {})[h.id]).length;
   return missing >= left;
@@ -934,13 +934,31 @@ function challengeStats(c, iso = today()) {
   }
   const checks = counted.reduce((n, d) => n + challengeDoneCount(c, d), 0);
   const dueTotal = counted.reduce((n, d) => n + challengeDueHabits(c, d).length, 0);
+  // Semanas já valendo dos hábitos "x vezes por semana" (entram na conta geral:
+  // sem isso, um desafio só de hábitos semanais mostrava 0%).
+  let weeklyMet = 0;
+  let weeklyTotal = 0;
+  let weeklyChecks = 0;
+  let weeklyTargets = 0;
+  challengeWeeklyHabits(c).forEach((h) => {
+    challengeCountedWeeks(c, h, iso).forEach((w) => {
+      const target = challengeWeeklyTarget(c, h, w);
+      weeklyTotal++;
+      weeklyTargets += target;
+      weeklyChecks += Math.min(challengeWeeklyDone(c, h, w), target);
+      if (challengeWeeklyMet(c, h, w)) weeklyMet++;
+    });
+  });
   return {
     calendarTotal: dates.length,
     dayNumber: Math.min(dates.length, Math.max(0, challengeDaysBetween(c.start, iso) + 1)),
     scheduledTotal: scheduled.length,
     countedDays: counted.length,
     perfectDays: perfect,
-    rate: dueTotal ? Math.round((checks / dueTotal) * 100) : 0,
+    rate: dueTotal + weeklyTargets ? Math.round(((checks + weeklyChecks) / (dueTotal + weeklyTargets)) * 100) : 0,
+    weeklyMet,
+    weeklyTotal,
+    hasWeekly: challengeWeeklyHabits(c).length > 0,
     streak,
     bestStreak: best,
     remaining: Math.max(0, challengeDaysBetween(iso, challengeLastDay(c))),
@@ -1088,7 +1106,8 @@ function renderChallengeList() {
         <p class="ch-muted">${stats.remaining ? `${plural(stats.remaining, "dia", "dias")} para terminar` : "Último dia!"}${stats.countedDays ? ` · ${stats.perfectDays} de ${stats.countedDays} ${stats.countedDays === 1 ? "dia cumprido" : "dias cumpridos"}` : ""}</p>
         ${dueToday.length ? `<div class="ch-today-head"><span>Hoje</span><small>${done}/${dueToday.length}</small></div>${challengeHabitButtons(c, iso)}` : ""}
         ${challengeWeeklyBlock(c, iso)}
-        ${!dueToday.length && !challengeWeeklyHabits(c).length ? `<p class="ch-rest">Hoje é folga neste desafio (${escapeHtml(challengeWeekdaysLabel(c))}).</p>` : ""}
+        ${!challengeOnDay(c, iso) ? `<p class="ch-rest">Hoje é folga neste desafio (${escapeHtml(challengeWeekdaysLabel(c))}).</p>`
+          : !dueToday.length && !challengeWeeklyHabits(c).length ? `<p class="ch-rest">Nada para marcar hoje.</p>` : ""}
         <div class="ch-actions"><button type="button" class="ch-link" data-ch="open" data-id="${escapeHtml(c.id)}">Ver desafio →</button></div>
       </article>`;
   };
@@ -1150,17 +1169,25 @@ function renderChallengeDetail(c) {
   const dates = challengeDates(c);
   const pad = (challengeWeekday(c.start) + 6) % 7;
   const cells = dates.map((d) => {
-    const scheduled = c.weekdays.includes(challengeWeekday(d));
+    const onDay = challengeOnDay(c, d);
+    const due = challengeDueHabits(c, d);
     const doneN = challengeDoneCount(c, d);
+    const weekMarks = challengeWeeklyHabits(c).filter((h) => (c.log[d] || {})[h.id]).length;
     let cls = "rest";
-    if (scheduled) {
+    if (onDay) {
       if (d > iso) cls = "future";
+      else if (!due.length) cls = weekMarks ? "week" : "free";   // dia sem hábito vencendo
       else if (challengeDayPerfect(c, d)) cls = "full";
       else if (doneN) cls = "partial";
       else cls = d === iso ? "open" : "miss";
     }
-    const clickable = scheduled && d <= iso;
-    const label = `${formatShortDate(d)}: ${scheduled ? (d > iso ? "ainda não chegou" : `${doneN} de ${c.habits.length} hábitos`) : "folga"}${c.notes[d] ? " · tem anotação" : ""}`;
+    const clickable = onDay && d <= iso;
+    const dayInfo = !onDay ? "folga"
+      : d > iso ? "ainda não chegou"
+      : due.length ? `${doneN} de ${due.length} ${due.length === 1 ? "hábito" : "hábitos"}`
+      : weekMarks ? plural(weekMarks, "hábito da semana", "hábitos da semana") + " marcado"
+      : "nada vencia neste dia";
+    const label = `${formatShortDate(d)}: ${dayInfo}${c.notes[d] ? " · tem anotação" : ""}`;
     return `<button type="button" class="ch-cell ${cls}${d === iso ? " today" : ""}${d === sel ? " selected" : ""}${c.notes[d] ? " noted" : ""}" ${clickable ? `data-ch="day" data-day="${d}"` : "disabled"} title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${Number(d.slice(8))}</button>`;
   });
   const selDue = challengeDueHabits(c, sel);
@@ -1178,9 +1205,11 @@ function renderChallengeDetail(c) {
     </article>
     ${status !== "upcoming" ? `
       <div class="ch-stats">
-        <div><span>Sequência</span><strong>${stats.streak ? `🔥 ${stats.streak}` : "—"}</strong><small>${stats.streak === 1 ? "dia seguido" : "dias seguidos"}</small></div>
-        <div><span>Melhor</span><strong>${stats.bestStreak || "—"}</strong><small>maior sequência</small></div>
-        <div><span>Cumpridos</span><strong>${stats.perfectDays}<em>/${stats.countedDays}</em></strong><small>dias com tudo feito</small></div>
+        ${stats.scheduledTotal ? `
+          <div><span>Sequência</span><strong>${stats.streak ? `🔥 ${stats.streak}` : "—"}</strong><small>${stats.streak === 1 ? "dia seguido" : "dias seguidos"}</small></div>
+          <div><span>Melhor</span><strong>${stats.bestStreak || "—"}</strong><small>maior sequência</small></div>
+          <div><span>Cumpridos</span><strong>${stats.perfectDays}<em>/${stats.countedDays}</em></strong><small>dias com tudo feito</small></div>` : ""}
+        ${stats.hasWeekly ? `<div><span>Semanas</span><strong>${stats.weeklyMet}<em>/${stats.weeklyTotal}</em></strong><small>na meta da semana</small></div>` : ""}
         <div><span>Hábitos</span><strong>${stats.rate}%</strong><small>do que foi marcado</small></div>
       </div>` : ""}
     <div class="ch-detail-grid">
@@ -1197,10 +1226,10 @@ function renderChallengeDetail(c) {
         <h3 class="ch-h3">O período <small>toque num dia para marcar ou escrever</small></h3>
         <div class="ch-cal-head">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<span>${CHALLENGE_WEEKDAYS[d].slice(0, 1)}</span>`).join("")}</div>
         <div class="ch-cal">${"<span></span>".repeat(pad)}${cells.join("")}</div>
-        <div class="ch-legend"><span><i class="full"></i>cumprido</span><span><i class="partial"></i>em parte</span><span><i class="miss"></i>não feito</span><span><i class="rest"></i>folga</span></div>
+        <div class="ch-legend"><span><i class="full"></i>cumprido</span><span><i class="partial"></i>em parte</span><span><i class="miss"></i>não feito</span>${stats.hasWeekly ? `<span><i class="week"></i>hábito da semana</span>` : ""}<span><i class="rest"></i>folga</span></div>
       </section>
     </div>
-    ${status !== "upcoming" && stats.countedDays ? `
+    ${status !== "upcoming" && (stats.countedDays || stats.weeklyTotal) ? `
       <section class="ch-panel" style="--ch:${area.color}">
         <h3 class="ch-h3">Cada hábito</h3>
         <ul class="ch-bars">${stats.habitRates.map((r) => {
@@ -1223,7 +1252,7 @@ function renderChallengeDetail(c) {
     ${status === "finished" ? `
       <section class="ch-panel ch-reflection" style="--ch:${area.color}">
         <h3 class="ch-h3">Como foi o desafio?</h3>
-        <p class="ch-muted">${stats.perfectDays} de ${stats.countedDays} dias cumpridos · ${stats.rate}% dos hábitos · melhor sequência de ${plural(stats.bestStreak, "dia", "dias")}${c.goals.length ? ` · ${c.goals.filter((g) => g.done).length} de ${plural(c.goals.length, "meta", "metas")}` : ""}.</p>
+        <p class="ch-muted">${stats.scheduledTotal ? `${stats.perfectDays} de ${stats.countedDays} dias cumpridos · ` : ""}${stats.hasWeekly ? `${stats.weeklyMet} de ${plural(stats.weeklyTotal, "semana", "semanas")} na meta · ` : ""}${stats.rate}% dos hábitos${stats.scheduledTotal ? ` · melhor sequência de ${plural(stats.bestStreak, "dia", "dias")}` : ""}${c.goals.length ? ` · ${c.goals.filter((g) => g.done).length} de ${plural(c.goals.length, "meta", "metas")}` : ""}.</p>
         <textarea rows="4" maxlength="3000" data-ch-reflection="${escapeHtml(c.id)}" placeholder="O que mudou em você? O que quer levar daqui para frente?">${escapeHtml(c.reflection)}</textarea>
       </section>` : ""}
     ${noteList.length ? `
@@ -1369,7 +1398,7 @@ function buildChallengePushReminders(now) {
     for (let i = 0; i < 7; i++) {
       const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
       const iso = toIsoDate(day);
-      if (!challengeOnDay(c, iso)) continue;
+      if (challengeStatus(c, iso) !== "active" || !challengeOnDay(c, iso)) continue;
       const fireAt = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hh, mm);
       if (fireAt.getTime() <= now.getTime()) continue;
       const missing = challengeDueHabits(c, iso).filter((h) => !(c.log[iso] || {})[h.id]).map((h) => h.title)
@@ -1426,7 +1455,7 @@ function initChallenges() {
       if (!confirm(`Encerrar "${c.title}" hoje? O que foi marcado fica guardado e você pode escrever como foi.`)) return;
       c.endedAt = today();
       // Encerrar hoje conta hoje como último dia; sem nada marcado, termina ontem.
-      if (!challengeDoneCount(c, c.endedAt) && c.endedAt > c.start) c.endedAt = challengeAddDays(c.endedAt, -1);
+      if (!Object.keys(c.log[c.endedAt] || {}).length && c.endedAt > c.start) c.endedAt = challengeAddDays(c.endedAt, -1);
       saveChallenges();
       return renderChallenges();
     }

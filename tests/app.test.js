@@ -562,3 +562,86 @@ test("Desafios: hábitos semanais e em dias certos não estragam o dia nem a seq
     app.close();
   }
 });
+
+test("Desafios: dia sem hábito vencendo não é 'não feito', e o semanal entra na conta", async () => {
+  const soSemanal = {
+    id: "w1", title: "Só semanal", area: "geral", start: isoOffset(-20), end: isoOffset(40), weekdays: [0, 1, 2, 3, 4, 5, 6],
+    habits: [{ id: "g", title: "Academia", freq: "weekly", times: 3 }], goals: [], notes: {},
+    log: Object.fromEntries([-20, -18, -16, -13, -11, -9].map((n) => [isoOffset(n), { g: true }]))
+  };
+  const uteis = {
+    id: "w2", title: "Leitura útil", area: "mente", start: isoOffset(-20), end: isoOffset(40), weekdays: [0, 1, 2, 3, 4, 5, 6],
+    habits: [{ id: "l", title: "Ler", freq: "weekdays", days: [1, 2, 3, 4, 5] }], goals: [], notes: {}, log: {}
+  };
+  const cloud = new Map([["users/A/ritmo_state/1", { data: { tasks: [], user_buckets: [], preferences: {}, portraits: {}, challenges: [soSemanal, uteis] } }]]);
+  const app = await loadApp({ cloud });
+  try {
+    await app.login("A", 500);
+    const s = app.state;
+    const doc = app.document;
+    const byId = (id) => s.challengeState.find((c) => c.id === id);
+
+    // Desafio só com hábitos semanais: o aproveitamento não pode ser 0%.
+    const stats = s.challengeStats(byId("w1"));
+    assert.equal(stats.countedDays, 0, "não há dia com hábito vencendo");
+    assert.ok(stats.rate > 0, "as semanas contam no aproveitamento");
+    assert.equal(stats.weeklyMet, 2);
+
+    s.currentView = "challenges";
+    s.render();
+    doc.querySelector('#challengeSection [data-ch="open"][data-id="w1"]').click();
+    const cells = [...doc.querySelectorAll("#challengeSection .ch-cell")];
+    assert.ok(!cells.some((c) => c.className.includes("miss")), "nenhum dia vira vermelho de 'não feito'");
+    assert.ok(cells.some((c) => c.className.includes("week")), "dia com hábito da semana marcado aparece");
+    assert.ok(cells.filter((c) => !c.disabled).length > 0, "dá para abrir os dias já passados");
+    assert.ok([...doc.querySelectorAll("#challengeSection .ch-h3")].some((h) => h.textContent.includes("Cada hábito")), "mostra o painel por hábito");
+
+    // Hábito só de segunda a sexta: sábado e domingo não são 'não feito'.
+    doc.querySelector('#challengeSection [data-ch="back"]').click();
+    doc.querySelector('#challengeSection [data-ch="open"][data-id="w2"]').click();
+    const c2 = byId("w2");
+    const sabado = [...Array(20).keys()].map((i) => isoOffset(-20 + i)).find((d) => new Date(d + "T12:00:00").getDay() === 6);
+    assert.equal(s.challengeDueHabits(c2, sabado).length, 0);
+    const celulaSab = [...doc.querySelectorAll("#challengeSection .ch-cell")].find((c) => c.dataset.day === sabado);
+    assert.ok(celulaSab && !celulaSab.className.includes("miss"), "sábado sem hábito não conta como falha");
+    assert.match(celulaSab.getAttribute("title"), /nada vencia neste dia/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Desafios: meta semanal cabe na semana, encerrar guarda o dia e não sobra lembrete", async () => {
+  // Cinco dias da semana, sempre incluindo hoje (o teste roda em qualquer dia).
+  const semana = [0, 1, 2, 3, 4].map((n) => (new Date().getDay() + n) % 7).sort();
+  const challenge = {
+    id: "e1", title: "Academia", area: "saude", start: isoOffset(-10), end: isoOffset(40), weekdays: semana,
+    habits: [{ id: "a", title: "Academia", freq: "weekly", times: 7 }], goals: [], notes: {}, log: {}, reminder: "23:58"
+  };
+  const cloud = new Map([["users/A/ritmo_state/1", { data: { tasks: [], user_buckets: [], preferences: {}, portraits: {}, challenges: [challenge] } }]]);
+  const app = await loadApp({ cloud });
+  try {
+    await app.login("A", 500);
+    const s = app.state;
+    const c = () => s.challengeState[0];
+    assert.equal(c().habits[0].times, 5, "7× por semana num desafio de 5 dias úteis vira 5×");
+
+    // Marcar hoje tira o "precisa ser hoje" (não dá para marcar duas vezes).
+    const iso = isoOffset(0);
+    assert.equal(s.challengeWeeklyUrgent(c(), c().habits[0], iso), true);
+    c().log[iso] = { a: true };
+    assert.equal(s.challengeWeeklyUrgent(c(), c().habits[0], iso), false, "já marcado hoje não fica cobrando");
+
+      // Encerrar hoje mantém o dia (a marcação de hoje é só semanal) e cancela o lembrete.
+    s.currentView = "challenges";
+      s.render();
+    app.document.querySelector('#challengeSection [data-ch="open"]').click();
+    app.document.querySelector('#challengeSection [data-ch="end"]').click();
+    assert.equal(c().endedAt, iso, "o dia de hoje continua dentro do desafio");
+    assert.equal(s.challengeWeeklyDone(c(), c().habits[0], iso), 1, "a marcação de hoje não se perde");
+    assert.deepEqual(Array.from(s.buildChallengePushReminders(new Date())), [], "desafio encerrado não manda lembrete");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
