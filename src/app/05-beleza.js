@@ -15,6 +15,10 @@ const PERFUME_FORMATS = [["frasco", "Frasco"], ["decant", "Decant"], ["amostra",
 const TRIAL_DAYS = 28;
 const SHOPPING_CATEGORIES = ["Skin care", "Cabelo", "Corpo", "Maquiagem", "Perfume", "Unhas", "Outro"];
 const TRIAL_METRICS = [["oil", "Oleosidade"], ["irritation", "Irritação"], ["breakouts", "Espinhas"]];
+// Teste de cabelo: registro por lavagem. O terceiro valor diz se nota alta é
+// boa (1) ou ruim (-1), para a comparação com o "antes".
+const HAIR_TRIAL_METRICS = [["shine", "Brilho", 1], ["softness", "Maciez", 1], ["definition", "Definição", 1], ["frizz", "Frizz", -1], ["rootOil", "Oleosidade na raiz", -1]];
+const HAIR_TRIAL_WASHES = 8;
 let beautyTab = "routine";
 let beautyEditingRoutine = false;
 let beautyEditingProductId = null;
@@ -100,18 +104,34 @@ function normalizeBeauty(raw) {
       createdAt: num(p && p.createdAt) || Date.now()
     })).filter((p) => p.name),
     trials: (Array.isArray(raw.trials) ? raw.trials : []).map((t) => {
+      // kind: "skin" (diário, 28 dias) ou "hair" (por lavagem). Testes antigos
+      // não tinham o campo e eram todos de pele.
+      const kind = t && t.kind === "hair" ? "hair" : "skin";
+      const metrics = kind === "hair" ? HAIR_TRIAL_METRICS : TRIAL_METRICS;
+      const scores = (e) => {
+        const out = {};
+        metrics.forEach(([key]) => { const v = Math.round(num(e && e[key])); if (v >= 1 && v <= 5) out[key] = v; });
+        return out;
+      };
       const entries = {};
       Object.entries(t && t.entries && typeof t.entries === "object" ? t.entries : {}).forEach(([date, e]) => {
         if (!isoDate(date) || !e) return;
-        entries[date] = {};
-        TRIAL_METRICS.forEach(([key]) => { const v = Math.round(num(e[key])); if (v >= 1 && v <= 5) entries[date][key] = v; });
+        entries[date] = scores(e);
+        if (kind === "hair") {
+          const lasted = Math.round(num(e.lasted));
+          if (lasted >= 1 && lasted <= 7) entries[date].lasted = lasted;
+          if (e.note) entries[date].note = str(e.note, 200);
+        }
       });
       return {
         id: str(t && t.id, 80) || makeId(),
         productId: str(t && t.productId, 80),
+        kind,
         startDate: isoDate(t && t.startDate) || today(),
+        baseline: kind === "hair" ? scores(t && t.baseline) : {},
         entries,
-        decision: oneOf(t && t.decision, ["", "fica", "sai"], "")
+        decision: oneOf(t && t.decision, ["", "fica", "sai"], ""),
+        verdict: str(t && t.verdict, 300)
       };
     }).filter((t) => t.productId),
     perfumes: (Array.isArray(raw.perfumes) ? raw.perfumes : []).map((p) => ({
@@ -412,6 +432,14 @@ function renderBeautyHair() {
         <button type="submit" class="primary-button beauty-primary">Salvar depilação</button>
       </form>
     </div>
+    ${beautyState.trials.filter((t) => t.kind === "hair" && !t.decision).map((t) => {
+      const washes = hairTrialWashes(t);
+      const washedToday = washes.includes(iso);
+      return `<article class="beauty-card hair-trial-mini">
+        <div><strong>🧪 Em teste: ${escapeHtml(beautyProductName(t.productId))}</strong><small>${washes.length ? `Lavagem ${Math.min(washes.length, HAIR_TRIAL_WASHES)} de ${HAIR_TRIAL_WASHES}` : "Ainda sem lavagem"}${washedToday ? " · a de hoje já foi registrada" : ""}</small></div>
+        <button type="button" class="${washedToday ? "secondary-button" : "primary-button beauty-primary"}" data-beauty-goto="trials">${washedToday ? "Ver teste" : "Registrar lavagem"}</button>
+      </article>`;
+    }).join("")}
     <section class="beauty-group beauty-hair-products">
       <div class="beauty-panel-head"><div><h3 class="beauty-group-title">Produtos de cabelo no armário</h3><p class="beauty-muted">Shampoos, máscaras, óleos e finalizadores ficam junto dos demais produtos.</p></div><button type="button" class="primary-button beauty-primary" data-beauty-action="new-hair-product">+ Produto de cabelo</button></div>
       ${hairProducts.length ? `<div class="beauty-cards">${hairProducts.map((p) => `<article class="beauty-card beauty-item"><div class="beauty-item-top"><div class="beauty-item-name"><strong>${escapeHtml(p.name)}</strong>${p.brand ? `<small>${escapeHtml(p.brand)}</small>` : ""}</div><button type="button" class="beauty-link" data-beauty-edit-product="${escapeHtml(p.id)}">Editar</button></div><div class="beauty-chips">${beautyExpiryChip(p)}${p.active ? `<span class="beauty-chip">${escapeHtml(p.active)}</span>` : ""}</div><div class="beauty-item-foot"><div class="beauty-seg" role="group" aria-label="Quanto resta de ${escapeHtml(p.name)}">${BEAUTY_LEVELS.map(([key, label]) => `<button type="button" data-beauty-level="${key}" data-product-id="${escapeHtml(p.id)}" aria-pressed="${p.level === key}">${label}</button>`).join("")}</div>${p.openedAt ? "" : `<button type="button" class="beauty-link" data-beauty-opened="${escapeHtml(p.id)}">Abri hoje</button>`}</div></article>`).join("")}</div>` : `<div class="beauty-empty"><strong>Nenhum produto de cabelo cadastrado</strong><p>Adicione shampoo, máscara, óleo, creme ou outro produto pela opção acima.</p></div>`}
@@ -536,6 +564,7 @@ function renderBeautyTrials() {
   const testable = beautyState.products.filter((p) => !active.some((t) => t.productId === p.id));
 
   const trialCard = (t) => {
+    if (t.kind === "hair") return hairTrialCard(t);
     const day = Math.floor((beautyDateFromIso(iso) - beautyDateFromIso(t.startDate)) / 86400000) + 1;
     const entry = t.entries[iso] || {};
     const weeks = [0, 1, 2, 3].map((w) => {
@@ -582,15 +611,17 @@ function renderBeautyTrials() {
 
   return `
     <div class="beauty-panel-head">
-      <div><h2>Teste de produto novo</h2><p>4 semanas de registro rápido para decidir com base no que aconteceu, e não na memória.</p></div>
+      <div><h2>Teste de produto novo</h2><p>Decida com base no que aconteceu, e não na memória. Pele: registro diário por 4 semanas. Cabelo: notas a cada lavagem, comparadas com o antes.</p></div>
     </div>
     <article class="beauty-card beauty-inline-form">
       ${testable.length ? `
         <label>Produto
-          <select id="beautyTrialProduct">${testable.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name + (p.brand ? " · " + p.brand : ""))}</option>`).join("")}</select>
+          <select id="beautyTrialProduct">${testable.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml((p.category === "Cabelo" ? "💇 " : "") + p.name + (p.brand ? " · " + p.brand : ""))}</option>`).join("")}</select>
         </label>
-        <button type="button" class="primary-button beauty-primary" data-beauty-action="start-trial">Começar teste hoje</button>`
+        <button type="button" class="primary-button beauty-primary" data-beauty-action="start-trial">Começar teste hoje</button>
+        <p class="beauty-muted beauty-trial-kinds">Pele: registro diário por 4 semanas. Cabelo (💇, categoria Cabelo no Armário): registro a cada lavagem, por ${HAIR_TRIAL_WASHES} lavagens, comparando com o cabelo antes do produto.</p>`
         : `<p class="beauty-muted">Cadastre o produto no Armário para começar um teste.</p>`}
+      <button type="button" class="beauty-link" data-beauty-action="new-hair-product">+ Cadastrar produto de cabelo</button>
     </article>
     ${active.map(trialCard).join("")}
     ${finished.length ? `
@@ -598,10 +629,106 @@ function renderBeautyTrials() {
         <h3 class="beauty-group-title">Testes concluídos</h3>
         <ul class="beauty-list">${finished.map((t) => `
           <li class="beauty-list-row">
-            <div><strong>${escapeHtml(beautyProductName(t.productId))}</strong><small>Começou em ${escapeHtml(formatDateWithYear(t.startDate))} · ${Object.keys(t.entries).length} registros</small></div>
+            <div><strong>${t.kind === "hair" ? "💇 " : ""}${escapeHtml(beautyProductName(t.productId))}</strong><small>Começou em ${escapeHtml(formatDateWithYear(t.startDate))} · ${t.kind === "hair" ? hairTrialWashes(t).length + (hairTrialWashes(t).length === 1 ? " lavagem" : " lavagens") + escapeHtml(hairTrialSummary(t)) : Object.keys(t.entries).length + " registros"}</small>${t.verdict ? `<small class="beauty-trial-verdict">“${escapeHtml(t.verdict)}”</small>` : ""}</div>
             <span class="beauty-chip ${t.decision === "fica" ? "ok" : "danger"}">${t.decision === "fica" ? "Ficou" : "Não ficou"}</span>
           </li>`).join("")}</ul>
       </section>` : ""}`;
+}
+
+// ---- Teste de produto de cabelo ----
+function hairTrialWashes(t) {
+  return Object.keys(t.entries).filter((d) => HAIR_TRIAL_METRICS.some(([k]) => t.entries[d][k])).sort();
+}
+function hairTrialAverage(t, dates, key) {
+  const values = dates.map((d) => t.entries[d][key]).filter(Boolean);
+  return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+}
+// Comparação com o "antes": positivo = melhorou, negativo = piorou (já
+// considerando se nota alta é boa ou ruim no critério).
+function hairTrialDelta(t, key, dir) {
+  const before = t.baseline[key];
+  const after = hairTrialAverage(t, hairTrialWashes(t), key);
+  if (!before || after == null) return null;
+  return (after - before) * dir;
+}
+function hairTrialSummary(t) {
+  const better = HAIR_TRIAL_METRICS.filter(([k, , dir]) => (hairTrialDelta(t, k, dir) || 0) >= 0.5).map(([, label]) => label.toLowerCase());
+  const worse = HAIR_TRIAL_METRICS.filter(([k, , dir]) => (hairTrialDelta(t, k, dir) || 0) <= -0.5).map(([, label]) => label.toLowerCase());
+  const parts = [];
+  if (better.length) parts.push("melhorou " + better.join(", "));
+  if (worse.length) parts.push("piorou " + worse.join(", "));
+  return parts.length ? " · " + parts.join("; ") : "";
+}
+function hairTrialCard(t) {
+  const iso = today();
+  const washes = hairTrialWashes(t);
+  const washedToday = washes.includes(iso);
+  const count = washes.length;
+  const entry = t.entries[iso] || {};
+  const hasBaseline = HAIR_TRIAL_METRICS.some(([k]) => t.baseline[k]);
+  const lastPast = [...washes].reverse().find((d) => d < iso) || "";
+  const firstHalf = washes.slice(0, HAIR_TRIAL_WASHES / 2);
+  const secondHalf = washes.slice(HAIR_TRIAL_WASHES / 2);
+  const fmt = (v) => (v == null ? "–" : v.toFixed(1).replace(".", ","));
+  const scaleRow = (key, label, attr, current) => `
+    <div class="beauty-scale-row">
+      <span>${label}</span>
+      <div class="beauty-scale" role="group" aria-label="${label}">
+        ${[1, 2, 3, 4, 5].map((v) => `<button type="button" ${attr} data-metric="${key}" data-value="${v}" aria-pressed="${current[key] === v}">${v}</button>`).join("")}
+      </div>
+    </div>`;
+  const lastedAvg = hairTrialAverage(t, washes, "lasted");
+  const trend = (key, dir) => {
+    const delta = hairTrialDelta(t, key, dir);
+    if (delta == null) return "–";
+    return delta >= 0.5 ? `<span class="hair-trend up">▲ melhor</span>` : delta <= -0.5 ? `<span class="hair-trend down">▼ pior</span>` : `<span class="hair-trend same">= igual</span>`;
+  };
+  const summary = hairTrialSummary(t);
+  return `<article class="beauty-card beauty-trial hair-trial">
+    <header class="beauty-card-head">
+      <h3>💇 ${escapeHtml(beautyProductName(t.productId))}</h3>
+      <span class="beauty-progress">${count ? `Lavagem ${Math.min(count, HAIR_TRIAL_WASHES)} de ${HAIR_TRIAL_WASHES}` : "Ainda sem lavagem"}</span>
+    </header>
+    ${!count ? `
+      <div class="beauty-trial-today hair-baseline">
+        <p class="beauty-muted"><strong>Antes de começar:</strong> como está seu cabelo sem o produto? (1 = pouco, 5 = muito)</p>
+        ${HAIR_TRIAL_METRICS.map(([key, label]) => scaleRow(key, label, `data-trial-baseline="${escapeHtml(t.id)}"`, t.baseline)).join("")}
+      </div>` : ""}
+    <div class="beauty-trial-today">
+      <p class="beauty-muted">${washedToday ? "Lavagem de hoje registrada. Ajuste se quiser." : hasBaseline || count ? "Lavou com o produto hoje? Dê as notas depois de secar (1 = pouco, 5 = muito)." : "Depois da primeira lavagem com o produto, dê as notas aqui (1 = pouco, 5 = muito)."}</p>
+      ${HAIR_TRIAL_METRICS.map(([key, label]) => scaleRow(key, label, `data-trial="${escapeHtml(t.id)}"`, entry)).join("")}
+      ${washedToday ? `<label class="hair-trial-field">Como usou (opcional)
+        <input type="text" maxlength="200" data-trial-note="${escapeHtml(t.id)}" value="${escapeHtml(entry.note || "")}" placeholder="Ex.: com leave-in, secagem natural, fitagem" />
+      </label>` : ""}
+    </div>
+    ${lastPast ? `
+      <div class="beauty-scale-row hair-lasted">
+        <span>Quantos dias o cabelo ficou bom depois da lavagem de ${escapeHtml(formatShortDate(lastPast))}?</span>
+        <div class="beauty-scale" role="group" aria-label="Dias que durou">
+          ${[1, 2, 3, 4, 5, 6, 7].map((v) => `<button type="button" data-trial-lasted="${escapeHtml(t.id)}" data-date="${lastPast}" data-value="${v}" aria-pressed="${t.entries[lastPast].lasted === v}">${v === 7 ? "7+" : v}</button>`).join("")}
+        </div>
+      </div>` : ""}
+    <div class="beauty-table-wrap">
+      <table class="beauty-table">
+        <thead><tr><th scope="col">Média</th><th scope="col">Antes</th><th scope="col">Lav. 1–4</th><th scope="col">Lav. 5–8</th><th scope="col">Resultado</th></tr></thead>
+        <tbody>${HAIR_TRIAL_METRICS.map(([key, label, dir]) => `<tr><th scope="row">${label}${dir < 0 ? " <small>(menos é melhor)</small>" : ""}</th><td>${t.baseline[key] || "–"}</td><td>${fmt(hairTrialAverage(t, firstHalf, key))}</td><td>${fmt(hairTrialAverage(t, secondHalf, key))}</td><td>${trend(key, dir)}</td></tr>`).join("")}
+        <tr><th scope="row">Dias bom depois de lavar</th><td>–</td><td>${fmt(hairTrialAverage(t, firstHalf, "lasted"))}</td><td>${fmt(hairTrialAverage(t, secondHalf, "lasted"))}</td><td>${lastedAvg == null ? "–" : fmt(lastedAvg) + " em média"}</td></tr></tbody>
+      </table>
+    </div>
+    ${count ? `<details class="hair-trial-history"><summary>Lavagens registradas (${count})</summary><ul>${[...washes].reverse().map((d) => {
+      const e = t.entries[d];
+      return `<li><strong>${escapeHtml(formatShortDate(d))}</strong> ${HAIR_TRIAL_METRICS.filter(([k]) => e[k]).map(([k, label]) => `${escapeHtml(label.split(" ")[0])} ${e[k]}`).join(" · ")}${e.lasted ? ` · durou ${e.lasted === 7 ? "7+" : e.lasted} ${e.lasted === 1 ? "dia" : "dias"}` : ""}${e.note ? `<small>${escapeHtml(e.note)}</small>` : ""}</li>`;
+    }).join("")}</ul></details>` : ""}
+    <div class="beauty-trial-actions">
+      ${count >= HAIR_TRIAL_WASHES ? `<p class="beauty-muted">As ${HAIR_TRIAL_WASHES} lavagens terminaram${summary ? ": " + escapeHtml(summary.slice(3)) : ""}. O produto fica?</p>` : ""}
+      <label class="hair-trial-field">Veredito (opcional)
+        <input type="text" maxlength="300" data-trial-verdict="${escapeHtml(t.id)}" value="${escapeHtml(t.verdict)}" placeholder="Ex.: ótimo no day-after, pesa na raiz" />
+      </label>
+      <button type="button" class="secondary-button" data-trial-decide="${escapeHtml(t.id)}" data-decision="fica">Fica na rotina</button>
+      <button type="button" class="secondary-button" data-trial-decide="${escapeHtml(t.id)}" data-decision="sai">Não ficou</button>
+      <button type="button" class="beauty-link danger" data-trial-remove="${escapeHtml(t.id)}">Cancelar teste</button>
+    </div>
+  </article>`;
 }
 
 function renderBeautyPerfumes() {
@@ -1035,7 +1162,10 @@ function initBeautyEvents() {
     if (d.beautyAction === "start-trial") {
       const productId = $("#beautyTrialProduct")?.value;
       if (!productId) return;
-      beautyState.trials.push({ id: makeId(), productId, startDate: today(), entries: {}, decision: "" });
+      const product = beautyState.products.find((p) => p.id === productId);
+      const kind = product && product.category === "Cabelo" ? "hair" : "skin";
+      beautyState.trials.push({ id: makeId(), productId, kind, startDate: today(), baseline: {}, entries: {}, decision: "", verdict: "" });
+      if (kind === "hair") showToast("Teste de cabelo criado. Antes de usar, dê as notas de como o cabelo está hoje.");
       saveBeauty();
       return renderBeauty();
     }
@@ -1100,6 +1230,7 @@ function initBeautyEvents() {
       return;
     }
 
+    if (d.beautyGoto) { beautyTab = d.beautyGoto; return renderBeauty(); }
     if (d.trial) {
       const t = beautyState.trials.find((x) => x.id === d.trial);
       if (!t) return;
@@ -1107,6 +1238,34 @@ function initBeautyEvents() {
       const entry = t.entries[iso] = { ...(t.entries[iso] || {}) };
       const value = Number(d.value);
       if (entry[d.metric] === value) delete entry[d.metric]; else entry[d.metric] = value;
+      if (t.kind === "hair") {
+        // Registrar a lavagem também marca "Lavar cabelo" no dia.
+        if (HAIR_TRIAL_METRICS.some(([k]) => entry[k])) {
+          const done = new Set(beautyState.hairLog[iso] || []);
+          done.add("Lavar cabelo");
+          beautyState.hairLog[iso] = [...done];
+        } else if (!entry.note && !entry.lasted) {
+          delete t.entries[iso];
+        }
+      }
+      saveBeauty();
+      return renderBeauty();
+    }
+    if (d.trialBaseline) {
+      const t = beautyState.trials.find((x) => x.id === d.trialBaseline);
+      if (!t) return;
+      const value = Number(d.value);
+      t.baseline = { ...t.baseline };
+      if (t.baseline[d.metric] === value) delete t.baseline[d.metric]; else t.baseline[d.metric] = value;
+      saveBeauty();
+      return renderBeauty();
+    }
+    if (d.trialLasted) {
+      const t = beautyState.trials.find((x) => x.id === d.trialLasted);
+      const entry = t && t.entries[d.date];
+      if (!entry) return;
+      const value = Number(d.value);
+      if (entry.lasted === value) delete entry.lasted; else entry.lasted = value;
       saveBeauty();
       return renderBeauty();
     }
@@ -1208,6 +1367,17 @@ function initBeautyEvents() {
   panel.addEventListener("change", (event) => {
     const el = event.target;
     if (el.dataset.shopCheck) return beautyShoppingToggle(el.dataset.shopCheck, el.checked);
+    if (el.dataset.trialNote || el.dataset.trialVerdict) {
+      const t = beautyState.trials.find((x) => x.id === (el.dataset.trialNote || el.dataset.trialVerdict));
+      if (!t) return;
+      const value = el.value.trim();
+      if (el.dataset.trialVerdict) t.verdict = value.slice(0, 300);
+      else if (t.entries[today()]) {
+        if (value) t.entries[today()].note = value.slice(0, 200); else delete t.entries[today()].note;
+      }
+      saveBeauty();
+      return showToast(el.dataset.trialVerdict ? "Veredito salvo" : "Anotação da lavagem salva");
+    }
     if (el.dataset.beautyHairCare) {
       const iso = today();
       const done = new Set(beautyState.hairLog[iso] || []);

@@ -880,3 +880,87 @@ test("Estudos · Hoje: começar tema da prova, registrar questões, reta final e
     app.close();
   }
 });
+
+test("Beleza: teste de produto de cabelo por lavagem, com antes, duração e veredito", async () => {
+  const cloud = new Map();
+  const app = await loadApp({ cloud });
+  let storage;
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    const now = new Date();
+    const iso = (o) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + o, 12).toISOString().slice(0, 10);
+    s.beautyState.products = [
+      { id: "p1", name: "Máscara Cachos", brand: "Marca", category: "Cabelo", active: "", openedAt: "", paoMonths: 0, level: "cheio", price: 0, store: "", createdAt: 1 },
+      { id: "p2", name: "Sérum C", brand: "", category: "Sérum", active: "", openedAt: "", paoMonths: 0, level: "cheio", price: 0, store: "", createdAt: 2 }
+    ];
+    s.saveBeauty();
+    doc.querySelector('.nav-item[data-view="beauty"]').click();
+    doc.querySelector('[data-beauty-tab="trials"]').click();
+    const panel = doc.querySelector("#beautyPanel");
+    panel.querySelector("#beautyTrialProduct").value = "p1";
+    panel.querySelector('[data-beauty-action="start-trial"]').click();
+    const t = s.beautyState.trials[0];
+    assert.equal(t.kind, "hair");
+
+    // Antes: brilho 2, frizz 4. Lavagem de hoje: brilho 4, frizz 2.
+    const press = (sel) => doc.querySelector("#beautyPanel " + sel).click();
+    press('[data-trial-baseline][data-metric="shine"][data-value="2"]');
+    press('[data-trial-baseline][data-metric="frizz"][data-value="4"]');
+    press('[data-trial][data-metric="shine"][data-value="4"]');
+    press('[data-trial][data-metric="frizz"][data-value="2"]');
+    assert.deepEqual({ ...t.baseline }, { shine: 2, frizz: 4 });
+    assert.equal(t.entries[iso(0)].shine, 4);
+    assert.ok(s.beautyState.hairLog[iso(0)].includes("Lavar cabelo"), "lavagem marca o cuidado do dia");
+    const card = doc.querySelector("#beautyPanel .hair-trial");
+    assert.ok(card.textContent.includes("Lavagem 1 de 8"));
+    assert.equal(card.querySelectorAll(".hair-trend.up").length, 2, "brilho subiu e frizz caiu: os dois melhoraram");
+
+    const note = card.querySelector("[data-trial-note]");
+    note.value = "com leave-in";
+    note.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    assert.equal(t.entries[iso(0)].note, "com leave-in");
+
+    // Lavagem de ontem: pergunta quantos dias durou.
+    t.entries[iso(-1)] = { shine: 3 };
+    s.saveBeauty();
+    doc.querySelector('[data-beauty-tab="trials"]').click();
+    press(`[data-trial-lasted][data-date="${iso(-1)}"][data-value="3"]`);
+    assert.equal(t.entries[iso(-1)].lasted, 3);
+
+    // Cabelo & corpo mostra o teste em andamento.
+    doc.querySelector('[data-beauty-tab="hair"]').click();
+    assert.ok(doc.querySelector("#beautyPanel .hair-trial-mini").textContent.includes("Máscara Cachos"));
+
+    // Produto de pele continua no teste diário de antes.
+    doc.querySelector('[data-beauty-tab="trials"]').click();
+    doc.querySelector("#beautyPanel #beautyTrialProduct").value = "p2";
+    doc.querySelector('#beautyPanel [data-beauty-action="start-trial"]').click();
+    assert.equal(s.beautyState.trials[1].kind, "skin");
+
+    const verdict = doc.querySelector(`#beautyPanel [data-trial-verdict="${t.id}"]`);
+    verdict.value = "ótimo no day-after";
+    verdict.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    doc.querySelector(`#beautyPanel [data-trial-decide="${t.id}"][data-decision="fica"]`).click();
+    assert.equal(t.decision, "fica");
+    assert.ok(doc.querySelector("#beautyPanel").textContent.includes("ótimo no day-after"));
+    assert.deepEqual(app.errors, []);
+    storage = app.storageSnapshot();
+  } finally {
+    app.close();
+  }
+  // Recarregar mantém tipo, antes, duração e anotação.
+  const again = await loadApp({ cloud, storage });
+  try {
+    await again.login("A");
+    const t = again.state.beautyState.trials.find((x) => x.kind === "hair");
+    assert.ok(t, "teste de cabelo continua lá");
+    assert.equal(t.baseline.frizz, 4);
+    assert.equal(Object.values(t.entries).find((e) => e.lasted).lasted, 3);
+    assert.ok(Object.values(t.entries).some((e) => e.note === "com leave-in"));
+    assert.equal(t.verdict, "ótimo no day-after");
+  } finally {
+    again.close();
+  }
+});
