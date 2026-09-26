@@ -22,7 +22,7 @@
 import { AUTH_HEADERS, verifyFirebaseRequest } from "../_shared/firebaseAuth.ts";
 
 const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY") || "";
-const GROQ_MODEL = Deno.env.get("GROQ_MODEL") || "qwen/qwen3.6-27b";
+const GROQ_MODEL = Deno.env.get("GROQ_MODEL") || "qwen/qwen3.8-27b";
 
 const EDITAL_PROMPT = `Você é um analista especialista em concursos públicos e exames brasileiros, ajudando um candidato a transformar o edital em um plano de estudo pronto para uso.
 
