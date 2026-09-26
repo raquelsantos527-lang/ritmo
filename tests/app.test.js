@@ -964,3 +964,30 @@ test("Beleza: teste de produto de cabelo por lavagem, com antes, duração e ver
     again.close();
   }
 });
+
+test("Editais prontos: leis locais do TCE-SP viram tarefas com etapas de lei seca, sem duplicar", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("edital");
+    doc.querySelector('[data-edital-pack-local="pack-tcesp-2026-direito"]').click();
+    const local = s.EDITAL_PACKS[0].topics.filter((t) => t[0] === "Leis estaduais de SP");
+    assert.equal(local.length, 9);
+    const subject = s.studiesState.subjects.find((x) => x.name === "Leis estaduais de SP");
+    const tasks = s.studiesState.tasks.filter((t) => t.subject === subject.id);
+    assert.equal(tasks.length, 9, "uma tarefa por lei");
+    const lc = tasks.find((t) => t.title.startsWith("LC estadual 709/1993"));
+    assert.ok(lc.stages.conhecimento[0].text.includes("Ler a LC 709/1993"), "etapas próprias de lei seca");
+    assert.ok(lc.stages.solidificacao[0].text.includes("VUNESP"));
+    assert.equal(s.studiesState.tasks.length, 9, "só as leis locais");
+    assert.equal(s.studyLibState.exams.filter((e) => e.editalId === "pack-tcesp-2026-direito").length, 1, "prova agendada junto");
+    doc.querySelector('[data-edital-pack-local="pack-tcesp-2026-direito"]').click();
+    assert.equal(s.studiesState.tasks.length, 9, "de novo não duplica");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});

@@ -83,7 +83,7 @@ function createStudyPlan(exam, options) {
       studiesState.tasks.push({
         id: makeId(), title: topic.title, subject: subjectId, date: dates[i], done: false, createdAt: Date.now(),
         planId: plan.id, reviewTopicId: "",
-        stages: defaultStudyStages()
+        stages: editalTopicStages(topic.title)
       });
     }
     edital.topics[topic.index].added = true;

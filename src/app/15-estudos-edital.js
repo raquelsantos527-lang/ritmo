@@ -257,7 +257,7 @@ function addSelectedEditalTopics() {
     studiesState.tasks.push({
       id: makeId(), title: t.title, subject: subjectId, date: "", done: false,
       createdAt: Date.now(),
-      stages: defaultStudyStages()
+      stages: editalTopicStages(t.title)
     });
     added++;
   });

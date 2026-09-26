@@ -192,7 +192,7 @@ function startEditalTopic(editalId, index) {
   if (!topic) return;
   let task = studyTaskByTitle(topic.title);
   if (!task) {
-    task = { id: makeId(), title: topic.title, subject: ensureStudySubject(topic.subject), date: today(), done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", questions: [], stages: defaultStudyStages() };
+    task = { id: makeId(), title: topic.title, subject: ensureStudySubject(topic.subject), date: today(), done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", questions: [], stages: editalTopicStages(topic.title) };
     studiesState.tasks.push(task);
   } else {
     task.date = today();

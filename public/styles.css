@@ -2317,3 +2317,4 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .hair-trial-mini { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-color: #e3cdf0; background: #fcf8ff; }
 .hair-trial-mini strong { display: block; font-size: 13.5px; color: var(--b-ink); }
 .hair-trial-mini small { font-size: 12px; color: var(--b-muted); }
+.edital-pack-actions { display: flex; gap: 6px; flex-wrap: wrap; }

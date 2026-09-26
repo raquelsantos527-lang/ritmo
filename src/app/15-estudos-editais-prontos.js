@@ -10,6 +10,7 @@ const EDITAL_PACKS = [
     short: "TCE-SP",
     examName: "TCE-SP 2026 · Auditor de Controle Externo (Direito)",
     banca: "VUNESP",
+    localSubject: "Leis estaduais de SP",
     exam: { name: "TCE-SP · Auditor de Controle Externo (Direito)", board: "VUNESP", date: "2026-10-11", time: "08:00", place: "São Paulo" },
     summary: "Prova em 11/10/2026. Manhã: 80 questões (20 de conhecimentos gerais e 60 específicas). Tarde: prova escrita com 2 estudos de caso, 4 horas. Todas as leis e a jurisprudência com as atualizações até a publicação do edital.",
     topics: [
@@ -18,12 +19,29 @@ const EDITAL_PACKS = [
       ["Língua Portuguesa", "Pontuação, colocação pronominal e classes de palavras", "media", ""],
       ["Raciocínio Lógico", "Proposições, conectivos, quantificadores e negação", "media", ""],
       ["Raciocínio Lógico", "Argumentação e sequências numéricas ou figurais", "baixa", ""],
-      ["Ética Pública e Integridade", "Código de Ética de SP (Dec. 69.328/2025), Código de Ética do TCE-SP e Lei 12.813/2013", "media", ""],
-      ["Ética Pública e Integridade", "Integridade e compliance: UNCAC, OCDE e Plano Estadual (Dec. 67.683/2023)", "baixa", ""],
-      ["Legislação do TCE-SP", "LC estadual 709/1993, Regimento Interno e Instruções nº 1/2024 do TCE-SP", "alta", "Base do trabalho do auditor e do estudo de caso."],
-      ["Legislação do TCE-SP", "Sistemas de controle: arts. 70 a 75 da CF", "alta", ""],
-      ["Legislação do TCE-SP", "Lei 10.261/1968: deveres, proibições e responsabilidades", "media", ""],
-      ["Direito Constitucional", "Controle de constitucionalidade: difuso, concentrado e estadual", "alta", ""],
+      ["Ética Pública e Integridade", "Lei 12.813/2013: conflito de interesses e ética no serviço público", "media", ""],
+      ["Ética Pública e Integridade", "Integridade e compliance: UNCAC e princípios da OCDE nas contratações", "baixa", ""],
+      // Leis locais (estaduais de SP e normas do próprio TCE-SP), uma por assunto.
+      ["Leis estaduais de SP", "LC estadual 709/1993: Lei Orgânica do TCE-SP", "alta", "Base do trabalho do auditor e do estudo de caso.",
+        { k: ["Ler a LC 709/1993: competências, jurisdição e organização do Tribunal", "Ler a parte de julgamento de contas, sanções e recursos"], r: ["Mapa: tipos de processo, prazos e recursos"], s: ["Questões VUNESP sobre a Lei Orgânica do TCE-SP"] }],
+      ["Leis estaduais de SP", "Regimento Interno do TCE-SP", "media", "",
+        { k: ["Ler o Regimento Interno: composição, Tribunal Pleno, Câmaras e tramitação"], r: ["Resumo: o que é do Pleno e o que é das Câmaras"], s: ["Questões sobre o Regimento Interno"] }],
+      ["Leis estaduais de SP", "Instruções nº 1/2024 do TCE-SP", "media", "",
+        { k: ["Ler as Instruções nº 1/2024 do TCE-SP"], r: ["Tabela: o que cada órgão envia ao Tribunal e em que prazo"], s: ["Questões sobre as Instruções"] }],
+      ["Leis estaduais de SP", "Lei estadual 10.261/1968: deveres, proibições e responsabilidades do servidor", "media", "Estatuto dos servidores públicos civis de SP.",
+        { k: ["Ler os capítulos de deveres, proibições e responsabilidades da Lei 10.261/1968"], r: ["Lista: deveres × proibições × penalidades"], s: ["Questões sobre o Estatuto dos servidores de SP"] }],
+      ["Leis estaduais de SP", "Decreto estadual 69.328/2025: Código de Ética da Administração de SP", "media", "",
+        { k: ["Ler o Decreto 69.328/2025 (Código de Ética da Administração direta e autárquica)"], r: ["Resumo: deveres, vedações e comissões de ética"], s: ["Questões de ética pública"] }],
+      ["Leis estaduais de SP", "Código de Ética do TCE-SP", "media", "",
+        { k: ["Ler o Código de Ética do TCE-SP"], r: ["Comparar com o Código de Ética estadual: o que muda"], s: ["Questões de ética no TCE-SP"] }],
+      ["Leis estaduais de SP", "Decreto estadual 67.683/2023: Plano Estadual de Promoção de Integridade", "baixa", "",
+        { k: ["Ler o Decreto 67.683/2023"], r: ["Resumo: eixos e instrumentos do Plano de Integridade"], s: ["Questões de integridade e compliance"] }],
+      ["Leis estaduais de SP", "Lei estadual 10.177/1998: processo administrativo em SP", "media", "Cobrada junto com a Lei federal 9.784/1999.",
+        { k: ["Ler a Lei 10.177/1998 (processo administrativo estadual)"], r: ["Quadro comparativo: Lei 10.177/1998 × Lei 9.784/1999 (prazos, recursos, anulação)"], s: ["Questões de processo administrativo"] }],
+      ["Leis estaduais de SP", "Constituição de SP: controle de constitucionalidade estadual e controle externo", "media", "",
+        { k: ["Ler na Constituição de SP a fiscalização contábil e financeira e a ação direta no TJ-SP"], r: ["Resumo: legitimados, parâmetro e objeto da ADI estadual"], s: ["Questões de controle estadual e de controle externo em SP"] }],
+      ["Direito Constitucional", "Sistemas de controle: arts. 70 a 75 da CF", "alta", ""],
+      ["Direito Constitucional", "Controle de constitucionalidade: difuso e concentrado", "alta", ""],
       ["Direito Constitucional", "Fiscalização pelo Legislativo e Tribunais de Contas; MP de Contas", "alta", ""],
       ["Direito Constitucional", "Organização do Estado, repartição de competências e intervenção", "alta", ""],
       ["Direito Constitucional", "Administração Pública na CF: princípios, servidores, remuneração e previdência", "alta", ""],
@@ -37,7 +55,7 @@ const EDITAL_PACKS = [
       ["Direito Administrativo", "Organização administrativa, estatais (Lei 13.303/2016) e consórcios públicos", "media", ""],
       ["Direito Administrativo", "Servidores públicos: concurso, estabilidade, regime disciplinar, PAD e aposentadoria", "media", ""],
       ["Direito Administrativo", "Concessões, permissões e PPPs (Leis 8.987/1995 e 11.079/2004)", "media", ""],
-      ["Direito Administrativo", "Processo administrativo: Lei 9.784/1999 e Lei estadual 10.177/1998", "media", ""],
+      ["Direito Administrativo", "Processo administrativo federal: Lei 9.784/1999", "media", ""],
       ["Direito Administrativo", "Lei Anticorrupção (12.846/2013) e responsabilidade de prefeitos (DL 201/1967)", "media", ""],
       ["Direito Administrativo", "LINDB, LAI e LGPD na Administração", "media", ""],
       ["Direito Administrativo", "Poderes administrativos, poder de polícia e sanções", "media", ""],
@@ -169,6 +187,43 @@ const EDITAL_PACKS = [
   }
 ];
 
+// Etapas próprias de um tema (as leis locais têm "ler a lei seca", quadro e
+// questões); os demais temas nascem com os itens padrão.
+function editalTopicStages(title) {
+  const key = normalizeSearchText(title);
+  for (const pack of EDITAL_PACKS) {
+    const topic = pack.topics.find((t) => t[4] && normalizeSearchText(t[1]) === key);
+    if (topic) {
+      const items = (list) => list.map((text) => ({ text, done: false }));
+      return { conhecimento: items(topic[4].k), reconhecimento: items(topic[4].r), solidificacao: items(topic[4].s) };
+    }
+  }
+  return defaultStudyStages();
+}
+
+// Atalho: só as leis locais do edital viram tarefas, sem escolher uma a uma.
+function addEditalPackLocalLaws(packId) {
+  const pack = EDITAL_PACKS.find((p) => p.id === packId && p.localSubject);
+  if (!pack) return 0;
+  const edital = addEditalPack(packId);
+  let added = 0;
+  edital.topics.forEach((t) => {
+    if (t.subject !== pack.localSubject) return;
+    if (!studyTopicExists(t.subject, t.title)) {
+      studiesState.tasks.push({
+        id: makeId(), title: t.title, subject: ensureStudySubject(t.subject), date: "", done: false,
+        createdAt: Date.now(), planId: "", reviewTopicId: "", questions: [], stages: editalTopicStages(t.title)
+      });
+      added++;
+    }
+    t.added = true;
+  });
+  setActiveEdital(pack.id);
+  editalSelectedTopics.clear();
+  saveStudies();
+  return added;
+}
+
 function editalPackAdded(pack) {
   return studiesState.editalHistory.some((h) => h.id === pack.id);
 }
@@ -220,10 +275,21 @@ function renderEditalPacks() {
       return "<div class='edital-pack'>" +
         "<div><strong>" + escapeHtml(pack.examName) + "</strong>" +
         "<small>" + escapeHtml([pack.banca, when, pack.topics.length + " temas", high + " de prioridade alta"].join(" · ")) + "</small></div>" +
+        "<div class='edital-pack-actions'>" +
+        (pack.localSubject ? "<button type='button' class='secondary-button' data-edital-pack-local='" + pack.id + "'>⚖️ Só as leis de SP como tarefas</button>" : "") +
         "<button type='button' class='" + (added ? "secondary-button" : "primary-button") + "' data-edital-pack='" + pack.id + "'>" + (added ? "Abrir" : "＋ Adicionar") + "</button>" +
+        "</div>" +
         "</div>";
     }).join("") +
     "</div>";
+  wrap.querySelectorAll("[data-edital-pack-local]").forEach((btn) => btn.addEventListener("click", () => {
+    const added = addEditalPackLocalLaws(btn.dataset.editalPackLocal);
+    renderEditalPanel();
+    renderCalendar();
+    showToast(added
+      ? `${added} ${added === 1 ? "lei virou tarefa" : "leis viraram tarefas"} em "Leis estaduais de SP", com as 3 etapas.`
+      : "As leis de SP já estavam nas suas tarefas.");
+  }));
   wrap.querySelectorAll("[data-edital-pack]").forEach((btn) => btn.addEventListener("click", () => {
     const wasAdded = editalPackAdded(EDITAL_PACKS.find((p) => p.id === btn.dataset.editalPack));
     const active = addEditalPack(btn.dataset.editalPack);
