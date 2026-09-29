@@ -42,15 +42,6 @@
             <button class="nav-item challenge-nav" data-view="challenges"><span>🎯</span> <span class="nav-label">Desafios</span> <b class="count-badge hidden" id="challengeCount">0</b></button>
             <button class="nav-item vault-nav" data-view="vault"><span>🔐</span> <span class="nav-label">Senhas</span></button>
           </div>
-
-          <div class="nav-group">
-            <div class="nav-group-header">
-              <span class="nav-section-title">Minhas Listas</span>
-              <button class="add-list-btn" id="newListBtn" title="Criar nova lista" aria-label="Criar nova lista">+</button>
-            </div>
-            <div class="nav-sublist" id="customListsNav">
-            </div>
-          </div>
         </nav>
 
         <div class="sidebar-bottom">
@@ -153,7 +144,6 @@
             <div>
               <div class="heading-title-row">
                 <h2 id="listTitle">Prioridades de hoje</h2>
-                <button class="delete-list-btn hidden" id="deleteListBtn" title="Excluir esta lista">Excluir lista</button>
               </div>
               <p id="listSubtitle">Organize o essencial antes do urgente.</p>
             </div>
@@ -913,43 +903,6 @@
             <span></span>
             <button class="secondary-button" type="button" id="beautyPerfumeCancel">Cancelar</button>
             <button class="primary-button beauty-primary" type="submit">Salvar</button>
-          </div>
-        </form>
-      </section>
-    </div>
-
-    <div class="modal-backdrop hidden" id="listModalBackdrop">
-      <section class="task-modal list-modal" role="dialog" aria-modal="true" aria-labelledby="listModalTitle">
-        <div class="modal-header">
-          <h2 id="listModalTitle">Nova lista</h2>
-          <button class="icon-button" id="closeListModalBtn" aria-label="Fechar">×</button>
-        </div>
-        <form id="newListForm">
-          <label for="listEmojiInput">Ícone da lista
-            <div class="emoji-picker-container">
-              <input id="listEmojiInput" maxlength="4" value="📁" class="emoji-main-input" />
-              <div class="emoji-presets" id="emojiPresets">
-                <button type="button" class="emoji-pill active" data-emoji="📁">📁</button>
-                <button type="button" class="emoji-pill" data-emoji="💼">💼</button>
-                <button type="button" class="emoji-pill" data-emoji="📚">📚</button>
-                <button type="button" class="emoji-pill" data-emoji="🎯">🎯</button>
-                <button type="button" class="emoji-pill" data-emoji="💡">💡</button>
-                <button type="button" class="emoji-pill" data-emoji="🏠">🏠</button>
-                <button type="button" class="emoji-pill" data-emoji="🛒">🛒</button>
-                <button type="button" class="emoji-pill" data-emoji="🌿">🌿</button>
-                <button type="button" class="emoji-pill" data-emoji="⭐">⭐</button>
-                <button type="button" class="emoji-pill" data-emoji="✈️">✈️</button>
-                <button type="button" class="emoji-pill" data-emoji="💰">💰</button>
-                <button type="button" class="emoji-pill" data-emoji="👤">👤</button>
-              </div>
-            </div>
-          </label>
-          <label for="newListNameInput">Nome da lista
-            <input id="newListNameInput" required maxlength="36" placeholder="Ex.: Trabalho, Finanças, Estudos..." autocomplete="off" />
-          </label>
-          <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
-            <button class="secondary-button" type="button" id="cancelListModalBtn">Cancelar</button>
-            <button class="primary-button" type="submit">Criar lista</button>
           </div>
         </form>
       </section>

@@ -50,17 +50,11 @@ function sortTasks(items) {
   });
 }
 
-function isBucketTask(task, bucket) {
-  if (bucket === "Feito!") return task.done || task.bucket === "Feito!";
-  return task.bucket === bucket;
-}
-
 function viewTasks() {
   let list = [...tasks];
   if (currentView === "today") list = list.filter((task) => isTodayTask(task) || (currentFilter === "done" && task.done && (task.lastBucket === "Hoje" || task.bucket === "Hoje")));
   else if (currentView === "week") list = list.filter((task) => isThisWeekTask(task) || (currentFilter === "done" && task.done));
   else if (currentView === "calendar") list = list.filter((task) => task.date === calSelectedDate);
-  else if (currentView === "bucket" && currentBucket) list = list.filter((task) => isBucketTask(task, currentBucket));
   
   if (currentFilter === "high") list = list.filter((task) => task.priority === "high" && !task.done);
   if (currentFilter === "done") list = list.filter((task) => task.done);
@@ -81,39 +75,10 @@ function updateLabels() {
     challenges: ["Seus desafios", "Desafios", "Períodos de foco para crescer numa área da vida — ou em tudo de uma vez."]
   };
 
-  const deleteListBtn = $("#deleteListBtn");
-
-  if (currentView === "bucket" && currentBucket) {
-    const bucketDescriptions = {
-      "Amanhã": "Tarefas planejadas para o próximo dia.",
-      "Depois de Amanhã": "Tarefas planejadas para depois de amanhã.",
-      "Aguardando": "Tarefas em espera de retorno, terceiros ou prazos futuros.",
-      "Revisão": "Conteúdos, materiais e itens para revisar.",
-      "Mente e Corpo": "Saúde, bem-estar, exercícios e autocuidado.",
-      "Referências": "Materiais de consulta, links e recomendações.",
-      "Provas": "Cronograma, estudos e editais de provas e concursos.",
-      "Casa": "Organização doméstica e tarefas do dia a dia.",
-      "Maisa": "Anotações e tarefas relacionadas a Maisa.",
-      "Milena": "Anotações e tarefas relacionadas a Milena.",
-      "Feito!": "Histórico de tudo que já foi concluído com sucesso."
-    };
-    $("#pageTitle").textContent = currentBucket;
-    $("#listTitle").textContent = currentBucket;
-    $("#listSubtitle").textContent = bucketDescriptions[currentBucket] || `Tarefas da lista ${currentBucket}.`;
-    
-    if (deleteListBtn) {
-      deleteListBtn.classList.toggle("hidden", currentBucket === "Feito!");
-    }
-  } else {
-    const [title, listTitle, subtitle] = labels[currentView] || labels.today;
-    $("#pageTitle").textContent = title;
-    $("#listTitle").textContent = listTitle;
-    $("#listSubtitle").textContent = subtitle;
-    
-    if (deleteListBtn) {
-      deleteListBtn.classList.add("hidden");
-    }
-  }
+  const [title, listTitle, subtitle] = labels[currentView] || labels.today;
+  $("#pageTitle").textContent = title;
+  $("#listTitle").textContent = listTitle;
+  $("#listSubtitle").textContent = subtitle;
 }
 
 function updateProgress() {
@@ -151,23 +116,7 @@ if (currentView === "today") {
     completedCount = dayDone + dayReviews.filter((e) => e.review.done).length;
     percent = total ? Math.round((completedCount / total) * 100) : 0;
     encouragementText = total ? `Progresso do dia selecionado: ${completedCount}/${total} ${dayReviews.length ? "itens" : "tarefas"}.` : "Nenhuma tarefa agendada para este dia.";
-  } else if (currentView === "bucket" && currentBucket) {
-    if (currentBucket === "Feito!") {
-      const doneTotal = tasks.filter((t) => t.done || t.bucket === "Feito!").length;
-      total = doneTotal;
-      completedCount = doneTotal;
-      percent = 100;
-      encouragementText = "Todas as suas conquistas concluídas registradas aqui.";
-    } else {
-      const bucketTasks = tasks.filter((t) => t.bucket === currentBucket || t.lastBucket === currentBucket);
-      const pendingInBucket = bucketTasks.filter((t) => !t.done);
-      const doneInBucket = bucketTasks.filter((t) => t.done);
-      total = pendingInBucket.length + doneInBucket.length;
-      completedCount = doneInBucket.length;
-      percent = total ? Math.round((completedCount / total) * 100) : 0;
-      encouragementText = `Foco na lista ${currentBucket}.`;
-    }
-} else {
+  } else {
     const pendingAll = tasks.filter((t) => !t.done);
     const doneAll = tasks.filter((t) => t.done);
     const allSt = studiesState.tasks;
@@ -194,17 +143,6 @@ const todayStudies = studiesState.tasks.filter((t) => !t.done && t.date === toda
   if ($("#weekCount")) $("#weekCount").textContent = tasks.filter(isThisWeekTask).length + weekStudies + weekReviewsPending;
   if ($("#calendarCount")) $("#calendarCount").textContent = tasks.filter((t) => !t.done && t.date).length + studiesState.tasks.filter((t) => !t.done && t.date).length + reviewEntries((r) => !r.done).length;
 
-  $$("[data-count-bucket]").forEach((badge) => {
-    const bName = badge.dataset.countBucket;
-    let count = 0;
-    if (bName === "Feito!") {
-      count = tasks.filter((t) => t.done || t.bucket === "Feito!").length;
-    } else {
-      count = tasks.filter((t) => !t.done && t.bucket === bName).length;
-    }
-    badge.textContent = count;
-    badge.setAttribute("data-empty", count === 0 ? "true" : "false");
-  });
 }
 
 function displayMeta(task) {

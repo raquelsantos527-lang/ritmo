@@ -294,13 +294,7 @@ function buildTaskNode(task) {
 // Beleza) saem de render() antes do fim, e o menu continuava marcando a tela
 // anterior.
 function updateNavActive() {
-  $$(".nav-item").forEach((button) => {
-    if (button.dataset.view === "bucket") {
-      button.classList.toggle("active", currentView === "bucket" && button.dataset.bucket === currentBucket);
-    } else {
-      button.classList.toggle("active", button.dataset.view === currentView);
-    }
-  });
+  $$(".nav-item").forEach((button) => button.classList.toggle("active", button.dataset.view === currentView));
 }
 
 function toggleTask(id) {
@@ -327,9 +321,7 @@ function addQuickTask() {
   if (!title) return input.focus();
   let targetBucket = "Hoje";
   let targetDate = "";
-  if (currentView === "bucket" && currentBucket && currentBucket !== "Feito!") {
-    targetBucket = currentBucket;
-  } else if (currentView === "week") {
+  if (currentView === "week") {
     targetBucket = "Esta Semana";
   } else if (currentView === "calendar") {
     targetBucket = "";

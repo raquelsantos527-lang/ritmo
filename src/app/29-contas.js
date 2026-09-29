@@ -174,7 +174,7 @@ function restoreLegacyState() {
     localStorage.setItem(BUCKETS_STORAGE_KEY, JSON.stringify(userBuckets));
     localStorage.setItem(FINANCE_STORAGE_KEY, JSON.stringify(financeState));
     localStorage.setItem(STUDIES_STORAGE_KEY, JSON.stringify(studiesState));
-    renderCustomListsNav();
+    refreshListOptions();
     render();
   } catch (error) {
     console.warn("Não foi possível importar o backup local:", error);

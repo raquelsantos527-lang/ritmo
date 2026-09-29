@@ -264,7 +264,6 @@ function getBucketOrder() {
 }
 
 let currentView = "today";
-let currentBucket = null;
 let currentFilter = "all";
 let draftSteps = [];
 let calCurrentDate = new Date();

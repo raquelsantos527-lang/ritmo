@@ -6,7 +6,6 @@ initStudyPlan();
 $("#dateLabel").textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 $$(".nav-item").forEach((button) => button.addEventListener("click", () => {
   currentView = button.dataset.view;
-  currentBucket = button.dataset.bucket || null;
   currentFilter = "all";
   if (button.dataset.view === "finance") financeJustEntered = true;
   render();
@@ -74,13 +73,6 @@ $("#finIncomeInput")?.addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("#finIncomeInput").blur();
 });
 
-$("#newListBtn")?.addEventListener("click", openNewListModal);
-$("#closeListModalBtn")?.addEventListener("click", closeNewListModal);
-$("#cancelListModalBtn")?.addEventListener("click", closeNewListModal);
-$("#newListForm")?.addEventListener("submit", submitNewList);
-$("#deleteListBtn")?.addEventListener("click", deleteCurrentList);
-$("#listModalBackdrop")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeNewListModal(); });
-
 $("#calPrevMonthBtn")?.addEventListener("click", () => {
   calCurrentDate.setMonth(calCurrentDate.getMonth() - 1);
   renderCalendar();
@@ -93,18 +85,6 @@ $("#calTodayBtn")?.addEventListener("click", () => {
   calCurrentDate = new Date();
   calSelectedDate = today();
   render();
-});
-
-$$(".emoji-pill").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    $$(".emoji-pill").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    $("#listEmojiInput").value = btn.dataset.emoji;
-  });
-});
-$("#listEmojiInput")?.addEventListener("input", (e) => {
-  const val = e.target.value;
-  $$(".emoji-pill").forEach((b) => b.classList.toggle("active", b.dataset.emoji === val));
 });
 
 $("#passwordForm")?.addEventListener("submit", submitAuth);
@@ -126,12 +106,12 @@ $("#logoutBtn")?.addEventListener("click", async () => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     if (!$("#modalBackdrop").classList.contains("hidden")) closeTaskModal();
-    if (!$("#listModalBackdrop").classList.contains("hidden")) closeNewListModal();
   }
 });
 
 syncBucketsWithTasks();
-renderCustomListsNav();
+setupSidebarDropTargets();
+refreshListOptions();
 ensureCurrentMonth();
 updateFinanceNavCount();
 updateStudiesNavCount();

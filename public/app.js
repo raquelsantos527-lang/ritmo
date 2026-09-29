@@ -265,7 +265,6 @@ function getBucketOrder() {
 }
 
 let currentView = "today";
-let currentBucket = null;
 let currentFilter = "all";
 let draftSteps = [];
 let calCurrentDate = new Date();
@@ -9122,17 +9121,11 @@ function sortTasks(items) {
   });
 }
 
-function isBucketTask(task, bucket) {
-  if (bucket === "Feito!") return task.done || task.bucket === "Feito!";
-  return task.bucket === bucket;
-}
-
 function viewTasks() {
   let list = [...tasks];
   if (currentView === "today") list = list.filter((task) => isTodayTask(task) || (currentFilter === "done" && task.done && (task.lastBucket === "Hoje" || task.bucket === "Hoje")));
   else if (currentView === "week") list = list.filter((task) => isThisWeekTask(task) || (currentFilter === "done" && task.done));
   else if (currentView === "calendar") list = list.filter((task) => task.date === calSelectedDate);
-  else if (currentView === "bucket" && currentBucket) list = list.filter((task) => isBucketTask(task, currentBucket));
   
   if (currentFilter === "high") list = list.filter((task) => task.priority === "high" && !task.done);
   if (currentFilter === "done") list = list.filter((task) => task.done);
@@ -9153,39 +9146,10 @@ function updateLabels() {
     challenges: ["Seus desafios", "Desafios", "Períodos de foco para crescer numa área da vida — ou em tudo de uma vez."]
   };
 
-  const deleteListBtn = $("#deleteListBtn");
-
-  if (currentView === "bucket" && currentBucket) {
-    const bucketDescriptions = {
-      "Amanhã": "Tarefas planejadas para o próximo dia.",
-      "Depois de Amanhã": "Tarefas planejadas para depois de amanhã.",
-      "Aguardando": "Tarefas em espera de retorno, terceiros ou prazos futuros.",
-      "Revisão": "Conteúdos, materiais e itens para revisar.",
-      "Mente e Corpo": "Saúde, bem-estar, exercícios e autocuidado.",
-      "Referências": "Materiais de consulta, links e recomendações.",
-      "Provas": "Cronograma, estudos e editais de provas e concursos.",
-      "Casa": "Organização doméstica e tarefas do dia a dia.",
-      "Maisa": "Anotações e tarefas relacionadas a Maisa.",
-      "Milena": "Anotações e tarefas relacionadas a Milena.",
-      "Feito!": "Histórico de tudo que já foi concluído com sucesso."
-    };
-    $("#pageTitle").textContent = currentBucket;
-    $("#listTitle").textContent = currentBucket;
-    $("#listSubtitle").textContent = bucketDescriptions[currentBucket] || `Tarefas da lista ${currentBucket}.`;
-    
-    if (deleteListBtn) {
-      deleteListBtn.classList.toggle("hidden", currentBucket === "Feito!");
-    }
-  } else {
-    const [title, listTitle, subtitle] = labels[currentView] || labels.today;
-    $("#pageTitle").textContent = title;
-    $("#listTitle").textContent = listTitle;
-    $("#listSubtitle").textContent = subtitle;
-    
-    if (deleteListBtn) {
-      deleteListBtn.classList.add("hidden");
-    }
-  }
+  const [title, listTitle, subtitle] = labels[currentView] || labels.today;
+  $("#pageTitle").textContent = title;
+  $("#listTitle").textContent = listTitle;
+  $("#listSubtitle").textContent = subtitle;
 }
 
 function updateProgress() {
@@ -9223,23 +9187,7 @@ if (currentView === "today") {
     completedCount = dayDone + dayReviews.filter((e) => e.review.done).length;
     percent = total ? Math.round((completedCount / total) * 100) : 0;
     encouragementText = total ? `Progresso do dia selecionado: ${completedCount}/${total} ${dayReviews.length ? "itens" : "tarefas"}.` : "Nenhuma tarefa agendada para este dia.";
-  } else if (currentView === "bucket" && currentBucket) {
-    if (currentBucket === "Feito!") {
-      const doneTotal = tasks.filter((t) => t.done || t.bucket === "Feito!").length;
-      total = doneTotal;
-      completedCount = doneTotal;
-      percent = 100;
-      encouragementText = "Todas as suas conquistas concluídas registradas aqui.";
-    } else {
-      const bucketTasks = tasks.filter((t) => t.bucket === currentBucket || t.lastBucket === currentBucket);
-      const pendingInBucket = bucketTasks.filter((t) => !t.done);
-      const doneInBucket = bucketTasks.filter((t) => t.done);
-      total = pendingInBucket.length + doneInBucket.length;
-      completedCount = doneInBucket.length;
-      percent = total ? Math.round((completedCount / total) * 100) : 0;
-      encouragementText = `Foco na lista ${currentBucket}.`;
-    }
-} else {
+  } else {
     const pendingAll = tasks.filter((t) => !t.done);
     const doneAll = tasks.filter((t) => t.done);
     const allSt = studiesState.tasks;
@@ -9266,17 +9214,6 @@ const todayStudies = studiesState.tasks.filter((t) => !t.done && t.date === toda
   if ($("#weekCount")) $("#weekCount").textContent = tasks.filter(isThisWeekTask).length + weekStudies + weekReviewsPending;
   if ($("#calendarCount")) $("#calendarCount").textContent = tasks.filter((t) => !t.done && t.date).length + studiesState.tasks.filter((t) => !t.done && t.date).length + reviewEntries((r) => !r.done).length;
 
-  $$("[data-count-bucket]").forEach((badge) => {
-    const bName = badge.dataset.countBucket;
-    let count = 0;
-    if (bName === "Feito!") {
-      count = tasks.filter((t) => t.done || t.bucket === "Feito!").length;
-    } else {
-      count = tasks.filter((t) => !t.done && t.bucket === bName).length;
-    }
-    badge.textContent = count;
-    badge.setAttribute("data-empty", count === 0 ? "true" : "false");
-  });
 }
 
 function displayMeta(task) {
@@ -9909,13 +9846,7 @@ function buildTaskNode(task) {
 // Beleza) saem de render() antes do fim, e o menu continuava marcando a tela
 // anterior.
 function updateNavActive() {
-  $$(".nav-item").forEach((button) => {
-    if (button.dataset.view === "bucket") {
-      button.classList.toggle("active", currentView === "bucket" && button.dataset.bucket === currentBucket);
-    } else {
-      button.classList.toggle("active", button.dataset.view === currentView);
-    }
-  });
+  $$(".nav-item").forEach((button) => button.classList.toggle("active", button.dataset.view === currentView));
 }
 
 function toggleTask(id) {
@@ -9942,9 +9873,7 @@ function addQuickTask() {
   if (!title) return input.focus();
   let targetBucket = "Hoje";
   let targetDate = "";
-  if (currentView === "bucket" && currentBucket && currentBucket !== "Feito!") {
-    targetBucket = currentBucket;
-  } else if (currentView === "week") {
+  if (currentView === "week") {
     targetBucket = "Esta Semana";
   } else if (currentView === "calendar") {
     targetBucket = "";
@@ -11373,9 +11302,7 @@ function openTaskModal(task, preset) {
   $("#taskReminder").value = task?.reminder || "none";
 
   let defaultBucket = "Hoje";
-  if (currentView === "bucket" && currentBucket) {
-    defaultBucket = currentBucket;
-  } else if (currentView === "week") {
+  if (currentView === "week") {
     defaultBucket = "Esta Semana";
   } else if (currentView === "calendar") {
     defaultBucket = "";
@@ -11549,12 +11476,9 @@ function reorderTaskInList(draggedId, targetId, after) {
 function setupSidebarDropTargets() {
   $$(".nav-item").forEach((button) => {
     const view = button.dataset.view;
-    const bucket = button.dataset.bucket;
-    
     let targetBucketName = null;
     if (view === "today") targetBucketName = "Hoje";
     else if (view === "week") targetBucketName = "Esta Semana";
-    else if (view === "bucket" && bucket) targetBucketName = bucket;
 
     if (!targetBucketName) return;
 
@@ -11663,11 +11587,9 @@ function setupTouchDrag(item, task) {
       if (currentTouchTargetBtn) {
         currentTouchTargetBtn.classList.remove("drag-over");
         const view = currentTouchTargetBtn.dataset.view;
-        const bucket = currentTouchTargetBtn.dataset.bucket;
         let targetBucketName = null;
         if (view === "today") targetBucketName = "Hoje";
         else if (view === "week") targetBucketName = "Esta Semana";
-        else if (view === "bucket" && bucket) targetBucketName = bucket;
 
         if (targetBucketName && touchDragTaskId) {
           moveTaskToBucket(touchDragTaskId, targetBucketName);
@@ -11726,103 +11648,12 @@ function updateBucketOptions() {
   });
 }
 
-function renderCustomListsNav() {
-  const container = $("#customListsNav");
-  if (!container) return;
-  container.innerHTML = "";
-
-  userBuckets.forEach((bucketObj) => {
-    const btn = document.createElement("button");
-    btn.className = "nav-item";
-    btn.dataset.view = "bucket";
-    btn.dataset.bucket = bucketObj.name;
-    if (currentView === "bucket" && currentBucket === bucketObj.name) {
-      btn.classList.add("active");
-    }
-    btn.innerHTML = `<span>${escapeHtml(bucketObj.icon || "📁")}</span> <span class="nav-label">${escapeHtml(bucketObj.name)}</span> <b class="count-badge" data-count-bucket="${escapeHtml(bucketObj.name)}">0</b>`;
-
-    btn.addEventListener("click", () => {
-      currentView = "bucket";
-      currentBucket = bucketObj.name;
-      currentFilter = "all";
-      render();
-      $(".sidebar").classList.remove("open");
-    });
-
-    container.append(btn);
-  });
-
-  setupSidebarDropTargets();
+// A lista continua existindo na tarefa (campo "Lista" do modal, usado para
+// sugerir o bloco Trabalho), mas sem telas próprias no menu: as sugestões do
+// campo vêm das listas já usadas.
+function refreshListOptions() {
   updateBucketOptions();
 }
-
-function openNewListModal() {
-  $("#newListForm").reset();
-  $("#listEmojiInput").value = "📁";
-  $$(".emoji-pill").forEach((btn) => btn.classList.toggle("active", btn.dataset.emoji === "📁"));
-  $("#listModalBackdrop").classList.remove("hidden");
-  setTimeout(() => $("#newListNameInput").focus(), 50);
-}
-
-function closeNewListModal() {
-  $("#listModalBackdrop").classList.add("hidden");
-  $("#newListForm").reset();
-}
-
-function submitNewList(event) {
-  event.preventDefault();
-  const name = $("#newListNameInput").value.trim();
-  const icon = $("#listEmojiInput").value.trim() || "📁";
-  if (!name) return;
-
-  const exists = userBuckets.some((b) => b.name.toLowerCase() === name.toLowerCase()) || ["hoje", "esta semana", "meu painel"].includes(name.toLowerCase());
-  if (exists) {
-    alert("Já existe uma lista com esse nome.");
-    return;
-  }
-
-  const feitoIndex = userBuckets.findIndex((b) => b.name === "Feito!");
-  if (feitoIndex !== -1) {
-    userBuckets.splice(feitoIndex, 0, { name, icon });
-  } else {
-    userBuckets.push({ name, icon });
-  }
-
-  saveBuckets();
-  closeNewListModal();
-  renderCustomListsNav();
-
-  currentView = "bucket";
-  currentBucket = name;
-  currentFilter = "all";
-  render();
-  showToast(`Lista "${name}" criada com sucesso!`);
-}
-
-function deleteCurrentList() {
-  if (currentView !== "bucket" || !currentBucket || currentBucket === "Feito!") return;
-  const listName = currentBucket;
-  const confirmed = confirm(`Tem certeza de que deseja excluir a lista "${listName}"?\nAs tarefas existentes não serão apagadas, mas serão movidas para a visão geral.`);
-  if (!confirmed) return;
-
-  userBuckets = userBuckets.filter((b) => b.name !== listName);
-  saveBuckets();
-
-  tasks.forEach((t) => {
-    if (t.bucket === listName) {
-      t.bucket = "Caixa de entrada";
-    }
-  });
-  save();
-
-  currentView = "today";
-  currentBucket = null;
-  currentFilter = "all";
-  renderCustomListsNav();
-  render();
-  showToast(`Lista "${listName}" excluída.`);
-}
-
 async function hashPassword(password) {
   const encoder = new TextEncoder();
   const data = encoder.encode(password);
@@ -12607,7 +12438,7 @@ function applyRemoteState(data) {
     if (Array.isArray(data.user_buckets) && data.user_buckets.length > 0) {
       userBuckets = sanitizeBuckets(data.user_buckets);
       localStorage.setItem(BUCKETS_STORAGE_KEY, JSON.stringify(userBuckets));
-      renderCustomListsNav();
+      refreshListOptions();
     }
     if (data.preferences && typeof data.preferences === "object") {
       userPreferences = normalizePreferences(data.preferences);
@@ -12861,7 +12692,7 @@ function restoreLegacyState() {
     localStorage.setItem(BUCKETS_STORAGE_KEY, JSON.stringify(userBuckets));
     localStorage.setItem(FINANCE_STORAGE_KEY, JSON.stringify(financeState));
     localStorage.setItem(STUDIES_STORAGE_KEY, JSON.stringify(studiesState));
-    renderCustomListsNav();
+    refreshListOptions();
     render();
   } catch (error) {
     console.warn("Não foi possível importar o backup local:", error);
@@ -12922,7 +12753,6 @@ initStudyPlan();
 $("#dateLabel").textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 $$(".nav-item").forEach((button) => button.addEventListener("click", () => {
   currentView = button.dataset.view;
-  currentBucket = button.dataset.bucket || null;
   currentFilter = "all";
   if (button.dataset.view === "finance") financeJustEntered = true;
   render();
@@ -12990,13 +12820,6 @@ $("#finIncomeInput")?.addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("#finIncomeInput").blur();
 });
 
-$("#newListBtn")?.addEventListener("click", openNewListModal);
-$("#closeListModalBtn")?.addEventListener("click", closeNewListModal);
-$("#cancelListModalBtn")?.addEventListener("click", closeNewListModal);
-$("#newListForm")?.addEventListener("submit", submitNewList);
-$("#deleteListBtn")?.addEventListener("click", deleteCurrentList);
-$("#listModalBackdrop")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeNewListModal(); });
-
 $("#calPrevMonthBtn")?.addEventListener("click", () => {
   calCurrentDate.setMonth(calCurrentDate.getMonth() - 1);
   renderCalendar();
@@ -13009,18 +12832,6 @@ $("#calTodayBtn")?.addEventListener("click", () => {
   calCurrentDate = new Date();
   calSelectedDate = today();
   render();
-});
-
-$$(".emoji-pill").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    $$(".emoji-pill").forEach((b) => b.classList.remove("active"));
-    btn.classList.add("active");
-    $("#listEmojiInput").value = btn.dataset.emoji;
-  });
-});
-$("#listEmojiInput")?.addEventListener("input", (e) => {
-  const val = e.target.value;
-  $$(".emoji-pill").forEach((b) => b.classList.toggle("active", b.dataset.emoji === val));
 });
 
 $("#passwordForm")?.addEventListener("submit", submitAuth);
@@ -13042,12 +12853,12 @@ $("#logoutBtn")?.addEventListener("click", async () => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     if (!$("#modalBackdrop").classList.contains("hidden")) closeTaskModal();
-    if (!$("#listModalBackdrop").classList.contains("hidden")) closeNewListModal();
   }
 });
 
 syncBucketsWithTasks();
-renderCustomListsNav();
+setupSidebarDropTargets();
+refreshListOptions();
 ensureCurrentMonth();
 updateFinanceNavCount();
 updateStudiesNavCount();

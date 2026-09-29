@@ -256,7 +256,7 @@ function applyRemoteState(data) {
     if (Array.isArray(data.user_buckets) && data.user_buckets.length > 0) {
       userBuckets = sanitizeBuckets(data.user_buckets);
       localStorage.setItem(BUCKETS_STORAGE_KEY, JSON.stringify(userBuckets));
-      renderCustomListsNav();
+      refreshListOptions();
     }
     if (data.preferences && typeof data.preferences === "object") {
       userPreferences = normalizePreferences(data.preferences);
