@@ -90,7 +90,7 @@ async function completeUnlock(user) {
 }
 
 // Seções cujo armazenamento local não tem dono na chave (vêm de antes de o app
-// ter contas). Senhas e Treinos já guardam por conta e não entram aqui.
+// ter contas). Senhas já guarda por conta e não entra aqui.
 function sharedLocalSectionKeys() {
   return [STORAGE_KEY, BUCKETS_STORAGE_KEY, PREFERENCES_STORAGE_KEY, PORTRAITS_STORAGE_KEY, CHALLENGES_STORAGE_KEY, FINANCE_STORAGE_KEY,
     STUDIES_STORAGE_KEY, STUDY_LIB_STORAGE_KEY, BEAUTY_STORAGE_KEY];

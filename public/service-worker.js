@@ -1,7 +1,7 @@
 ﻿// Service Worker para Ritmo - PWA
 // IMPORTANTE: sempre que fizer deploy de mudanças em app.js/index.html/etc,
 // mude o número da versão abaixo. Isso força todo mundo a baixar os arquivos novos.
-const CACHE_VERSION = 'v109'; // <-- Mude este número a cada novo deploy
+const CACHE_VERSION = 'v110'; // <-- Mude este número a cada novo deploy
 const CACHE_NAME = `ritmo-${CACHE_VERSION}`;
 // Cache separado para o SDK do Firebase: não muda a cada deploy do app, só
 // quando a versão do SDK (no index.html) mudar.
@@ -121,7 +121,6 @@ function deepLinkForTag(tag) {
   if (id.startsWith('studies-reviews-')) return 'revisoes';
   if (id.startsWith('fin-')) return 'financas';
   if (id.startsWith('beauty-')) return 'beleza';
-  if (id.startsWith('workout-')) return 'treinos';
   return '';
 }
 

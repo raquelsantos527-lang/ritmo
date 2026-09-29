@@ -39,7 +39,6 @@
             <button class="nav-item finance-nav" data-view="finance"><span class="finance-r">R</span> <span class="nav-label">Finanças</span> <b class="count-badge" id="financeCount">0</b></button>
             <button class="nav-item studies-nav" data-view="studies"><span class="studies-r">r</span> <span class="nav-label">Estudos</span> <b class="count-badge" id="studiesCount">0</b></button>
             <button class="nav-item beauty-nav" data-view="beauty"><span class="beauty-r">r</span> <span class="nav-label">Beleza</span> <b class="count-badge" id="beautyCount">0</b></button>
-            <button class="nav-item workout-nav" data-view="workout"><span>🏋️</span> <span class="nav-label">Treinos</span></button>
             <button class="nav-item challenge-nav" data-view="challenges"><span>🎯</span> <span class="nav-label">Desafios</span> <b class="count-badge hidden" id="challengeCount">0</b></button>
             <button class="nav-item vault-nav" data-view="vault"><span>🔐</span> <span class="nav-label">Senhas</span></button>
           </div>
@@ -543,7 +542,6 @@
 
         <section class="vault-section hidden" id="vaultSection" aria-label="Senhas"></section>
 
-        <section class="workout-section hidden" id="workoutSection" aria-label="Treinos"></section>
 
         <section class="challenge-section hidden" id="challengeSection" aria-label="Desafios"></section>
 
@@ -1048,108 +1046,6 @@
     <div id="toastNotification" class="toast-notification" role="status" aria-live="polite"></div>
 
     <!-- Quadro do mês (metas, checklist, descrição) -->
-    <!-- Treinos: treino do cronograma -->
-    <div class="modal-backdrop hidden" id="workoutPlanBackdrop">
-      <section class="task-modal workout-modal" role="dialog" aria-modal="true" aria-labelledby="workoutPlanTitle">
-        <div class="modal-header">
-          <h2 id="workoutPlanTitle">Novo treino</h2>
-          <button class="icon-button" type="button" id="workoutPlanClose" aria-label="Fechar">×</button>
-        </div>
-        <form id="workoutPlanForm">
-          <div class="form-grid">
-            <label>Nome
-              <input name="name" maxlength="80" required placeholder="Ex.: Treino A — superiores" />
-            </label>
-            <label>Tipo
-              <select name="type"></select>
-            </label>
-          </div>
-          <fieldset class="workout-fieldset">
-            <legend>Dias da semana</legend>
-            <div class="workout-days" id="workoutPlanDays"></div>
-          </fieldset>
-          <div class="form-grid">
-            <label>Horário (para o lembrete)
-              <input name="time" type="time" />
-            </label>
-            <label>Duração prevista (min)
-              <input name="minutes" type="number" min="0" max="600" inputmode="numeric" placeholder="Ex.: 50" />
-            </label>
-          </div>
-          <div class="workout-ex-block">
-            <div class="workout-ex-head"><span>Exercícios</span><small>séries · repetições · carga</small></div>
-            <div id="workoutPlanExercises"></div>
-            <button type="button" class="secondary-button workout-add-ex" id="workoutPlanAddEx">+ Exercício</button>
-          </div>
-          <label>Observações
-            <textarea name="notes" rows="2" maxlength="500" placeholder="Ex.: aquecer 10 min na esteira"></textarea>
-          </label>
-          <label class="workout-toggle"><input type="checkbox" name="active" /> <span>Ativo no cronograma (desmarque para pausar sem apagar)</span></label>
-          <div class="modal-actions">
-            <button class="delete-button hidden" type="button" id="workoutPlanDelete">Excluir</button>
-            <span></span>
-            <button class="secondary-button" type="button" id="workoutPlanCancel">Cancelar</button>
-            <button class="primary-button workout-primary" type="submit">Salvar</button>
-          </div>
-        </form>
-      </section>
-    </div>
-
-    <!-- Treinos: registro -->
-    <div class="modal-backdrop hidden" id="workoutLogBackdrop">
-      <section class="task-modal workout-modal" role="dialog" aria-modal="true" aria-labelledby="workoutLogTitle">
-        <div class="modal-header">
-          <h2 id="workoutLogTitle">Registrar treino</h2>
-          <button class="icon-button" type="button" id="workoutLogClose" aria-label="Fechar">×</button>
-        </div>
-        <form id="workoutLogForm">
-          <input type="hidden" name="planId" />
-          <div class="form-grid">
-            <label>Treino
-              <input name="name" maxlength="80" required placeholder="Ex.: Corrida no parque" />
-            </label>
-            <label>Tipo
-              <select name="type"></select>
-            </label>
-          </div>
-          <div class="form-grid workout-grid-3">
-            <label>Data
-              <input name="date" type="date" required />
-            </label>
-            <label>Duração (min)
-              <input name="minutes" type="number" min="0" max="1440" inputmode="numeric" />
-            </label>
-            <label>Distância (km)
-              <input name="distance" inputmode="decimal" maxlength="8" placeholder="Opcional" />
-            </label>
-          </div>
-          <fieldset class="workout-fieldset">
-            <legend>Como foi o esforço?</legend>
-            <div class="workout-effort">
-              <label><input type="radio" name="effort" value="1" /><span>Muito leve</span></label>
-              <label><input type="radio" name="effort" value="2" /><span>Leve</span></label>
-              <label><input type="radio" name="effort" value="3" /><span>Moderado</span></label>
-              <label><input type="radio" name="effort" value="4" /><span>Puxado</span></label>
-              <label><input type="radio" name="effort" value="5" /><span>Máximo</span></label>
-            </div>
-          </fieldset>
-          <div class="workout-ex-block">
-            <div class="workout-ex-head"><span>Exercícios</span><small>marque o que fez · a carga vem da última vez</small></div>
-            <div id="workoutLogExercises"></div>
-            <button type="button" class="secondary-button workout-add-ex" id="workoutLogAddEx">+ Exercício</button>
-          </div>
-          <label>Observações
-            <textarea name="notes" rows="2" maxlength="1000" placeholder="Ex.: senti o joelho no agachamento"></textarea>
-          </label>
-          <div class="modal-actions">
-            <button class="delete-button hidden" type="button" id="workoutLogDelete">Excluir</button>
-            <span></span>
-            <button class="secondary-button" type="button" id="workoutLogCancel">Cancelar</button>
-            <button class="primary-button workout-primary" type="submit">Salvar</button>
-          </div>
-        </form>
-      </section>
-    </div>
 
     <!-- Desafios: novo / editar -->
     <div class="modal-backdrop hidden" id="challengeBackdrop">

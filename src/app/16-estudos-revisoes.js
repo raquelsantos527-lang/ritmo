@@ -388,7 +388,6 @@ initBeautyEvents();
 initDebts();
 initRepeatModal();
 initVault();
-initWorkouts();
 initChallenges();
 initJurisPanel();
 initExamsPanel();

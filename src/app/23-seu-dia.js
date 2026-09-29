@@ -1,23 +1,11 @@
 // ===== Cartão "Seu dia" (tela Hoje) =====
-// Junta num lugar só o que está espalhado por várias telas: treino do dia,
-// rotina de skin care, perfume sugerido, hábitos dos desafios, revisões que
-// vencem e contas e parcelas do dia, com os botões para resolver ali mesmo.
+// Junta num lugar só o que está espalhado por várias telas: rotina de skin
+// care, perfume sugerido, hábitos dos desafios, revisões que vencem e contas
+// e parcelas do dia, com os botões para resolver ali mesmo.
 function yourDayItems() {
   const iso = today();
   const now = new Date();
   const items = [];
-
-  workoutPlansOn(now).forEach((plan) => {
-    const status = workoutPlanStatus(plan, iso);
-    if (status.state === "skipped") return;
-    items.push({
-      icon: WORKOUT_TYPE_ICONS[plan.type] || "💪",
-      text: plan.name + (plan.time ? " às " + plan.time : ""),
-      done: status.state === "done",
-      doneText: "Treino feito",
-      action: status.state === "done" ? null : { label: "Registrar treino", yd: "workout", id: plan.id }
-    });
-  });
 
   [["am", "☀️", "Rotina da manhã"], ["pm", "🌙", "Rotina da noite"]].forEach(([period, icon, label]) => {
     const steps = beautyStepsFor(period, now);
@@ -147,11 +135,6 @@ function initYourDay() {
     const id = btn.dataset.id || "";
     const iso = today();
     switch (btn.dataset.yd) {
-      case "workout": {
-        const plan = workoutState.plans.find((p) => p.id === id);
-        openWorkoutLogModal({ plan });
-        return;
-      }
       case "routine": {
         const done = new Set(beautyDoneIds(iso));
         beautyStepsFor(id, new Date()).forEach((s) => done.add(s.id));

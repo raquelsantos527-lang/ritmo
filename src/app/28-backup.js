@@ -15,7 +15,7 @@ const BACKUP_SECTIONS = [
   { id: BEAUTY_ROW_ID, label: "Beleza" },
   { id: STUDY_LIB_ROW_ID, label: "Jurisprudência e provas" },
   { id: VAULT_ROW_ID, label: "Senhas (cifradas)" },
-  { id: WORKOUT_ROW_ID, label: "Treinos" }
+  { id: WORKOUT_ROW_ID, label: "Treinos (arquivado)" }
 ];
 const BACKUP_KEEP_DAYS = 30;
 const BACKUP_KEEP_MIN = 7;
@@ -181,8 +181,7 @@ async function restoreCloudBackup(manifest) {
       [STUDIES_ROW_ID]: applyStudiesRemote,
       [BEAUTY_ROW_ID]: applyBeautyRemote,
       [STUDY_LIB_ROW_ID]: applyStudyLibRemote,
-      [VAULT_ROW_ID]: applyVaultRemote,
-      [WORKOUT_ROW_ID]: applyWorkoutsRemote
+      [VAULT_ROW_ID]: applyVaultRemote
     };
     for (const s of manifest.sections || []) {
       const snap = await fb.getDoc(fb.doc(col, manifest.id + "__" + s.rowId));
@@ -329,8 +328,6 @@ function listenToFirestore() {
   if (unStudyLib) unsubscribeFirestore.push(unStudyLib);
   const unVault = listenToVault();
   if (unVault) unsubscribeFirestore.push(unVault);
-  const unWorkouts = listenToWorkouts();
-  if (unWorkouts) unsubscribeFirestore.push(unWorkouts);
 
   // Se em 10 s alguma seção ainda não tiver recebido resposta do servidor,
   // pergunta direto (ver ensureDocsHydrated).

@@ -135,7 +135,6 @@ let studiesHydrated = false;
 let beautyHydrated = false;
 let studyLibHydrated = false;
 let vaultHydrated = false;
-let workoutHydrated = false;
 
 // Documento de marcadores da conta (não guarda dados do usuário, só sinalizações
 // como "a limpeza inicial desta conta já foi feita"). Fica na nuvem para valer
@@ -178,10 +177,6 @@ function resetSyncGuards() {
   studyLibHydrated = false;
   vaultHydrated = false;
   resetVaultForAccount();
-  workoutHydrated = false;
-  // Troca de conta: os treinos da conta anterior não podem ficar na memória
-  // (uma gravação antes da resposta da nuvem os levaria para a conta nova).
-  workoutState = defaultWorkoutState();
   fsLastWritten.clear();
   fsLastApplied.clear();
   sessionSyncedDocs.clear();

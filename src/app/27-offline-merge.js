@@ -8,14 +8,14 @@
 //   3. quando a conexão volta, juntamos base + versão local + versão da nuvem
 //      (merge de três vias, item por item nas listas com id) e gravamos o
 //      resultado — as mudanças dos dois lados ficam.
-const SYNCED_DOC_IDS = [1, 2, 4, 5, 6, 7, 8];
+const SYNCED_DOC_IDS = [1, 2, 4, 5, 6, 7];
 const reconcilingDocs = new Set();
 const syncErrors = new Map();
 const syncSuccessAt = new Map();
-const SYNC_DOC_LABELS = { 1: "Tarefas e listas", 2: "Finanças", 4: "Estudos", 5: "Beleza", 6: "Jurisprudência e provas", 7: "Senhas (cifradas)", 8: "Treinos" };
+const SYNC_DOC_LABELS = { 1: "Tarefas e listas", 2: "Finanças", 4: "Estudos", 5: "Beleza", 6: "Jurisprudência e provas", 7: "Senhas (cifradas)" };
 
 function docHydrated(id) {
-  return ({ 1: stateHydrated, 2: financeHydrated, 4: studiesHydrated, 5: beautyHydrated, 6: studyLibHydrated, 7: vaultHydrated, 8: workoutHydrated })[Number(id)] === true;
+  return ({ 1: stateHydrated, 2: financeHydrated, 4: studiesHydrated, 5: beautyHydrated, 6: studyLibHydrated, 7: vaultHydrated })[Number(id)] === true;
 }
 
 // Usado pelo painel "Estado da sincronização" (dentro de Backups).
@@ -146,7 +146,6 @@ function localDocData(id) {
   if (id === BEAUTY_ROW_ID) return clone(beautyState);
   if (id === STUDY_LIB_ROW_ID) return clone(studyLibState);
   if (id === VAULT_ROW_ID) return vaultState ? clone(vaultState) : null;
-  if (id === WORKOUT_ROW_ID) return clone(workoutState);
   return null;
 }
 function applyDocLocally(id, data) {
@@ -156,7 +155,6 @@ function applyDocLocally(id, data) {
   else if (id === BEAUTY_ROW_ID) applyBeautyRemote(data);
   else if (id === STUDY_LIB_ROW_ID) applyStudyLibRemote(data);
   else if (id === VAULT_ROW_ID) applyVaultRemote(data);
-  else if (id === WORKOUT_ROW_ID) applyWorkoutsRemote(data);
 }
 function markDocHydrated(id) {
   if (id === STATE_ROW_ID) stateHydrated = true;
@@ -165,7 +163,6 @@ function markDocHydrated(id) {
   else if (id === BEAUTY_ROW_ID) beautyHydrated = true;
   else if (id === STUDY_LIB_ROW_ID) studyLibHydrated = true;
   else if (id === VAULT_ROW_ID) vaultHydrated = true;
-  else if (id === WORKOUT_ROW_ID) workoutHydrated = true;
 }
 
 // ---- Merge de três vias ----

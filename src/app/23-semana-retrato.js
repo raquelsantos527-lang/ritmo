@@ -55,19 +55,11 @@ function periodStats(startIso, endIso) {
   const topPerfume = Object.entries(wears).sort((a, b) => b[1] - a[1])[0] || null;
   const productsOpened = beautyState.products.filter((p) => p.openedAt >= startIso && p.openedAt <= endIso).length;
 
-  const workoutLogs = workoutState.logs.filter((l) => l.date >= startIso && l.date <= endIso);
-  const workoutMinutesByDay = days.map((iso) => workoutLogs.filter((l) => l.date === iso).reduce((n, l) => n + l.minutes, 0));
-  const workoutPlanned = days.reduce((n, iso) => n + workoutPlansOn(dateOfIso(iso)).length, 0);
-
   return {
     days, doneTasks: doneTasks.length, doneByDay, pending: pendingInRange.length, byList,
     focusMinutes: focusByDay.reduce((a, b) => a + b, 0), focusByDay, reviewsDone, reviewsPending, topicsCreated,
     routineAm: routine("am"), routinePm: routine("pm"),
-    perfumeWears: Object.values(wears).reduce((a, b) => a + b, 0), topPerfume, productsOpened,
-    workoutsDone: workoutLogs.length, workoutPlanned, workoutMinutesByDay,
-    workoutMinutes: workoutLogs.reduce((n, l) => n + l.minutes, 0),
-    workoutDays: new Set(workoutLogs.map((l) => l.date)).size,
-    workoutLoadUps: workoutLoadIncreases(startIso, endIso)
+    perfumeWears: Object.values(wears).reduce((a, b) => a + b, 0), topPerfume, productsOpened
   };
 }
 
@@ -154,15 +146,6 @@ function renderOverview() {
       </article>
 
       <article class="ov-card">
-        <header><h3>Treinos</h3>${s.workoutPlanned ? `<span class="ov-muted">${plural(s.workoutPlanned, "planejado", "planejados")}</span>` : ""}</header>
-        ${s.workoutsDone || s.workoutPlanned ? `
-          <div class="ov-big"><b>${s.workoutsDone}</b><span>${s.workoutsDone === 1 ? "treino feito" : "treinos feitos"}${s.workoutMinutes ? ` · ${escapeHtml(formatMinutes(s.workoutMinutes))}` : ""}</span></div>
-          ${miniBars(s.workoutMinutesByDay, labels, formatMinutes)}
-          ${s.workoutLoadUps.length ? `<p class="ov-sub">Carga subiu: ${s.workoutLoadUps.slice(0, 3).map((u) => `<b>${escapeHtml(u.name)}</b> ${escapeHtml(u.from)} → ${escapeHtml(u.to)}`).join(" · ")}</p>` : ""}`
-          : `<p class="ov-sub">Monte seu cronograma em Treinos para acompanhar aqui.</p>`}
-      </article>
-
-      <article class="ov-card">
         <header><h3>Beleza</h3></header>
         ${hasRoutine ? `
           <div class="ov-routine"><span>☀ Manhã</span>${routineDots(s.routineAm, labels)}<b>${amDays}/7</b></div>
@@ -220,11 +203,6 @@ function computePortrait(monthKey) {
     perfumeWears: s.perfumeWears,
     topPerfume: s.topPerfume,
     productsOpened: s.productsOpened,
-    workoutsDone: s.workoutsDone,
-    workoutMinutes: s.workoutMinutes,
-    workoutDays: s.workoutDays,
-    workoutPlanned: s.workoutPlanned,
-    workoutLoadUps: s.workoutLoadUps,
     finance: fin ? {
       income: fin.income, fixed: fin.fixed, variable: fin.variable, total: fin.total, remain: fin.remain,
       topCategories: fin.categories.slice(0, 3), overBudget: fin.overBudget, paidFixed: fin.paidFixed, fixedCount: fin.month.fixed.length
@@ -240,7 +218,7 @@ function ensureClosedMonthPortrait() {
   const previousKey = previousMonthKeyOf(currentMonthKey());
   if (monthPortraits[previousKey]) return;
   const portrait = computePortrait(previousKey);
-  const hasContent = portrait.tasksDone || portrait.workoutsDone || portrait.focusMinutes || portrait.reviewsDone || portrait.finance || portrait.perfumeWears || portrait.routineAmDays || portrait.routinePmDays;
+  const hasContent = portrait.tasksDone || portrait.focusMinutes || portrait.reviewsDone || portrait.finance || portrait.perfumeWears || portrait.routineAmDays || portrait.routinePmDays;
   if (!hasContent) return;
   portrait.savedAt = new Date().toISOString();
   monthPortraits[previousKey] = portrait;
@@ -319,18 +297,6 @@ function renderPortrait() {
       ${p.topicsCreated ? `<p class="pt-line">${plural(p.topicsCreated, "tópico novo", "tópicos novos")} na revisão espaçada</p>` : ""}
     </section>
 
-    ${p.workoutsDone != null && (p.workoutsDone || p.workoutPlanned) ? `
-    <section class="pt-section">
-      <h3>Treinos</h3>
-      <div class="pt-stats">
-        ${stat(p.workoutsDone, p.workoutsDone === 1 ? "treino feito" : "treinos feitos")}
-        ${stat(escapeHtml(formatMinutes(p.workoutMinutes)), "de treino")}
-        ${stat(p.workoutDays, p.workoutDays === 1 ? "dia ativo" : "dias ativos")}
-      </div>
-      ${p.workoutPlanned ? `<p class="pt-line">${p.workoutsDone} de ${p.workoutPlanned} treinos planejados</p>` : ""}
-      ${(p.workoutLoadUps || []).length ? `<p class="pt-line">Carga subiu em: ${p.workoutLoadUps.map((u) => `<b>${escapeHtml(u.name)}</b> (${escapeHtml(u.from)} → ${escapeHtml(u.to)})`).join(", ")}</p>` : ""}
-    </section>` : ""}
-
     <section class="pt-section">
       <h3>Beleza</h3>
       <div class="pt-stats">
@@ -351,7 +317,6 @@ function buildMonthPortraitReminders(now) {
   const s = periodStats(`${currentMonthKey()}-01`, isoOfDate(last));
   const bits = [plural(s.doneTasks, "tarefa concluída", "tarefas concluídas")];
   if (s.focusMinutes) bits.push(formatMinutes(s.focusMinutes) + " de foco");
-  if (s.workoutsDone) bits.push(plural(s.workoutsDone, "treino", "treinos"));
   return [{
     taskId: "month-portrait-" + currentMonthKey(),
     title: `📸 ${label} termina hoje`,

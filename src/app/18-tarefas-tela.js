@@ -78,7 +78,6 @@ function updateLabels() {
     beauty: ["Seus cuidados", "Beleza", "Rotina de skin care, armário de produtos e perfumes."],
     overview: ["Minha semana", "Minha semana", "Tarefas, estudos, finanças e cuidados lado a lado."],
     vault: ["Seu cofre", "Senhas", "Cifradas no seu aparelho: só a senha mestra abre."],
-    workout: ["Seu movimento", "Treinos", "Cronograma da semana e registro do que você treinou."],
     challenges: ["Seus desafios", "Desafios", "Períodos de foco para crescer numa área da vida — ou em tudo de uma vez."]
   };
 

@@ -4,7 +4,7 @@ App pessoal (PWA) publicado em https://meuritmo.web.app e https://ritmo-fb9fe.we
 
 ## Onde fica cada coisa
 
-- `src/app/`: o código do app, um arquivo por módulo (01-base, 03-treinos, 17-financas-tela...). **Edite aqui.**
+- `src/app/`: o código do app, um arquivo por módulo (01-base, 05-beleza, 17-financas-tela...). **Edite aqui.**
 - `public/`: o site publicado (index.html, styles.css, service-worker.js, manifest). O `public/app.js` é gerado a partir de `src/app/` por `npm run build`; não edite direto.
 - `tests/`: testes que abrem o app num navegador simulado com uma nuvem falsa (troca de conta, gravação simultânea, ordem de carregamento, merge...).
 - `supabase/functions/`: funções do servidor (IA de estudos, previsão do tempo, lembretes push, Google Agenda).
