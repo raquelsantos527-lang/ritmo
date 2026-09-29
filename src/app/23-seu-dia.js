@@ -17,6 +17,7 @@ function yourDayItems() {
       icon,
       text: `${label} · ${count}/${steps.length}`,
       done: complete,
+      kind: "routine",
       doneText: label + " completa",
       action: complete ? null : { label: "Marquei a rotina", yd: "routine", id: period }
     });
@@ -24,13 +25,14 @@ function yourDayItems() {
 
   const wornToday = beautyState.perfumes.find((p) => p.wears.includes(iso));
   if (wornToday) {
-    items.push({ icon: "🌸", done: true, doneText: "Perfume de hoje: " + wornToday.name });
+    items.push({ icon: "🌸", kind: "perfume", done: true, doneText: "Perfume de hoje: " + wornToday.name });
   } else {
     const suggestion = perfumeSuggestions();
     const pick = suggestion.list[0];
     if (pick) {
       items.push({
         icon: "🌸",
+        kind: "perfume",
         text: `Perfume: ${pick.name} · dia de ${suggestion.band.label}, ${Math.round(suggestion.temp)}°${suggestion.fromDay ? " de média" : ""}`,
         action: { label: "Usei hoje", yd: "perfume", id: pick.id }
       });
@@ -64,6 +66,7 @@ function yourDayItems() {
     const names = status.todayTasks.slice(0, 2).map((t) => t.title).join(" · ") + (status.todayTasks.length > 2 ? ` e mais ${status.todayTasks.length - 2}` : "");
     items.push({
       icon: "📚",
+      kind: "study",
       text: (names ? "Estudar: " + names : exam.name) + (status.behind ? ` (${plural(status.behind, "atrasado", "atrasados")})` : ""),
       alert: status.behind > 0,
       action: { label: "Estudar", yd: "study" }
@@ -75,6 +78,7 @@ function yourDayItems() {
   if (dueToday || overdue) {
     items.push({
       icon: "🔁",
+      kind: "reviews",
       text: plural(dueToday + overdue, "revisão", "revisões") + (overdue ? ` (${plural(overdue, "atrasada", "atrasadas")})` : ""),
       action: { label: "Revisar", yd: "reviews" }
     });
@@ -111,7 +115,10 @@ function yourDayItems() {
 function renderYourDay() {
   const card = $("#yourDayCard");
   if (!card) return;
-  const items = currentView === "today" && passwordReady ? yourDayItems() : [];
+  let items = currentView === "today" && passwordReady ? yourDayItems() : [];
+  // Na tela Hoje em blocos, rotina e perfume estão nos blocos e o estudo no
+  // quadro à parte: aqui ficam desafios, contas e parcelas.
+  if (routineUsesLayout()) items = items.filter((i) => !["routine", "perfume", "study", "reviews"].includes(i.kind));
   card.classList.toggle("hidden", !items.length);
   if (!items.length) { card.innerHTML = ""; return; }
   const pending = items.filter((i) => !i.done).length;

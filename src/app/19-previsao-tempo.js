@@ -200,76 +200,17 @@ function render() {
 const list = viewTasks();
   const container = $("#taskList");
   container.innerHTML = "";
+  if (routineUsesLayout()) {
+    $("#emptyState").classList.add("hidden");
+    renderRoutineToday(container);
+    updateNavActive();
+    $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === currentFilter));
+    return;
+  }
   const hasStudies = ["today", "all", "week", "calendar"].includes(currentView) && (studiesForView().length > 0 || reviewsForView().length > 0);
   $("#emptyState").classList.toggle("hidden", list.length > 0 || hasStudies);
 
-  list.forEach((task) => {
-    const node = $("#taskTemplate").content.cloneNode(true);
-    const item = node.querySelector(".task-item");
-    item.dataset.taskid = task.id;
-    item.classList.toggle("done", task.done);
-    const check = node.querySelector(".check-button");
-    check.setAttribute("aria-label", task.done ? "Reabrir tarefa" : "Concluir tarefa");
-    check.addEventListener("click", () => toggleTask(task.id));
-    node.querySelector(".task-name").textContent = task.title;
-
-    const badge = node.querySelector(".priority-badge");
-    if (task.priority !== "medium") {
-      badge.textContent = task.priority === "high" ? "alta" : "baixa";
-      badge.classList.add(task.priority);
-    } else {
-      badge.remove();
-    }
-
-    node.querySelector(".task-meta").textContent = displayMeta(task);
-    const checklist = node.querySelector(".task-checklist");
-    if (task.steps.length) {
-      const completed = task.steps.filter((step) => step.done).length;
-      checklist.textContent = completed + "/" + task.steps.length + " etapas";
-    } else {
-      checklist.remove();
-    }
-    node.querySelector(".more-button").addEventListener("click", () => openTaskModal(task));
-
-    item.addEventListener("dragstart", (event) => {
-      listDragTaskId = task.id;
-      item.classList.add("dragging");
-      event.dataTransfer.setData("text/plain", task.id);
-      event.dataTransfer.effectAllowed = "move";
-    });
-
-    item.addEventListener("dragover", (event) => {
-      if (task.id === listDragTaskId) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = "move";
-      const rect = item.getBoundingClientRect();
-      const after = event.clientY - rect.top > rect.height / 2;
-      $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
-      item.classList.toggle("drop-after", after);
-      item.classList.toggle("drop-before", !after);
-    });
-
-    item.addEventListener("drop", (event) => {
-      event.preventDefault();
-      $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
-      const draggedId = listDragTaskId || event.dataTransfer.getData("text/plain");
-      if (!draggedId || draggedId === task.id) return;
-      const rect = item.getBoundingClientRect();
-      const after = event.clientY - rect.top > rect.height / 2;
-      reorderTaskInList(draggedId, task.id, after);
-    });
-
-    item.addEventListener("dragend", () => {
-      listDragTaskId = null;
-      item.classList.remove("dragging");
-      $$(".nav-item").forEach((btn) => btn.classList.remove("drag-over"));
-      $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
-    });
-
-    setupTouchDrag(item, task);
-
-    container.append(node);
-  });
+  list.forEach((task) => container.append(buildTaskNode(task)));
 
   if (currentView === "today" || currentView === "all" || currentView === "week" || currentView === "calendar") {
     renderStudiesList(container);
@@ -278,6 +219,75 @@ const list = viewTasks();
 
   updateNavActive();
   $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === currentFilter));
+}
+
+// Cartão de uma tarefa (lista comum e blocos da tela Hoje).
+function buildTaskNode(task) {
+  const node = $("#taskTemplate").content.cloneNode(true);
+  const item = node.querySelector(".task-item");
+  item.dataset.taskid = task.id;
+  item.classList.toggle("done", task.done);
+  const check = node.querySelector(".check-button");
+  check.setAttribute("aria-label", task.done ? "Reabrir tarefa" : "Concluir tarefa");
+  check.addEventListener("click", () => toggleTask(task.id));
+  node.querySelector(".task-name").textContent = task.title;
+
+  const badge = node.querySelector(".priority-badge");
+  if (task.priority !== "medium") {
+    badge.textContent = task.priority === "high" ? "alta" : "baixa";
+    badge.classList.add(task.priority);
+  } else {
+    badge.remove();
+  }
+
+  node.querySelector(".task-meta").textContent = displayMeta(task);
+  const checklist = node.querySelector(".task-checklist");
+  if (task.steps.length) {
+    const completed = task.steps.filter((step) => step.done).length;
+    checklist.textContent = completed + "/" + task.steps.length + " etapas";
+  } else {
+    checklist.remove();
+  }
+  node.querySelector(".more-button").addEventListener("click", () => openTaskModal(task));
+
+  item.addEventListener("dragstart", (event) => {
+    listDragTaskId = task.id;
+    item.classList.add("dragging");
+    event.dataTransfer.setData("text/plain", task.id);
+    event.dataTransfer.effectAllowed = "move";
+  });
+
+  item.addEventListener("dragover", (event) => {
+    if (task.id === listDragTaskId) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const rect = item.getBoundingClientRect();
+    const after = event.clientY - rect.top > rect.height / 2;
+    $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+    item.classList.toggle("drop-after", after);
+    item.classList.toggle("drop-before", !after);
+  });
+
+  item.addEventListener("drop", (event) => {
+    event.preventDefault();
+    $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+    const draggedId = listDragTaskId || event.dataTransfer.getData("text/plain");
+    if (!draggedId || draggedId === task.id) return;
+    const rect = item.getBoundingClientRect();
+    const after = event.clientY - rect.top > rect.height / 2;
+    reorderTaskInList(draggedId, task.id, after);
+  });
+
+  item.addEventListener("dragend", () => {
+    listDragTaskId = null;
+    item.classList.remove("dragging");
+    $$(".nav-item").forEach((btn) => btn.classList.remove("drag-over"));
+    $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+  });
+
+  setupTouchDrag(item, task);
+
+  return node;
 }
 
 // Chamado também no começo de render(): as telas de módulo (Finanças, Estudos,

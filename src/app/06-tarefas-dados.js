@@ -1,3 +1,6 @@
+// Blocos da rotina que uma tarefa pode guardar (ver 18-rotina-hoje.js).
+const TASK_SLOTS = ["livre", "manha", "trabalho", "tarde", "noite"];
+
 function normalizeTask(raw) {
   return {
     id: raw.id || makeId(),
@@ -9,6 +12,8 @@ function normalizeTask(raw) {
     reminder: raw.reminder || "none",
     bucket: raw.bucket || raw.category || "Caixa de entrada",
     repeat: raw.repeat || "none",
+    // Bloco da rotina na tela Hoje ("" = automático; ver 18-rotina-hoje.js).
+    slot: TASK_SLOTS.includes(raw.slot) ? raw.slot : "",
     done: Boolean(raw.done),
     notes: raw.notes || "",
     steps: Array.isArray(raw.steps) ? raw.steps.filter(Boolean).map((step) => ({

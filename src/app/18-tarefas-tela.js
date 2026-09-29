@@ -214,8 +214,9 @@ function displayMeta(task) {
     const due = formatDate(task.date);
     if (due && !details.includes(due)) details.push(due);
   }
+  if (task.time) details.push(task.time);
   if (formatRepeat(task.repeat)) details.push(formatRepeat(task.repeat));
-  return details.join(" Â· ");
+  return details.join(" · ");
 }
 
 function studiesForView() {

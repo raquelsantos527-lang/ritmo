@@ -248,28 +248,111 @@ test("Finanças: quanto posso gastar por dia desconta parcelas que ainda vão sa
   }
 });
 
-test("Seu dia: junta rotina, revisões e contas do dia, com ações diretas", async () => {
+test("Hoje em blocos: rotina nos blocos, estudo à parte, livres em Para encaixar e contas no Seu dia", async () => {
   const app = await loadApp();
   try {
     await app.login("A");
     const s = app.state;
     const now = new Date();
-    const todayIso = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12).toISOString().slice(0, 10);
+    const todayIso = s.today();
+    const blocks = s.routineBlocksFor(todayIso);
     s.beautyState.steps = [{ id: "am-lim", name: "Limpeza", period: "am", days: [] }, { id: "am-fps", name: "Protetor", period: "am", days: [] }];
     s.studiesState.reviewTopics = [{ id: "t", subject: "Penal", title: "Crimes", studyDate: "2000-01-01", reviews: [{ stage: "R1", dayOffset: 1, dueDate: todayIso, done: false }] }];
     const month = s.financeActiveMonth();
     month.fixed = [{ id: "luz", name: "Luz", value: 150, paid: false, dueDay: now.getDate() }];
+    s.tasks = [
+      s.normalizeTask({ id: "n", title: "Separar a roupa", bucket: "Hoje", slot: "noite" }),
+      s.normalizeTask({ id: "l", title: "Marcar dentista", bucket: "Hoje" })
+    ];
 
     app.document.querySelector('.nav-item[data-view="today"]').click();
-    const card = app.document.querySelector("#yourDayCard");
-    assert.ok(!card.classList.contains("hidden"));
-    const text = card.textContent;
-    for (const part of ["Rotina da manhã · 0/2", "1 revisão", "Luz"]) assert.ok(text.includes(part), part + " em: " + text);
+    const doc = app.document;
+    assert.deepEqual(Array.from(doc.querySelectorAll(".rt-block"), (el) => el.dataset.block), Array.from(blocks, (b) => b.id));
+    const manha = doc.querySelector('.rt-block[data-block="manha"]');
+    assert.match(manha.textContent, /Limpeza[\s\S]*Protetor/, "passos da rotina da manhã no bloco");
+    assert.match(doc.querySelector('.rt-block[data-block="noite"]').textContent, /Separar a roupa/);
+    assert.match(doc.querySelector(".rt-study").textContent, /Crimes/, "revisão no quadro do estudo");
+    assert.match(doc.querySelector(".rt-loose").textContent, /Marcar dentista/);
 
+    // Seu dia fica só com o que não está nos blocos (a conta).
+    const card = doc.querySelector("#yourDayCard");
+    assert.ok(card.textContent.includes("Luz"));
+    assert.ok(!card.textContent.includes("Rotina da manhã") && !card.textContent.includes("revis"), card.textContent);
     card.querySelector('[data-yd="bill"]').click();
     assert.equal(month.fixed[0].paid, true, "Paguei marca a conta");
-    card.querySelector('[data-yd="routine"]').click();
-    assert.ok(app.document.querySelector("#yourDayCard").textContent.includes("Rotina da manhã completa"));
+
+    // Marcar um passo da rotina no bloco.
+    doc.querySelector('[data-rt-step="am-lim"]').click();
+    assert.deepEqual(Array.from(s.beautyState.routineLog[todayIso]), ["am-lim"]);
+    assert.match(doc.querySelector('.rt-block[data-block="manha"] .rt-count').textContent, /1\/2/);
+
+    // Um toque manda a tarefa livre para um bloco.
+    doc.querySelector(`[data-rt-move="l"][data-rt-to="${blocks[1].id}"]`).click();
+    assert.equal(s.tasks.find((t) => t.id === "l").slot, blocks[1].id);
+    assert.match(doc.querySelector(`.rt-block[data-block="${blocks[1].id}"]`).textContent, /Marcar dentista/);
+    assert.match(doc.querySelector(".rt-loose").textContent, /Tudo no seu lugar/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Bloco da tarefa: automático pela lista Trabalho ou pelo horário; fim de semana sem Trabalho", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const tue = "2026-09-29", sat = "2026-10-03";
+    const slot = (raw, iso) => s.resolveTaskSlot(s.normalizeTask({ title: "x", ...raw }), iso);
+    assert.equal(slot({ time: "05:00" }, tue), "manha");
+    assert.equal(slot({ time: "08:30" }, tue), "livre", "entre a manhã e o trabalho");
+    assert.equal(slot({ time: "10:00" }, tue), "trabalho");
+    assert.equal(slot({ time: "18:30" }, tue), "noite");
+    assert.equal(slot({ bucket: "Trabalho" }, tue), "trabalho");
+    assert.equal(slot({ bucket: "Casa" }, tue), "livre");
+    assert.equal(slot({ bucket: "Trabalho" }, sat), "livre", "sábado não tem Trabalho");
+    assert.equal(slot({ time: "15:00" }, sat), "tarde");
+    assert.equal(slot({ slot: "trabalho" }, sat), "livre");
+    assert.equal(slot({ slot: "noite", time: "10:00" }, tue), "noite", "a escolha vale mais que o horário");
+    assert.equal(slot({ slot: "livre", bucket: "Trabalho" }, tue), "livre");
+    assert.deepEqual(Array.from(s.routineBlocksFor(sat), (b) => b.id), ["manha", "tarde", "noite"]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Modal de tarefa: sugere o bloco e grava a escolha (ou automático)", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    const fire = (el, type) => el.dispatchEvent(new app.window.Event(type, { bubbles: true }));
+    s.openTaskModal();
+    doc.querySelector("#taskName").value = "Ligar para Compras";
+    doc.querySelector("#taskDate").value = "2026-09-29";
+    doc.querySelector("#taskTime").value = "15:00";
+    fire(doc.querySelector("#taskTime"), "input");
+    assert.equal(doc.querySelector('input[name="taskSlot"]:checked').value, "trabalho");
+    assert.match(doc.querySelector("#taskSlotHint").textContent, /Sugerido pelo horário 15:00/);
+    doc.querySelector("#taskForm").requestSubmit();
+    const auto = s.tasks.find((t) => t.title === "Ligar para Compras");
+    assert.equal(auto.slot, "", "sem escolha, fica automático");
+
+    s.openTaskModal();
+    doc.querySelector("#taskName").value = "Comprar presente";
+    doc.querySelector("#taskDate").value = "2026-09-29";
+    fire(doc.querySelector("#taskDate"), "change");
+    assert.match(doc.querySelector("#taskSlotHint").textContent, /Para encaixar/, "sem horário nem lista, sugere Livre");
+    doc.querySelector('input[name="taskSlot"][value="noite"]').click();
+    doc.querySelector('input[name="taskSlot"][value="livre"]').click();
+    doc.querySelector("#taskForm").requestSubmit();
+    assert.equal(s.tasks.find((t) => t.title === "Comprar presente").slot, "livre", "escolha explícita fica gravada");
+
+    // Aberto pelo "+ Adicionar em Noite": já vem escolhido.
+    s.openTaskModal(null, { slot: "noite" });
+    assert.equal(doc.querySelector('input[name="taskSlot"]:checked').value, "noite");
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();

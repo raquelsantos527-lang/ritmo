@@ -1,4 +1,4 @@
-function openTaskModal(task) {
+function openTaskModal(task, preset) {
   const isEditing = Boolean(task);
   $("#modalTitle").textContent = isEditing ? "Editar tarefa" : "Nova tarefa";
   $("#taskId").value = task?.id || "";
@@ -32,6 +32,7 @@ $("#taskBucket").value = task?.bucket || defaultBucket;
   $("#taskRepeat").value = task?.repeat || "none";
   draftSteps = task ? structuredClone(task.steps) : [];
   renderStepEditor();
+  resetTaskSlotPicker(task, preset);
   $("#deleteTaskBtn").classList.toggle("hidden", !isEditing);
   $("#modalBackdrop").classList.remove("hidden");
   setTimeout(() => $("#taskName").focus(), 50);
@@ -65,6 +66,7 @@ function submitTask(event) {
     bucket: $("#taskBucket").value.trim() || "Caixa de entrada",
     notes: $("#taskNotes").value.trim(),
     repeat: $("#taskRepeat").value,
+    slot: taskSlotValue(),
     steps: draftSteps.map((step) => ({ ...step, title: step.title.trim() })).filter((step) => step.title)
   };
   if (!data.title) return;

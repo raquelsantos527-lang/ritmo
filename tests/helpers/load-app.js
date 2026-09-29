@@ -32,7 +32,8 @@ const EXPOSE = `
   get challengeState() { return challengeState; }, challengeStats, buildChallengePushReminders,
   challengeWeeklyDone, challengeWeeklyMet, challengeWeeklyUrgent, challengeDueHabits,
   reviewsForView, addEditalPack, EDITAL_PACKS, studyTrail, studySubjectGroups, get studiesTab() { return studiesTab; }, setStudiesTab, get calSelectedDate() { return calSelectedDate; }, set calSelectedDate(v) { calSelectedDate = v; },
-  SYNCED_DOC_IDS, BACKUP_SECTIONS, STATE_ROW_ID, FINANCE_ROW_ID
+  SYNCED_DOC_IDS, BACKUP_SECTIONS, STATE_ROW_ID, FINANCE_ROW_ID,
+  routineBlocksFor, resolveTaskSlot, suggestTaskSlot, openTaskModal, normalizeTask, today
 `;
 
 function fakeFirebase(cloud) {
