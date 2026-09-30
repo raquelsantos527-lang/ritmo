@@ -384,9 +384,8 @@ function updateBucketOptions() {
   });
 }
 
-// A lista continua existindo na tarefa (campo "Lista" do modal, usado para
-// sugerir o bloco Trabalho), mas sem telas próprias no menu: as sugestões do
-// campo vêm das listas já usadas.
+// A lista continua gravada na tarefa (campo oculto no modal, ainda usado para
+// sugerir o bloco), mas não aparece mais para editar nem tem telas no menu.
 function refreshListOptions() {
   updateBucketOptions();
 }

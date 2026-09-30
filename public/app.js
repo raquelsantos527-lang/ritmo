@@ -10143,9 +10143,9 @@ const todayStudies = studiesState.tasks.filter((t) => !t.done && t.date === toda
 
 }
 
+// A lista (bucket) não aparece mais: o campo saiu do modal da tarefa.
 function displayMeta(task) {
   const details = [];
-  if (task.bucket && task.bucket !== "Feito!") details.push(task.bucket);
   if (task.date) {
     const due = formatDate(task.date);
     if (due && !details.includes(due)) details.push(due);
@@ -10731,6 +10731,31 @@ const list = viewTasks();
   $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === currentFilter));
 }
 
+// Etapas marcáveis direto no cartão, sem abrir a tarefa. O botão "x/y etapas"
+// recolhe a lista (vale até recarregar o app).
+const collapsedTaskSteps = new Set();
+
+function buildTaskStepsList(task) {
+  const list = document.createElement("ul");
+  list.className = "task-steps";
+  task.steps.forEach((step, index) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<label class="${step.done ? "done" : ""}"><input type="checkbox" ${step.done ? "checked" : ""}><span></span></label>`;
+    li.querySelector("span").textContent = step.title;
+    li.querySelector("input").addEventListener("change", (event) => toggleTaskStep(task.id, index, event.target.checked));
+    list.appendChild(li);
+  });
+  return list;
+}
+
+function toggleTaskStep(taskId, index, done) {
+  const task = tasks.find((item) => item.id === taskId);
+  if (!task || !task.steps[index]) return;
+  task.steps[index].done = done;
+  save();
+  render();
+}
+
 // Cartão de uma tarefa (lista comum e blocos da tela Hoje).
 function buildTaskNode(task) {
   const node = $("#taskTemplate").content.cloneNode(true);
@@ -10750,11 +10775,20 @@ function buildTaskNode(task) {
     badge.remove();
   }
 
-  node.querySelector(".task-meta").textContent = displayMeta(task);
+  const meta = node.querySelector(".task-meta");
+  meta.textContent = displayMeta(task);
+  if (!meta.textContent) meta.remove();
   const checklist = node.querySelector(".task-checklist");
   if (task.steps.length) {
     const completed = task.steps.filter((step) => step.done).length;
-    checklist.textContent = completed + "/" + task.steps.length + " etapas";
+    const open = !task.done && !collapsedTaskSteps.has(task.id);
+    checklist.textContent = completed + "/" + task.steps.length + " etapas " + (open ? "▴" : "▾");
+    checklist.setAttribute("aria-expanded", String(open));
+    checklist.addEventListener("click", () => {
+      if (collapsedTaskSteps.has(task.id)) collapsedTaskSteps.delete(task.id); else collapsedTaskSteps.add(task.id);
+      render();
+    });
+    if (open) checklist.after(buildTaskStepsList(task));
   } else {
     checklist.remove();
   }
@@ -12627,9 +12661,8 @@ function updateBucketOptions() {
   });
 }
 
-// A lista continua existindo na tarefa (campo "Lista" do modal, usado para
-// sugerir o bloco Trabalho), mas sem telas próprias no menu: as sugestões do
-// campo vêm das listas já usadas.
+// A lista continua gravada na tarefa (campo oculto no modal, ainda usado para
+// sugerir o bloco), mas não aparece mais para editar nem tem telas no menu.
 function refreshListOptions() {
   updateBucketOptions();
 }

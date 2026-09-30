@@ -370,7 +370,13 @@ h1 { font-size: clamp(30px, 4vw, 40px); margin-bottom: 0; font-weight: 600; }
 .task-name { margin: 0; font: 600 14px/1.25 "DM Sans", sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .done .task-name { color: #9997a0; text-decoration: line-through; }
 .task-meta { margin-top: 5px; color: var(--muted); font-size: 11px; }
-.task-checklist { display: inline-block; margin-top: 7px; color: #9c3e5a; background: #fce7f3; border-radius: 5px; padding: 2px 6px; font-size: 10px; font-weight: 600; }
+.task-checklist { display: inline-block; margin-top: 7px; color: #9c3e5a; background: #fce7f3; border: 0; border-radius: 5px; padding: 2px 6px; font: 600 10px "DM Sans", sans-serif; cursor: pointer; }
+.task-checklist:hover { background: #f9d5e8; }
+.task-steps { list-style: none; margin: 5px 0 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.task-steps label { display: flex; align-items: flex-start; gap: 7px; padding: 3px 4px; border-radius: 6px; cursor: pointer; font-size: 12.5px; line-height: 1.3; color: var(--ink); }
+.task-steps label:hover { background: var(--lavender); }
+.task-steps label.done span { text-decoration: line-through; color: var(--muted); }
+.task-steps input { width: 14px; height: 14px; flex: none; margin: 1px 0 0; accent-color: var(--purple); cursor: pointer; }
 .priority-badge { border-radius: 10px; font-size: 9px; font-weight: 700; letter-spacing: .3px; padding: 2px 6px; text-transform: uppercase; }
 .priority-badge.high { color: #9c3e33; background: #f9e4e0; }
 .priority-badge.low { color: #5a7c68; background: #e7f4ec; }
@@ -2193,6 +2199,16 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .rt-count { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--rt, var(--purple)); font-variant-numeric: tabular-nums; }
 .rt-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .rt-body .task-item, .rt-loose .task-item { box-shadow: none; }
+/* Nos blocos, a tarefa tem o mesmo tamanho do pedaço de estudo (.sp-piece). */
+.rt-body .task-item, .rt-loose .task-item { min-height: 0; align-items: flex-start; gap: 8px; padding: 7px 9px; border-radius: 10px; border-left: 3px solid color-mix(in srgb, var(--rt, var(--purple)) 55%, var(--line)); }
+.rt-body .task-item:hover, .rt-loose .task-item:hover { transform: none; }
+.rt-body .task-item .drag-handle, .rt-loose .task-item .drag-handle { display: none; }
+.rt-body .check-button, .rt-loose .check-button { width: 17px; height: 17px; flex: 0 0 17px; border-radius: 5px; margin-top: 1px; }
+.rt-body .done .check-button::after, .rt-loose .done .check-button::after { left: 3px; top: 4px; }
+.rt-body .task-name, .rt-loose .task-name { font: 500 13.5px/1.3 "DM Sans", sans-serif; white-space: normal; overflow-wrap: anywhere; }
+.rt-body .task-meta, .rt-loose .task-meta { margin-top: 2px; font-size: 11.5px; }
+.rt-body .task-checklist, .rt-loose .task-checklist { margin-top: 4px; }
+.rt-body .more-button, .rt-loose .more-button { padding: 0 4px; line-height: 1; align-self: flex-start; }
 .rt-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .rt-steps label { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-radius: 10px; cursor: pointer; font-size: 14px; color: var(--ink); }
 .rt-steps label:hover { background: color-mix(in srgb, var(--rt) 7%, transparent); }

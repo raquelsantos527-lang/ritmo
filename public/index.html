@@ -959,15 +959,7 @@
               <span>Agendar no Google Agenda</span>
             </button>
           </div>
-          <label for="taskBucket">Lista
-            <input id="taskBucket" maxlength="36" list="taskBucketOptions" placeholder="Ex.: Hoje, Casa, Revisão" />
-            <datalist id="taskBucketOptions">
-              <option value="Hoje"></option><option value="Amanhã"></option><option value="Depois de Amanhã"></option>
-              <option value="Esta Semana"></option><option value="Aguardando"></option><option value="Revisão"></option>
-              <option value="Mente e Corpo"></option><option value="Referências"></option><option value="Provas"></option>
-              <option value="Casa"></option><option value="Maisa"></option><option value="Milena"></option><option value="Feito!"></option>
-            </datalist>
-          </label>
+          <input type="hidden" id="taskBucket" />
           <label for="taskNotes">Anotações <textarea id="taskNotes" maxlength="1000" placeholder="Contexto, ponto em que você parou, link ou lembrete..."></textarea></label>
           <section class="steps-editor" aria-labelledby="stepsTitle">
             <div class="steps-heading"><span id="stepsTitle">Etapas / checklist</span><span id="stepsProgress"></span></div>
@@ -999,7 +991,7 @@
         <div class="task-main">
           <div class="task-name-row"><h3 class="task-name"></h3><span class="priority-badge"></span></div>
           <div class="task-meta"></div>
-          <div class="task-checklist"></div>
+          <button type="button" class="task-checklist"></button>
         </div>
         <button class="more-button" aria-label="Editar tarefa">•••</button>
       </article>

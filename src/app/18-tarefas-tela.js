@@ -145,9 +145,9 @@ const todayStudies = studiesState.tasks.filter((t) => !t.done && t.date === toda
 
 }
 
+// A lista (bucket) não aparece mais: o campo saiu do modal da tarefa.
 function displayMeta(task) {
   const details = [];
-  if (task.bucket && task.bucket !== "Feito!") details.push(task.bucket);
   if (task.date) {
     const due = formatDate(task.date);
     if (due && !details.includes(due)) details.push(due);
