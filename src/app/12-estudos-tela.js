@@ -284,16 +284,18 @@ function openStudiesModal(task) {
     const container = block.querySelector(".studies-stage-items");
     container.innerHTML = "";
     const items = task ? (task.stages[stage] || []) : [];
-    items.forEach((it) => appendStudyStageItem(container, it.text, it.done));
+    items.forEach((it) => appendStudyStageItem(container, it.text, it.done, studyPieceWhen(it)));
     if (container.children.length === 0) appendStudyStageItem(container, "", false);
   });
 
   backdrop.classList.remove("hidden");
 }
 
-function appendStudyStageItem(container, text, done) {
+function appendStudyStageItem(container, text, done, when) {
   const row = document.createElement("div");
   row.className = "study-stage-modal-item";
+  // Dia/bloco/horário marcados na rotina continuam ao salvar o assunto.
+  if (when && Object.keys(when).length) row.dataset.when = JSON.stringify(when);
   row.innerHTML = `
     <input type="checkbox" class="study-stage-cb" ${done ? "checked" : ""} title="Marcar como concluído" />
     <input type="text" class="study-stage-txt" maxlength="120" placeholder="Item da etapa..." value="${(text || "").replace(/"/g, "&quot;")}" />
@@ -310,7 +312,7 @@ function collectStudiesModalData() {
     const items = [];
     block.querySelectorAll(".study-stage-modal-item").forEach((r) => {
       const txt = r.querySelector(".study-stage-txt").value.trim();
-      if (txt) items.push({ text: txt, done: r.querySelector(".study-stage-cb").checked });
+      if (txt) items.push({ text: txt, done: r.querySelector(".study-stage-cb").checked, ...(r.dataset.when ? JSON.parse(r.dataset.when) : {}) });
     });
     stages[stage] = items;
   });

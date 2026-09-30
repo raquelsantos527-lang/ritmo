@@ -234,8 +234,18 @@ function renderStudiesList(container) {
 
     const stagesWrap = document.createElement("div");
     stagesWrap.className = "study-stages-view";
+    // Na tela Hoje em blocos, itens já marcados num bloco (ou em outro dia)
+    // saem daqui; os que ficam dá para arrastar para um bloco.
+    const routine = routineUsesLayout();
+    const away = { blocks: 0, days: 0 };
     STUDY_STAGE_KEYS.forEach((k) => {
-      const items = t.stages[k] || [];
+      const all = t.stages[k] || [];
+      const items = all.filter((it) => {
+        if (!routine) return true;
+        if (it.date && it.date !== t.date) { away.days++; return false; }
+        if (studyPieceSlotOk(it.slot, it.date || t.date)) { away.blocks++; return false; }
+        return true;
+      });
       if (!items.length) return;
       const block = document.createElement("div");
       block.className = "study-stage-view-block";
@@ -246,6 +256,10 @@ function renderStudiesList(container) {
       items.forEach((it) => {
         const row = document.createElement("label");
         row.className = "study-stage-item-row";
+        if (routine) {
+          row.draggable = true;
+          row.dataset.piece = `i|${t.id}|${k}|${all.indexOf(it)}`;
+        }
         const cb = document.createElement("input");
         cb.type = "checkbox";
         cb.checked = it.done;
@@ -263,6 +277,10 @@ function renderStudiesList(container) {
       stagesWrap.appendChild(block);
     });
     item.appendChild(stagesWrap);
+    if (away.blocks || away.days) {
+      const note = [away.blocks ? plural(away.blocks, "item já está num bloco", "itens já estão nos blocos") : "", away.days ? plural(away.days, "item foi para outro dia", "itens foram para outros dias") : ""].filter(Boolean).join(" · ");
+      item.insertAdjacentHTML("beforeend", `<p class="sp-away">📌 ${escapeHtml(note)}</p>`);
+    }
     section.appendChild(item);
   });
 
@@ -310,7 +328,9 @@ function reviewDueLabel(review) {
 }
 
 function renderReviewsList(container) {
-  const entries = reviewsForView();
+  const routine = routineUsesLayout();
+  // Na tela Hoje em blocos, as revisões marcadas num bloco aparecem lá.
+  const entries = reviewsForView().filter(({ review }) => !routine || !studyPieceSlotOk(review.slot, today()));
   if (!container || !entries.length) return;
   const section = document.createElement("div");
   section.className = "day-studies-block day-reviews-block";
@@ -330,6 +350,10 @@ function renderReviewsList(container) {
   entries.forEach(({ topic, review, stageIndex }) => {
     const item = document.createElement("div");
     item.className = "task-item review-plan-item" + (review.done ? " done" : "") + (!review.done && review.dueDate < today() ? " is-overdue" : "");
+    if (routine) {
+      item.draggable = true;
+      item.dataset.piece = `r|${topic.id}|${stageIndex}`;
+    }
     const check = document.createElement("button");
     check.type = "button";
     check.className = "check-button";

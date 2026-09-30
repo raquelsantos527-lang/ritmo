@@ -378,16 +378,17 @@ test("Próximos dias: cada dia com os blocos da rotina, quanto está cheio, band
     const zone = (offset, slot) => doc.querySelector(`[data-wp-zone="${iso(offset)}|${slot}"]`);
     assert.match(zone(1, "livre").textContent, /Mercado/);
     assert.match(day(2).textContent, /Licitações/, "estudo do dia");
-    // A repetida aparece em todos os dias, no bloco da manhã, sem poder arrastar.
-    for (let i = 1; i <= 7; i++) assert.match(zone(i, "manha").querySelector(".is-ghost").textContent, /Tomar vitamina/);
-    assert.equal(zone(1, "manha").querySelector(".is-ghost").getAttribute("draggable"), null);
+    // A repetida aparece em todos os dias, no bloco da manhã, numa linha (sem arrastar).
+    for (let i = 1; i <= 7; i++) assert.match(zone(i, "manha").querySelector(".wp-reps").textContent, /06:00 Tomar vitamina/);
     // Bandeja: sem dia e atrasadas; o que é de hoje não entra.
     const tray = doc.querySelector(".wp-tray");
     assert.match(tray.textContent, /Levar o carro/);
     assert.match(tray.textContent, /Pagar boleto[\s\S]*atrasada/);
     assert.ok(!tray.textContent.includes("Só hoje"));
     assert.ok(!doc.querySelector(".wp").textContent.includes("Só hoje"));
-    assert.match(day(1).querySelector(".wp-load").textContent, /2 itens · leve/);
+    assert.match(day(1).querySelector(".wp-load").textContent, /leve/);
+    assert.match(doc.querySelector(`[data-wp-jump="${iso(1)}"]`).textContent, /2/);
+    assert.ok(zone(1, "noite") ? zone(1, "noite").classList.contains("is-empty") : true, "bloco vazio fica numa linha");
 
     // Filtro da bandeja.
     doc.querySelector('[data-wp-filter="Atrasadas"]').click();
@@ -413,6 +414,86 @@ test("Próximos dias: cada dia com os blocos da rotina, quanto está cheio, band
     assert.equal(s.tasks.find((t) => t.id === "x").done, true);
     assert.ok(!zone(3, noite).textContent.includes("Levar o carro"));
 
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Estudo na rotina: cada item e revisão vai para um bloco, ganha horário e muda de dia; '+' do dia", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const now = new Date();
+    const iso = (offset) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12).toISOString().slice(0, 10);
+    const todayIso = s.today();
+    const first = s.routineBlocksFor(todayIso)[0].id;
+    s.tasks = [];
+    s.studiesState.tasks = [{
+      id: "lic", title: "Licitações", date: todayIso, done: false, createdAt: 1,
+      stages: { conhecimento: [{ text: "Ler art. 75", done: false }, { text: "Resumo", done: false }], reconhecimento: [], solidificacao: [] }
+    }];
+    s.studiesState.reviewTopics = [{ id: "t", subject: "Penal", title: "Crimes", studyDate: iso(-2), reviews: [{ stage: "R1", dayOffset: 1, dueDate: todayIso, done: false }] }];
+    s.saveStudies();
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="today"]').click();
+
+    // Os itens começam no quadro do estudo e dá para arrastá-los.
+    const rows = () => Array.from(doc.querySelectorAll('.rt-study [data-piece^="i|lic|"]'), (el) => el.textContent.trim());
+    assert.equal(rows().length, 2);
+    assert.ok(doc.querySelector('.rt-study [data-piece="r|t|0"]'), "revisão também dá para arrastar");
+
+    // Soltar "Ler art. 75" no primeiro bloco, com horário.
+    s.moveStudyPiece("i|lic|conhecimento|0", todayIso, first);
+    s.setStudyPieceWhen("i|lic|conhecimento|0", { time: "06:30" });
+    const block = doc.querySelector(`.rt-block[data-block="${first}"]`);
+    assert.match(block.querySelector(".sp-piece").textContent, /06:30[\s\S]*Ler art\. 75/);
+    assert.deepEqual(rows().length, 1, "sai do cartão do assunto");
+    assert.match(doc.querySelector(".rt-study .sp-away").textContent, /1 item já está num bloco/);
+
+    // Revisão para o mesmo bloco.
+    s.moveStudyPiece("r|t|0", todayIso, first);
+    assert.ok(block.isConnected === false);
+    assert.equal(doc.querySelectorAll(`.rt-block[data-block="${first}"] .sp-piece`).length, 2);
+    assert.ok(!doc.querySelector('.rt-study [data-piece="r|t|0"]'));
+
+    // Marcar o item pelo bloco conclui só ele.
+    doc.querySelector('[data-piece-check="i|lic|conhecimento|0"]').click();
+    assert.equal(s.studiesState.tasks[0].stages.conhecimento[0].done, true);
+    assert.equal(s.studiesState.tasks[0].stages.conhecimento[1].done, false);
+
+    // "Resumo" vai para depois de amanhã, de noite: sai de hoje e aparece lá.
+    const night = s.routineBlocksFor(iso(2)).some((b) => b.id === "noite") ? "noite" : "manha";
+    s.moveStudyPiece("i|lic|conhecimento|1", iso(2), night);
+    assert.equal(s.studiesState.tasks[0].stages.conhecimento[1].date, iso(2));
+    assert.match(doc.querySelector(".rt-study .sp-away").textContent, /1 item foi para outro dia/);
+    doc.querySelector('.nav-item[data-view="week"]').click();
+    assert.match(doc.querySelector(`[data-wp-zone="${iso(2)}|${night}"]`).textContent, /Resumo/);
+
+    // Os campos continuam depois de salvar/abrir (normalizados) e ao editar o assunto.
+    const saved = JSON.parse(app.window.localStorage.getItem("ritmo-studies-v1"));
+    assert.equal(saved.tasks[0].stages.conhecimento[0].time, "06:30");
+    assert.equal(saved.reviewTopics[0].reviews[0].slot, first);
+    s.openStudiesModal(s.studiesState.tasks[0]);
+    doc.querySelector("#studiesModalBackdrop form").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+    assert.equal(s.studiesState.tasks[0].stages.conhecimento[1].date, iso(2), "editar o assunto não apaga o dia do item");
+
+    // Janela "Quando fazer": trocar o horário e tirar do horário.
+    doc.querySelector('[data-piece-when="i|lic|conhecimento|1"]').click();
+    assert.ok(!doc.querySelector("#pieceWhenBackdrop").classList.contains("hidden"));
+    assert.equal(doc.querySelector("#pieceWhenDate").value, iso(2));
+    doc.querySelector("#pieceWhenTime").value = "20:15";
+    doc.querySelector("#pieceWhenForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+    assert.equal(s.studiesState.tasks[0].stages.conhecimento[1].time, "20:15");
+    doc.querySelector('[data-piece-when="i|lic|conhecimento|1"]').click();
+    doc.querySelector("[data-pw-reset]").click();
+    const item = s.studiesState.tasks[0].stages.conhecimento[1];
+    assert.ok(!item.date && !item.slot && !item.time, "volta ao dia do assunto, sem bloco");
+
+    // "+" do dia abre a tarefa nova já com a data.
+    doc.querySelector(`[data-wp-add="${iso(3)}"]`).click();
+    assert.equal(doc.querySelector("#taskDate").value, iso(3));
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();

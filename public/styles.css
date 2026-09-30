@@ -2241,10 +2241,8 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .wp-meter-day b { font-size: 14px; font-variant-numeric: tabular-nums; }
 .wp-meter-day small { font-size: 10.5px; color: var(--muted); }
 .wp-tray { background: #fff; border: 1px dashed #e1c8d4; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
-.wp-tray > header { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
 .wp-tray h3 { margin: 0; font-family: Fraunces, Georgia, serif; font-size: 16px; color: var(--ink); }
 .wp-tray header small { font-size: 12px; color: var(--muted); }
-.wp-tray-count { font-weight: 700; font-size: 13px; color: var(--purple-dark); background: var(--lavender); border-radius: 99px; padding: 2px 9px; }
 .wp-filters { display: flex; gap: 4px; flex-wrap: wrap; }
 .wp-filters button { font: 600 12px "DM Sans", sans-serif; border: 1px solid var(--line); background: #fff; color: var(--muted); border-radius: 99px; padding: 3px 10px; cursor: pointer; }
 .wp-filters button.active { background: var(--purple-dark); border-color: var(--purple-dark); color: #fff; }
@@ -2265,23 +2263,61 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .wp-block-head small { color: var(--muted); font-size: 11px; }
 .wp-block-n { margin-left: auto; font-weight: 700; font-size: 12px; font-variant-numeric: tabular-nums; }
 .wp-loose { border-left-style: dashed; background: #fff; }
-.wp-beauty, .wp-free { margin: 0; font-size: 12px; color: var(--muted); }
-.wp-free { font-style: italic; }
 .wp-task { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; background: #fff; border: 1px solid var(--line); border-radius: 9px; padding: 5px 8px; cursor: grab; min-width: 0; }
 .wp-task.is-high { border-color: #eab8ae; }
 .wp-task.dragging { opacity: .45; }
 .wp-task small { font-size: 11px; color: var(--muted); }
 .wp-task .wp-late { color: var(--high); }
-.wp-task.is-ghost { cursor: default; background: transparent; border-style: dashed; color: var(--muted); }
-.wp-rep { font-size: 12px; }
 .wp-check { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 1.5px solid #c9c3d6; background: #fff; cursor: pointer; padding: 0; }
 .wp-check:hover { border-color: var(--purple); background: var(--lavender); }
 .wp-name { flex: 1 1 auto; min-width: 0; text-align: left; font: 500 13px "DM Sans", sans-serif; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer; overflow-wrap: anywhere; }
-.wp-task.is-ghost .wp-name { color: var(--muted); cursor: default; }
 .wp-check:focus-visible, .wp-name:focus-visible, .wp-filters button:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; border-radius: 6px; }
-.wp-study { --rt: #0f8f86; font-size: 12px; background: color-mix(in srgb, var(--rt) 7%, #fff); border-radius: 10px; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; color: var(--ink); }
-.wp-study b { color: var(--rt); }
 .wp-drop { outline: 2px dashed var(--rt, var(--purple)); outline-offset: 1px; background: color-mix(in srgb, var(--rt, var(--purple)) 12%, #fff); }
+.wp-tray-count { font: 700 12px "DM Sans", sans-serif; color: var(--purple-dark); background: var(--lavender); border-radius: 99px; padding: 2px 8px; }
+/* Dia mais enxuto: "+" no cabeçalho, bloco vazio numa linha, repetidas numa linha. */
+.wp-day-head { align-items: center; }
+.wp-day-title { display: flex; align-items: baseline; gap: 6px; min-width: 0; margin-right: auto; }
+.wp-add { width: 30px; height: 30px; flex: none; border-radius: 50%; border: 1px solid var(--line); background: #fff; color: var(--purple-dark); font: 600 19px/1 "DM Sans", sans-serif; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.wp-add:hover { background: var(--lavender); border-color: var(--purple); }
+.wp-add:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
+.wp-block.is-empty { min-height: 0; padding: 4px 8px; background: transparent; }
+.wp-block.is-empty .wp-block-head { color: color-mix(in srgb, var(--rt) 60%, var(--muted)); }
+.wp-block.is-empty .wp-block-n { font-weight: 400; font-style: italic; color: var(--muted); }
+.wp-reps { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+.wp-tray > header { display: block; }
+.wp-tray h3 { display: flex; align-items: center; gap: 8px; }
+
+/* Pedaços de estudo (item de etapa ou revisão) nos blocos e no quadro do estudo */
+.sp-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.sp-piece { --sp: #0f8f86; display: flex; align-items: flex-start; gap: 8px; background: #fff; border: 1px solid color-mix(in srgb, var(--sp) 30%, var(--line)); border-left: 3px solid var(--sp); border-radius: 10px; padding: 7px 9px; cursor: grab; min-width: 0; }
+.sp-piece.is-review { --sp: #7c4dcc; }
+.sp-piece.is-late { --sp: var(--high); }
+.sp-piece.is-done { opacity: .6; }
+.sp-piece.is-done .sp-title { text-decoration: line-through; }
+.sp-piece.is-compact { padding: 5px 8px; }
+.sp-piece.is-static { cursor: default; }
+.sp-piece.dragging, .study-stage-item-row.dragging, .review-plan-item.dragging { opacity: .45; }
+.sp-check { width: 17px; height: 17px; flex: none; margin-top: 1px; border-radius: 5px; border: 1.5px solid color-mix(in srgb, var(--sp) 60%, #fff); background: #fff; color: #fff; font-size: 11px; line-height: 1; cursor: pointer; padding: 0; }
+.sp-piece.is-done .sp-check { background: var(--sp); border-color: var(--sp); }
+.sp-main { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; font: 500 13.5px "DM Sans", sans-serif; color: var(--ink); }
+.sp-main small { flex-basis: 100%; font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
+.sp-piece.is-compact .sp-main { font-size: 13px; }
+.sp-title { overflow-wrap: anywhere; }
+.sp-time { display: inline-block; font: 700 11.5px "DM Sans", sans-serif; font-variant-numeric: tabular-nums; color: var(--sp, var(--rt, var(--purple))); background: color-mix(in srgb, var(--sp, var(--rt, var(--purple))) 12%, transparent); border-radius: 6px; padding: 1px 5px; margin-right: 5px; }
+.sp-check:focus-visible, .sp-main:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; border-radius: 6px; }
+.study-stage-item-row[draggable="true"], .review-plan-item[draggable="true"] { cursor: grab; }
+.sp-away { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.sp-drop { outline: 2px dashed var(--rt, #0f8f86); outline-offset: 2px; }
+.wp-block.sp-drop { background: color-mix(in srgb, var(--rt, var(--purple)) 12%, #fff); }
+
+/* Janela "Quando fazer" */
+.piece-when-what { margin: 0 0 12px; font-size: 14px; color: var(--ink); }
+.piece-when-what small { color: var(--muted); }
+.piece-when-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+.piece-when-row label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ink); }
+.piece-when-row small { font-weight: 400; color: var(--muted); }
+.piece-when-actions { display: flex; justify-content: space-between; gap: 8px; }
+@media (max-width: 520px) { .piece-when-row { grid-template-columns: 1fr; } }
 @media (max-width: 520px) { .wp-meter { gap: 2px; padding: 8px 4px; } .wp-meter-day small { display: none; } .wp-days { grid-template-columns: minmax(0, 1fr); } }
 
 /* "Onde entra no seu dia?" no modal de tarefa */

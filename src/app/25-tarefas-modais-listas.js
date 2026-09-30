@@ -11,6 +11,7 @@ function openTaskModal(task, preset) {
     defaultDate = today();
   }
   
+  if (preset && preset.date) defaultDate = preset.date;
   $("#taskDate").value = task?.date || defaultDate;
   $("#taskTime").value = task?.time || "";
   $("#taskPriority").value = task?.priority || "medium";

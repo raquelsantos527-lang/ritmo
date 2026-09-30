@@ -23,6 +23,9 @@ let financeJustEntered = false;
 /* ============================= ESTUDOS ============================= */
 const STUDIES_STORAGE_KEY = "ritmo-studies-v1";
 const STUDIES_ROW_ID = 4;
+// Blocos da rotina de um item/revisão de estudo (ver studyPieceWhen). Fica acima
+// de studiesState: o normalizador roda ao carregar.
+const STUDY_PIECE_SLOTS = ["manha", "trabalho", "tarde", "noite"];
 let studiesState = (() => {
   try {
     const stored = JSON.parse(localStorage.getItem(STUDIES_STORAGE_KEY) || "null");
@@ -170,9 +173,20 @@ function defaultStudyStages() {
   };
 }
 
+// Onde o item/revisão fica na rotina (ver 18-rotina-estudo.js): dia, bloco e
+// horário. Só entram quando preenchidos, para não mudar os itens antigos.
+// Blocos: STUDY_PIECE_SLOTS, no topo do arquivo.
+function studyPieceWhen(src) {
+  const out = {};
+  if (src && /^\d{4}-\d{2}-\d{2}$/.test(String(src.date || ""))) out.date = src.date;
+  if (src && STUDY_PIECE_SLOTS.includes(src.slot)) out.slot = src.slot;
+  if (src && /^\d{2}:\d{2}$/.test(String(src.time || ""))) out.time = src.time;
+  return out;
+}
+
 function normalizeStageItems(arr) {
   return (Array.isArray(arr) ? arr : [])
-    .map((it) => ({ text: String((it && it.text) || ""), done: Boolean(it && it.done) }))
+    .map((it) => ({ text: String((it && it.text) || ""), done: Boolean(it && it.done), ...studyPieceWhen(it) }))
     .filter((it) => it.text);
 }
 
@@ -332,7 +346,8 @@ function normalizeReviewTopics(raw) {
       score: String((r && r.score) || ""),
       notes: String((r && r.notes) || ""),
       // Como foi a revisão: "bem", "medio", "mal" ou "" (não informado).
-      grade: ["bem", "medio", "mal"].includes(r && r.grade) ? r.grade : ""
+      grade: ["bem", "medio", "mal"].includes(r && r.grade) ? r.grade : "",
+      ...(() => { const w = studyPieceWhen(r); delete w.date; return w; })()
     })) : [],
     notes: String((t && t.notes) || ""),
     difficulty: String((t && t.difficulty) || "medium"),

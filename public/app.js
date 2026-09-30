@@ -308,6 +308,9 @@ let financeJustEntered = false;
 /* ============================= ESTUDOS ============================= */
 const STUDIES_STORAGE_KEY = "ritmo-studies-v1";
 const STUDIES_ROW_ID = 4;
+// Blocos da rotina de um item/revisão de estudo (ver studyPieceWhen). Fica acima
+// de studiesState: o normalizador roda ao carregar.
+const STUDY_PIECE_SLOTS = ["manha", "trabalho", "tarde", "noite"];
 let studiesState = (() => {
   try {
     const stored = JSON.parse(localStorage.getItem(STUDIES_STORAGE_KEY) || "null");
@@ -455,9 +458,20 @@ function defaultStudyStages() {
   };
 }
 
+// Onde o item/revisão fica na rotina (ver 18-rotina-estudo.js): dia, bloco e
+// horário. Só entram quando preenchidos, para não mudar os itens antigos.
+// Blocos: STUDY_PIECE_SLOTS, no topo do arquivo.
+function studyPieceWhen(src) {
+  const out = {};
+  if (src && /^\d{4}-\d{2}-\d{2}$/.test(String(src.date || ""))) out.date = src.date;
+  if (src && STUDY_PIECE_SLOTS.includes(src.slot)) out.slot = src.slot;
+  if (src && /^\d{2}:\d{2}$/.test(String(src.time || ""))) out.time = src.time;
+  return out;
+}
+
 function normalizeStageItems(arr) {
   return (Array.isArray(arr) ? arr : [])
-    .map((it) => ({ text: String((it && it.text) || ""), done: Boolean(it && it.done) }))
+    .map((it) => ({ text: String((it && it.text) || ""), done: Boolean(it && it.done), ...studyPieceWhen(it) }))
     .filter((it) => it.text);
 }
 
@@ -617,7 +631,8 @@ function normalizeReviewTopics(raw) {
       score: String((r && r.score) || ""),
       notes: String((r && r.notes) || ""),
       // Como foi a revisão: "bem", "medio", "mal" ou "" (não informado).
-      grade: ["bem", "medio", "mal"].includes(r && r.grade) ? r.grade : ""
+      grade: ["bem", "medio", "mal"].includes(r && r.grade) ? r.grade : "",
+      ...(() => { const w = studyPieceWhen(r); delete w.date; return w; })()
     })) : [],
     notes: String((t && t.notes) || ""),
     difficulty: String((t && t.difficulty) || "medium"),
@@ -5455,16 +5470,18 @@ function openStudiesModal(task) {
     const container = block.querySelector(".studies-stage-items");
     container.innerHTML = "";
     const items = task ? (task.stages[stage] || []) : [];
-    items.forEach((it) => appendStudyStageItem(container, it.text, it.done));
+    items.forEach((it) => appendStudyStageItem(container, it.text, it.done, studyPieceWhen(it)));
     if (container.children.length === 0) appendStudyStageItem(container, "", false);
   });
 
   backdrop.classList.remove("hidden");
 }
 
-function appendStudyStageItem(container, text, done) {
+function appendStudyStageItem(container, text, done, when) {
   const row = document.createElement("div");
   row.className = "study-stage-modal-item";
+  // Dia/bloco/horário marcados na rotina continuam ao salvar o assunto.
+  if (when && Object.keys(when).length) row.dataset.when = JSON.stringify(when);
   row.innerHTML = `
     <input type="checkbox" class="study-stage-cb" ${done ? "checked" : ""} title="Marcar como concluído" />
     <input type="text" class="study-stage-txt" maxlength="120" placeholder="Item da etapa..." value="${(text || "").replace(/"/g, "&quot;")}" />
@@ -5481,7 +5498,7 @@ function collectStudiesModalData() {
     const items = [];
     block.querySelectorAll(".study-stage-modal-item").forEach((r) => {
       const txt = r.querySelector(".study-stage-txt").value.trim();
-      if (txt) items.push({ text: txt, done: r.querySelector(".study-stage-cb").checked });
+      if (txt) items.push({ text: txt, done: r.querySelector(".study-stage-cb").checked, ...(r.dataset.when ? JSON.parse(r.dataset.when) : {}) });
     });
     stages[stage] = items;
   });
@@ -8769,6 +8786,296 @@ function renderArchive() {
   });
 }
 /* ========================= FIM ABA FINANCEIRA ========================= */
+// ===== Estudo na rotina: cada item do checklist (e cada revisão) com hora =====
+// Um "pedaço" de estudo é um item de etapa de um assunto (Conhecimento,
+// Reconhecimento, Solidificação) ou uma revisão. Cada um pode ir para um bloco
+// do dia (manhã/trabalho/noite…), ganhar um horário e mudar de dia, sem mexer
+// no resto do assunto. Os campos ficam no próprio item/revisão: `date` (só nos
+// itens; "" = dia do assunto), `slot` ("" = sem bloco, fica no quadro do
+// estudo) e `time` ("" = sem horário). Na revisão, mudar o dia muda `dueDate`.
+
+function studyPieceSlotOk(slot, iso) {
+  return Boolean(slot) && routineBlocksFor(iso).some((b) => b.id === slot);
+}
+
+// Todos os pedaços com dia. `date` é o dia em que aparecem (revisão atrasada
+// aparece hoje); `slot` já vem validado para esse dia ("" = sem bloco).
+function studyPieces() {
+  const now = today();
+  const out = [];
+  studiesState.tasks.forEach((task) => {
+    if (task.done) return;
+    STUDY_STAGE_KEYS.forEach((stage) => (task.stages[stage] || []).forEach((item, index) => {
+      const date = item.date || task.date;
+      if (!date) return;
+      out.push({
+        kind: "item", key: `i|${task.id}|${stage}|${index}`, task, stage, item, date,
+        slot: studyPieceSlotOk(item.slot, date) ? item.slot : "", time: item.time || "",
+        done: item.done, title: item.text, sub: `${task.title} · ${studyStageTitle(stage)}`
+      });
+    }));
+  });
+  studiesState.reviewTopics.forEach((topic) => topic.reviews.forEach((review, stageIndex) => {
+    if (!review.dueDate) return;
+    const doneToday = reviewDoneOn(review, now);
+    if (review.done && !doneToday) return;
+    const overdue = !review.done && review.dueDate < now;
+    const date = overdue || doneToday ? now : review.dueDate;
+    out.push({
+      kind: "review", key: `r|${topic.id}|${stageIndex}`, topic, review, stageIndex, date,
+      slot: studyPieceSlotOk(review.slot, date) ? review.slot : "", time: review.time || "",
+      done: review.done, title: `${review.stage} · ${topic.title}`, sub: overdue ? "Revisão atrasada" : "Revisão", overdue
+    });
+  }));
+  return out;
+}
+
+function findStudyPiece(key) {
+  return studyPieces().find((p) => p.key === key) || null;
+}
+
+// Tarefas e pedaços de estudo juntos num bloco: concluídos no fim, depois a
+// ordem arrastada das tarefas, depois pelo horário.
+function routineMixedSort(a, b) {
+  const pos = (e) => (e.task && Number.isFinite(e.task.routineOrder) ? e.task.routineOrder : Infinity);
+  const time = (e) => (e.task ? e.task.time : e.piece.time) || "99:99";
+  const done = (e) => Number(e.task ? e.task.done : e.piece.done);
+  return done(a) - done(b) || (pos(a) - pos(b) || 0) || time(a).localeCompare(time(b));
+}
+
+function studyPieceHtml(p, { compact = false } = {}) {
+  const when = p.time ? `<span class="sp-time">${escapeHtml(p.time)}</span>` : "";
+  return `<div class="sp-piece${p.done ? " is-done" : ""}${p.kind === "review" ? " is-review" : ""}${p.overdue ? " is-late" : ""}${compact ? " is-compact" : ""}" draggable="true" data-piece="${escapeHtml(p.key)}">
+    <button type="button" class="sp-check" data-piece-check="${escapeHtml(p.key)}" aria-label="${p.done ? "Feito" : "Concluir"}">${p.done ? "✓" : ""}</button>
+    <button type="button" class="sp-main" data-piece-when="${escapeHtml(p.key)}" title="Escolher dia, parte do dia e horário">
+      ${when}<span class="sp-title">${p.kind === "review" ? "🔁 " : "📘 "}${escapeHtml(p.title)}</span>
+      <small>${escapeHtml(p.sub)}</small>
+    </button>
+  </div>`;
+}
+
+// Grava onde o pedaço fica. `date` vazio = volta para o dia do assunto.
+function setStudyPieceWhen(key, { date, slot, time }) {
+  const p = findStudyPiece(key);
+  if (!p) return false;
+  const target = p.kind === "item" ? p.item : p.review;
+  if (date !== undefined) {
+    if (p.kind === "item") {
+      if (!date || date === p.task.date) delete target.date; else target.date = date;
+    } else if (date) {
+      target.dueDate = date;
+    }
+  }
+  if (slot !== undefined) { if (slot) target.slot = slot; else delete target.slot; }
+  if (time !== undefined) { if (time) target.time = time; else delete target.time; }
+  saveStudies();
+  render();
+  return true;
+}
+
+function toggleStudyPiece(key) {
+  const p = findStudyPiece(key);
+  if (!p) return;
+  if (p.kind === "review") {
+    if (!p.done) openCompleteReviewModal(p.topic.id, p.stageIndex);
+    return;
+  }
+  p.item.done = !p.item.done;
+  onStudyStageItemChanged(p.task);
+}
+
+// Soltar um pedaço: `slot` "" = sem bloco (quadro do estudo / Qualquer hora).
+function moveStudyPiece(key, date, slot) {
+  const p = findStudyPiece(key);
+  if (!p) return;
+  if (p.date === date && p.slot === slot) return;
+  setStudyPieceWhen(key, { date, slot });
+  const block = routineBlocksFor(date).find((b) => b.id === slot);
+  const day = date === today() ? "hoje" : weekPlanDayName(date);
+  showToast(`"${p.title}" → ${day}${block ? ", " + block.short : ""}`);
+}
+
+// ---- Janela "Quando fazer" (toque no pedaço; serve também sem arrastar) ----
+let pieceWhenKey = "";
+
+function ensurePieceWhenModal() {
+  let backdrop = $("#pieceWhenBackdrop");
+  if (backdrop) return backdrop;
+  document.body.insertAdjacentHTML("beforeend", `
+    <div class="modal-backdrop hidden" id="pieceWhenBackdrop">
+      <section class="task-modal piece-when-modal" role="dialog" aria-modal="true" aria-labelledby="pieceWhenTitle">
+        <div class="modal-header">
+          <h2 id="pieceWhenTitle">Quando fazer</h2>
+          <button type="button" class="icon-button" data-pw-close aria-label="Fechar">×</button>
+        </div>
+        <p class="piece-when-what" id="pieceWhenWhat"></p>
+        <form id="pieceWhenForm">
+          <div class="piece-when-row">
+            <label>Dia <input type="date" id="pieceWhenDate" required /></label>
+            <label>Horário <small>(opcional)</small> <input type="time" id="pieceWhenTime" /></label>
+          </div>
+          <fieldset class="slot-picker">
+            <legend>Parte do dia</legend>
+            <div class="slot-options" id="pieceWhenSlots"></div>
+          </fieldset>
+          <div class="modal-actions piece-when-actions">
+            <button type="button" class="secondary-button" data-pw-reset>Tirar do horário</button>
+            <button type="submit" class="primary-button">Salvar</button>
+          </div>
+        </form>
+      </section>
+    </div>`);
+  backdrop = $("#pieceWhenBackdrop");
+  const close = () => { backdrop.classList.add("hidden"); pieceWhenKey = ""; };
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop || event.target.closest("[data-pw-close]")) { close(); return; }
+    if (event.target.closest("[data-pw-reset]")) {
+      const p = findStudyPiece(pieceWhenKey);
+      if (p) setStudyPieceWhen(pieceWhenKey, { date: p.kind === "item" ? "" : undefined, slot: "", time: "" });
+      close();
+    }
+  });
+  $("#pieceWhenDate").addEventListener("change", () => paintPieceWhenSlots());
+  $("#pieceWhenTime").addEventListener("change", () => {
+    // Horário dentro de um bloco já marca o bloco.
+    const s = suggestTaskSlot({ time: $("#pieceWhenTime").value, date: $("#pieceWhenDate").value });
+    if (s.id !== "livre") paintPieceWhenSlots(s.id);
+  });
+  $("#pieceWhenForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const date = $("#pieceWhenDate").value;
+    if (!date) return;
+    const slot = backdrop.querySelector('input[name="pieceWhenSlot"]:checked')?.value || "";
+    setStudyPieceWhen(pieceWhenKey, { date, slot, time: $("#pieceWhenTime").value });
+    close();
+  });
+  return backdrop;
+}
+
+function paintPieceWhenSlots(selected) {
+  const date = $("#pieceWhenDate").value || today();
+  const current = selected !== undefined ? selected : ($("#pieceWhenBackdrop").querySelector('input[name="pieceWhenSlot"]:checked')?.value || "");
+  const options = routineBlocksFor(date).map((b) => ({ id: b.id, name: b.short, icon: b.icon, range: routineBlockRange(b) }))
+    .concat([{ id: "", name: "Sem bloco", icon: "◌", range: "no quadro do estudo" }]);
+  const pick = options.some((o) => o.id === current) ? current : "";
+  $("#pieceWhenSlots").innerHTML = options.map((o) => `
+    <label class="slot-option rt-${o.id || "livre"}">
+      <input type="radio" name="pieceWhenSlot" value="${o.id}" ${o.id === pick ? "checked" : ""}>
+      <span><i aria-hidden="true">${o.icon}</i>${escapeHtml(o.name)}<small>${escapeHtml(o.range)}</small></span>
+    </label>`).join("");
+}
+
+function openPieceWhen(key) {
+  const p = findStudyPiece(key);
+  if (!p) return;
+  const backdrop = ensurePieceWhenModal();
+  pieceWhenKey = key;
+  $("#pieceWhenWhat").innerHTML = `<b>${escapeHtml(p.title)}</b><br><small>${escapeHtml(p.sub)}</small>`;
+  $("#pieceWhenDate").value = p.date;
+  $("#pieceWhenTime").value = p.time;
+  paintPieceWhenSlots(p.slot);
+  backdrop.classList.remove("hidden");
+}
+
+// ---- Arrastar pedaços (Hoje e Próximos dias; mouse e toque) ----
+// Onde dá para soltar: blocos de Hoje, o quadro do estudo de Hoje (tira do
+// bloco) e os blocos/Qualquer hora dos Próximos dias.
+function studyPieceDropTarget(el) {
+  if (!el || !el.closest) return null;
+  if (weekPlanUsesLayout()) {
+    const zone = el.closest("[data-wp-zone]");
+    if (!zone || zone.dataset.wpZone === "tray") return null;
+    const [date, slot] = zone.dataset.wpZone.split("|");
+    return { el: zone, date, slot: slot === "livre" ? "" : slot };
+  }
+  if (!routineUsesLayout()) return null;
+  const block = el.closest(".rt-block");
+  if (block) return { el: block, date: today(), slot: block.dataset.block };
+  const study = el.closest(".rt-study");
+  return study ? { el: study, date: today(), slot: "" } : null;
+}
+
+function initStudyPieces(list) {
+  let dragKey = null;
+  const clear = () => $$(".sp-drop").forEach((n) => n.classList.remove("sp-drop"));
+  const active = () => routineUsesLayout() || weekPlanUsesLayout();
+
+  list.addEventListener("click", (event) => {
+    if (!active()) return;
+    const check = event.target.closest("[data-piece-check]");
+    if (check) { toggleStudyPiece(check.dataset.pieceCheck); return; }
+    const when = event.target.closest("[data-piece-when]");
+    if (when) openPieceWhen(when.dataset.pieceWhen);
+  });
+
+  list.addEventListener("dragstart", (event) => {
+    const row = active() && event.target.closest && event.target.closest("[data-piece]");
+    if (!row) return;
+    dragKey = row.dataset.piece;
+    row.classList.add("dragging");
+    event.dataTransfer.setData("application/x-ritmo-piece", dragKey);
+    event.dataTransfer.effectAllowed = "move";
+  });
+  list.addEventListener("dragover", (event) => {
+    if (!dragKey) return;
+    const target = studyPieceDropTarget(event.target);
+    if (!target) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    if (!target.el.classList.contains("sp-drop")) { clear(); target.el.classList.add("sp-drop"); }
+  });
+  list.addEventListener("drop", (event) => {
+    if (!dragKey) return;
+    const target = studyPieceDropTarget(event.target);
+    const key = dragKey;
+    dragKey = null;
+    clear();
+    if (!target) return;
+    event.preventDefault();
+    moveStudyPiece(key, target.date, target.slot);
+  });
+  list.addEventListener("dragend", () => {
+    $$("[data-piece].dragging").forEach((n) => n.classList.remove("dragging"));
+    dragKey = null;
+    clear();
+  });
+
+  let touch = null;
+  list.addEventListener("touchstart", (event) => {
+    const row = active() && event.touches.length === 1 && event.target.closest("[data-piece]");
+    touch = row ? { row, key: row.dataset.piece, x: event.touches[0].clientX, y: event.touches[0].clientY, dragging: false, ghost: null, target: null } : null;
+  }, { passive: true });
+  list.addEventListener("touchmove", (event) => {
+    if (!touch || event.touches.length !== 1) return;
+    const p = event.touches[0];
+    if (!touch.dragging) {
+      if (Math.abs(p.clientX - touch.x) < 12 && Math.abs(p.clientY - touch.y) < 12) return;
+      touch.dragging = true;
+      touch.row.classList.add("dragging");
+      touch.ghost = document.createElement("div");
+      touch.ghost.className = "touch-drag-ghost";
+      touch.ghost.textContent = (touch.row.querySelector(".sp-title, span") || touch.row).textContent.trim();
+      document.body.appendChild(touch.ghost);
+    }
+    touch.ghost.style.left = p.clientX + "px";
+    touch.ghost.style.top = p.clientY + "px";
+    const target = studyPieceDropTarget(document.elementFromPoint(p.clientX, p.clientY));
+    if ((target && target.el) !== (touch.target && touch.target.el)) { clear(); target?.el.classList.add("sp-drop"); }
+    touch.target = target;
+  }, { passive: true });
+  const endTouch = (commit) => {
+    if (!touch) return;
+    const t = touch;
+    touch = null;
+    if (!t.dragging) return;
+    t.row.classList.remove("dragging");
+    t.ghost?.remove();
+    clear();
+    if (commit && t.target) moveStudyPiece(t.key, t.target.date, t.target.slot);
+  };
+  list.addEventListener("touchend", () => endTouch(true));
+  list.addEventListener("touchcancel", () => endTouch(false));
+}
 // ===== Hoje em rotina =====
 // A tela Hoje mostra o dia em blocos: rotina da manhã, trabalho e rotina da
 // noite (fim de semana: manhã, tarde e noite, sem horário). Cada tarefa do dia
@@ -8871,6 +9178,7 @@ function renderRoutineToday(container) {
   const bySlot = new Map([["livre", []]].concat(blocks.map((b) => [b.id, []])));
   dayTasks.forEach((t) => bySlot.get(resolveTaskSlot(t, iso)).push(t));
   const beautyDone = beautyDoneIds(iso);
+  const pieces = studyPieces().filter((p) => p.date === iso);
 
   const grid = document.createElement("div");
   grid.className = "rt-grid";
@@ -8882,9 +9190,10 @@ function renderRoutineToday(container) {
 
   blocks.forEach((block) => {
     const blockTasks = bySlot.get(block.id).sort(routineTaskSort);
+    const blockPieces = pieces.filter((p) => p.slot === block.id);
     const steps = block.beauty ? beautyStepsFor(block.beauty, new Date()) : [];
-    const total = blockTasks.length + steps.length;
-    const done = blockTasks.filter((t) => t.done).length + steps.filter((s) => beautyDone.includes(s.id)).length;
+    const total = blockTasks.length + blockPieces.length + steps.length;
+    const done = blockTasks.filter((t) => t.done).length + blockPieces.filter((p) => p.done).length + steps.filter((s) => beautyDone.includes(s.id)).length;
     const isNow = current && current.id === block.id;
     const past = !block.untimed && nowMin >= routineMinutes(block.end);
 
@@ -8913,12 +9222,15 @@ function renderRoutineToday(container) {
           <li draggable="true" data-rt-steprow="${escapeHtml(s.id)}"><label class="${beautyDone.includes(s.id) ? "done" : ""}"><input type="checkbox" data-rt-step="${escapeHtml(s.id)}" ${beautyDone.includes(s.id) ? "checked" : ""}> <span>${escapeHtml(s.name)}</span></label></li>`).join("")}</ul>`);
       }
     }
-    blockTasks.forEach((t) => body.appendChild(buildTaskNode(t)));
+    // Tarefas e estudo marcados neste bloco, na ordem do horário.
+    blockTasks.map((task) => ({ task })).concat(blockPieces.map((piece) => ({ piece })))
+      .sort(routineMixedSort)
+      .forEach((e) => { if (e.task) body.appendChild(buildTaskNode(e.task)); else body.insertAdjacentHTML("beforeend", studyPieceHtml(e.piece)); });
     if (!total) body.insertAdjacentHTML("beforeend", `<p class="rt-empty">Nada neste bloco hoje.</p>`);
     timeline.appendChild(el);
   });
 
-  side.appendChild(routineStudyPanel());
+  side.appendChild(routineStudyPanel(pieces));
   side.appendChild(routineLoosePanel(bySlot.get("livre").sort(routineTaskSort), blocks));
   container.appendChild(grid);
 }
@@ -8934,7 +9246,7 @@ function routinePerfumeHtml(iso) {
     <button type="button" class="rt-mini" data-rt-perfume="${escapeHtml(pick.id)}">Usei hoje</button></p>`;
 }
 
-function routineStudyPanel() {
+function routineStudyPanel(pieces = []) {
   const panel = document.createElement("section");
   panel.className = "rt-study";
   panel.setAttribute("aria-label", "Estudo de hoje");
@@ -8947,11 +9259,14 @@ function routineStudyPanel() {
   panel.innerHTML = `
     <header class="rt-head">
       <span class="rt-dot" aria-hidden="true">✎</span>
-      <div class="rt-title"><h3>Estudo de hoje</h3><small>Do seu plano · sem horário fixo</small></div>
+      <div class="rt-title"><h3>Estudo de hoje</h3><small>Arraste um item para um bloco, ou toque nele para marcar a hora</small></div>
     </header>
     <div class="rt-study-body"></div>
     <footer class="rt-study-foot"><span>${exams.join("<br>")}</span><button type="button" class="rt-mini" data-rt-studies>Abrir Estudos ›</button></footer>`;
   const body = panel.querySelector(".rt-study-body");
+  // Itens de outros assuntos trazidos para hoje, ainda sem bloco.
+  const brought = pieces.filter((p) => p.kind === "item" && !p.slot && p.task.date !== today());
+  if (brought.length) body.insertAdjacentHTML("beforeend", `<div class="sp-list">${brought.map((p) => studyPieceHtml(p)).join("")}</div>`);
   renderStudiesList(body);
   renderReviewsList(body);
   if (!body.children.length) body.innerHTML = `<p class="rt-empty">Nada de estudo marcado para hoje.</p>`;
@@ -9151,6 +9466,7 @@ function initRoutineToday() {
   if (!list) return;
   initRoutineDrag(list);
   initWeekPlan(list);
+  initStudyPieces(list);
   list.addEventListener("change", (event) => {
     const el = event.target;
     if (!el.dataset || !el.dataset.rtStep) return;
@@ -9302,7 +9618,9 @@ function weekPlanLoadLabel(n) {
   return "cheio";
 }
 
-// Tudo o que cada dia tem, por bloco. Usado pela tela e pelos números.
+// Tudo o que cada dia tem, por bloco ("livre" = Qualquer hora). Usado pela tela
+// e pelos números. Cada bloco guarda tarefas (`task`) e pedaços de estudo
+// (`piece`, ver 18-rotina-estudo.js) juntos, já na ordem.
 function weekPlanData() {
   const days = weekPlanDays();
   const plan = new Map(days.map((iso) => [iso, {
@@ -9310,14 +9628,18 @@ function weekPlanData() {
     blocks: routineBlocksFor(iso),
     bySlot: new Map([["livre", []]].concat(routineBlocksFor(iso).map((b) => [b.id, []]))),
     repeats: new Map(),
-    studies: studiesState.tasks.filter((t) => !t.done && t.date === iso),
-    reviews: reviewEntries((r) => !r.done && r.dueDate === iso)
+    // Assunto sem itens de etapa: aparece inteiro, em Qualquer hora.
+    bareStudies: studiesState.tasks.filter((t) => !t.done && t.date === iso && STUDY_STAGE_KEYS.every((k) => !(t.stages[k] || []).length))
   }]));
   const tray = [];
   tasks.forEach((task) => {
     const day = weekPlanTaskDay(task);
     if (day === "") tray.push(task);
-    else if (day && plan.has(day)) plan.get(day).bySlot.get(resolveTaskSlot(task, day)).push(task);
+    else if (day && plan.has(day)) plan.get(day).bySlot.get(resolveTaskSlot(task, day)).push({ task });
+  });
+  studyPieces().forEach((piece) => {
+    if (piece.done || !plan.has(piece.date)) return;
+    plan.get(piece.date).bySlot.get(piece.slot || "livre").push({ piece });
   });
   weekPlanRepeats(days).forEach(({ task, date }) => {
     const slot = resolveTaskSlot(task, date);
@@ -9326,10 +9648,10 @@ function weekPlanData() {
     day.repeats.get(slot).push(task);
   });
   plan.forEach((day) => {
-    day.bySlot.forEach((list) => list.sort(routineTaskSort));
+    day.bySlot.forEach((list) => list.sort(routineMixedSort));
     day.load = [...day.bySlot.values()].reduce((n, l) => n + l.length, 0)
       + [...day.repeats.values()].reduce((n, l) => n + l.length, 0)
-      + day.studies.length + day.reviews.length;
+      + day.bareStudies.length;
   });
   tray.sort((a, b) => Number(Boolean(b.date)) - Number(Boolean(a.date)) || (a.date || "").localeCompare(b.date || "") || (a.createdAt || 0) - (b.createdAt || 0));
   return { days, plan, tray };
@@ -9348,18 +9670,24 @@ function weekPlanDayDate(iso) {
   return new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short" }).format(dateOfIsoSafe(iso)).replace(".", "");
 }
 
-function weekPlanTaskHtml(task, { ghost = false } = {}) {
-  const meta = [task.time, ghost ? "repete" : "", task.bucket && !["Esta Semana", "Caixa de entrada", ...WEEK_PLAN_TIME_BUCKETS].includes(task.bucket) ? task.bucket : ""]
-    .filter(Boolean).join(" · ");
-  if (ghost) {
-    return `<div class="wp-task is-ghost" title="Tarefa repetida: aparece neste dia quando a anterior for concluída">
-      <span class="wp-rep" aria-hidden="true">↻</span><span class="wp-name">${escapeHtml(task.title)}</span>${meta ? `<small>${escapeHtml(meta)}</small>` : ""}</div>`;
-  }
+function weekPlanTaskHtml(task) {
+  const list = task.bucket && !["Esta Semana", "Caixa de entrada", ...WEEK_PLAN_TIME_BUCKETS].includes(task.bucket) ? task.bucket : "";
   const late = task.date && task.date < today() ? `<small class="wp-late">atrasada · ${escapeHtml(formatDate(task.date))}</small>` : "";
   return `<div class="wp-task${task.priority === "high" ? " is-high" : ""}" draggable="true" data-wp-task="${escapeHtml(task.id)}">
     <button type="button" class="wp-check" data-wp-check="${escapeHtml(task.id)}" aria-label="Concluir tarefa"></button>
-    <button type="button" class="wp-name" data-wp-open="${escapeHtml(task.id)}">${escapeHtml(task.title)}</button>
-    ${meta ? `<small>${escapeHtml(meta)}</small>` : ""}${late}
+    <button type="button" class="wp-name" data-wp-open="${escapeHtml(task.id)}">${task.time ? `<span class="sp-time">${escapeHtml(task.time)}</span>` : ""}${escapeHtml(task.title)}</button>
+    ${list ? `<small>${escapeHtml(list)}</small>` : ""}${late}
+  </div>`;
+}
+
+// Um bloco do dia. Vazio, vira uma linha só ("livre"), para o dia ficar curto.
+function weekPlanBlockHtml(iso, id, icon, name, entries, repeats, extra = "") {
+  const n = entries.length + repeats.length + (extra ? 1 : 0);
+  const rows = entries.map((e) => (e.task ? weekPlanTaskHtml(e.task) : studyPieceHtml(e.piece, { compact: true }))).join("");
+  const reps = repeats.length ? `<p class="wp-reps" title="Repetidas: a de cada dia nasce quando você conclui a anterior">↻ ${repeats.map((t) => escapeHtml((t.time ? t.time + " " : "") + t.title)).join(" · ")}</p>` : "";
+  return `<div class="wp-block rt-${id}${n ? "" : " is-empty"}" data-wp-zone="${iso}|${id}">
+    <div class="wp-block-head"><span aria-hidden="true">${icon}</span> <b>${escapeHtml(name)}</b><span class="wp-block-n">${n ? n : "livre"}</span></div>
+    ${rows}${extra}${reps}
   </div>`;
 }
 
@@ -9386,8 +9714,7 @@ function renderWeekPlan(container) {
   const shown = tray.filter((t) => !weekPlanTrayFilter || (t.date ? "Atrasadas" : t.bucket) === weekPlanTrayFilter);
   root.insertAdjacentHTML("beforeend", `
     <section class="wp-tray" data-wp-zone="tray">
-      <header><div><h3>Para planejar</h3><small>Sem dia ainda (e atrasadas). Arraste para um bloco de um dia — ou toque na tarefa e escolha a data.</small></div>
-        <span class="wp-tray-count">${tray.length}</span></header>
+      <header><h3>Para planejar <span class="wp-tray-count">${tray.length}</span></h3><small>Sem dia ainda. Arraste para um dia.</small></header>
       ${lists.length > 1 ? `<div class="wp-filters">${["", ...lists].map((name) => `<button type="button" class="${name === weekPlanTrayFilter ? "active" : ""}" data-wp-filter="${escapeHtml(name)}">${escapeHtml(name || "Todas")}</button>`).join("")}</div>` : ""}
       <div class="wp-tray-list">${shown.length ? shown.map((t) => weekPlanTaskHtml(t)).join("") : `<p class="rt-empty">Nada esperando um dia. 👌</p>`}</div>
     </section>`);
@@ -9397,37 +9724,17 @@ function renderWeekPlan(container) {
   days.forEach((iso) => {
     const day = plan.get(iso);
     const weekend = routineIsWeekend(iso);
-    const blocksHtml = day.blocks.map((block) => {
-      const list = day.bySlot.get(block.id);
-      const reps = day.repeats.get(block.id) || [];
-      const steps = block.beauty ? beautyStepsFor(block.beauty, dateOfIsoSafe(iso)) : [];
-      const n = list.length + reps.length;
-      return `<div class="wp-block rt-${block.id}" data-wp-zone="${iso}|${block.id}">
-        <div class="wp-block-head"><span aria-hidden="true">${block.icon}</span> <b>${escapeHtml(block.short)}</b>
-          ${block.untimed ? "" : `<small>${block.start}–${block.end}</small>`}<span class="wp-block-n">${n || ""}</span></div>
-        ${steps.length ? `<p class="wp-beauty">🧴 Cuidados · ${plural(steps.length, "passo", "passos")}</p>` : ""}
-        ${list.map((t) => weekPlanTaskHtml(t)).join("")}${reps.map((t) => weekPlanTaskHtml(t, { ghost: true })).join("")}
-        ${!n ? `<p class="wp-free">livre</p>` : ""}
-      </div>`;
-    }).join("");
-    const loose = day.bySlot.get("livre");
-    const looseReps = day.repeats.get("livre") || [];
-    const study = day.studies.length || day.reviews.length ? `<div class="wp-study">
-        <b>✎ Estudo</b>${day.studies.map((t) => `<span>${escapeHtml(t.title)}</span>`).join("")}${day.reviews.map(({ topic, review }) => `<span>🔁 ${escapeHtml(review.stage)} · ${escapeHtml(topic.title)}</span>`).join("")}
-      </div>` : "";
     const label = weekPlanLoadLabel(day.load);
+    const bare = day.bareStudies.map((t) => `<div class="sp-piece is-compact is-static"><span class="sp-title">📘 ${escapeHtml(t.title)}</span></div>`).join("");
     grid.insertAdjacentHTML("beforeend", `
       <section class="wp-day is-${label}${weekend ? " is-weekend" : ""}" id="wp-${iso}" data-wp-day="${iso}">
         <header class="wp-day-head">
-          <div><h3>${escapeHtml(weekPlanDayName(iso))}</h3><small>${escapeHtml(weekPlanDayDate(iso))}${weekend ? " · fim de semana" : ""}</small></div>
-          <span class="wp-load">${plural(day.load, "item", "itens")} · ${label}</span>
+          <div class="wp-day-title"><h3>${escapeHtml(weekPlanDayName(iso))}</h3><small>${escapeHtml(weekPlanDayDate(iso))}</small></div>
+          <span class="wp-load">${label}</span>
+          <button type="button" class="wp-add" data-wp-add="${iso}" aria-label="Nova tarefa para ${escapeHtml(weekPlanDayName(iso))}" title="Nova tarefa neste dia">+</button>
         </header>
-        ${blocksHtml}
-        <div class="wp-block wp-loose rt-livre" data-wp-zone="${iso}|livre">
-          <div class="wp-block-head"><span aria-hidden="true">◌</span> <b>Qualquer hora</b><span class="wp-block-n">${loose.length + looseReps.length || ""}</span></div>
-          ${loose.map((t) => weekPlanTaskHtml(t)).join("")}${looseReps.map((t) => weekPlanTaskHtml(t, { ghost: true })).join("")}
-        </div>
-        ${study}
+        ${day.blocks.map((b) => weekPlanBlockHtml(iso, b.id, b.icon, b.short, day.bySlot.get(b.id), day.repeats.get(b.id) || [])).join("")}
+        ${weekPlanBlockHtml(iso, "livre", "◌", "Qualquer hora", day.bySlot.get("livre"), day.repeats.get("livre") || [], bare)}
       </section>`);
   });
   root.appendChild(grid);
@@ -9473,6 +9780,8 @@ function initWeekPlan(list) {
     if (check) { toggleTask(check.dataset.wpCheck); return; }
     const open = event.target.closest("[data-wp-open]");
     if (open) { const task = tasks.find((t) => t.id === open.dataset.wpOpen); if (task) openTaskModal(task); return; }
+    const add = event.target.closest("[data-wp-add]");
+    if (add) { openTaskModal(null, { date: add.dataset.wpAdd }); return; }
     const filter = event.target.closest("[data-wp-filter]");
     if (filter) { weekPlanTrayFilter = filter.dataset.wpFilter; render(); return; }
     const jump = event.target.closest("[data-wp-jump]");
@@ -9783,8 +10092,18 @@ function renderStudiesList(container) {
 
     const stagesWrap = document.createElement("div");
     stagesWrap.className = "study-stages-view";
+    // Na tela Hoje em blocos, itens já marcados num bloco (ou em outro dia)
+    // saem daqui; os que ficam dá para arrastar para um bloco.
+    const routine = routineUsesLayout();
+    const away = { blocks: 0, days: 0 };
     STUDY_STAGE_KEYS.forEach((k) => {
-      const items = t.stages[k] || [];
+      const all = t.stages[k] || [];
+      const items = all.filter((it) => {
+        if (!routine) return true;
+        if (it.date && it.date !== t.date) { away.days++; return false; }
+        if (studyPieceSlotOk(it.slot, it.date || t.date)) { away.blocks++; return false; }
+        return true;
+      });
       if (!items.length) return;
       const block = document.createElement("div");
       block.className = "study-stage-view-block";
@@ -9795,6 +10114,10 @@ function renderStudiesList(container) {
       items.forEach((it) => {
         const row = document.createElement("label");
         row.className = "study-stage-item-row";
+        if (routine) {
+          row.draggable = true;
+          row.dataset.piece = `i|${t.id}|${k}|${all.indexOf(it)}`;
+        }
         const cb = document.createElement("input");
         cb.type = "checkbox";
         cb.checked = it.done;
@@ -9812,6 +10135,10 @@ function renderStudiesList(container) {
       stagesWrap.appendChild(block);
     });
     item.appendChild(stagesWrap);
+    if (away.blocks || away.days) {
+      const note = [away.blocks ? plural(away.blocks, "item já está num bloco", "itens já estão nos blocos") : "", away.days ? plural(away.days, "item foi para outro dia", "itens foram para outros dias") : ""].filter(Boolean).join(" · ");
+      item.insertAdjacentHTML("beforeend", `<p class="sp-away">📌 ${escapeHtml(note)}</p>`);
+    }
     section.appendChild(item);
   });
 
@@ -9859,7 +10186,9 @@ function reviewDueLabel(review) {
 }
 
 function renderReviewsList(container) {
-  const entries = reviewsForView();
+  const routine = routineUsesLayout();
+  // Na tela Hoje em blocos, as revisões marcadas num bloco aparecem lá.
+  const entries = reviewsForView().filter(({ review }) => !routine || !studyPieceSlotOk(review.slot, today()));
   if (!container || !entries.length) return;
   const section = document.createElement("div");
   section.className = "day-studies-block day-reviews-block";
@@ -9879,6 +10208,10 @@ function renderReviewsList(container) {
   entries.forEach(({ topic, review, stageIndex }) => {
     const item = document.createElement("div");
     item.className = "task-item review-plan-item" + (review.done ? " done" : "") + (!review.done && review.dueDate < today() ? " is-overdue" : "");
+    if (routine) {
+      item.draggable = true;
+      item.dataset.piece = `r|${topic.id}|${stageIndex}`;
+    }
     const check = document.createElement("button");
     check.type = "button";
     check.className = "check-button";
@@ -11781,6 +12114,7 @@ function openTaskModal(task, preset) {
     defaultDate = today();
   }
   
+  if (preset && preset.date) defaultDate = preset.date;
   $("#taskDate").value = task?.date || defaultDate;
   $("#taskTime").value = task?.time || "";
   $("#taskPriority").value = task?.priority || "medium";

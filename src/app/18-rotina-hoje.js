@@ -100,6 +100,7 @@ function renderRoutineToday(container) {
   const bySlot = new Map([["livre", []]].concat(blocks.map((b) => [b.id, []])));
   dayTasks.forEach((t) => bySlot.get(resolveTaskSlot(t, iso)).push(t));
   const beautyDone = beautyDoneIds(iso);
+  const pieces = studyPieces().filter((p) => p.date === iso);
 
   const grid = document.createElement("div");
   grid.className = "rt-grid";
@@ -111,9 +112,10 @@ function renderRoutineToday(container) {
 
   blocks.forEach((block) => {
     const blockTasks = bySlot.get(block.id).sort(routineTaskSort);
+    const blockPieces = pieces.filter((p) => p.slot === block.id);
     const steps = block.beauty ? beautyStepsFor(block.beauty, new Date()) : [];
-    const total = blockTasks.length + steps.length;
-    const done = blockTasks.filter((t) => t.done).length + steps.filter((s) => beautyDone.includes(s.id)).length;
+    const total = blockTasks.length + blockPieces.length + steps.length;
+    const done = blockTasks.filter((t) => t.done).length + blockPieces.filter((p) => p.done).length + steps.filter((s) => beautyDone.includes(s.id)).length;
     const isNow = current && current.id === block.id;
     const past = !block.untimed && nowMin >= routineMinutes(block.end);
 
@@ -142,12 +144,15 @@ function renderRoutineToday(container) {
           <li draggable="true" data-rt-steprow="${escapeHtml(s.id)}"><label class="${beautyDone.includes(s.id) ? "done" : ""}"><input type="checkbox" data-rt-step="${escapeHtml(s.id)}" ${beautyDone.includes(s.id) ? "checked" : ""}> <span>${escapeHtml(s.name)}</span></label></li>`).join("")}</ul>`);
       }
     }
-    blockTasks.forEach((t) => body.appendChild(buildTaskNode(t)));
+    // Tarefas e estudo marcados neste bloco, na ordem do horário.
+    blockTasks.map((task) => ({ task })).concat(blockPieces.map((piece) => ({ piece })))
+      .sort(routineMixedSort)
+      .forEach((e) => { if (e.task) body.appendChild(buildTaskNode(e.task)); else body.insertAdjacentHTML("beforeend", studyPieceHtml(e.piece)); });
     if (!total) body.insertAdjacentHTML("beforeend", `<p class="rt-empty">Nada neste bloco hoje.</p>`);
     timeline.appendChild(el);
   });
 
-  side.appendChild(routineStudyPanel());
+  side.appendChild(routineStudyPanel(pieces));
   side.appendChild(routineLoosePanel(bySlot.get("livre").sort(routineTaskSort), blocks));
   container.appendChild(grid);
 }
@@ -163,7 +168,7 @@ function routinePerfumeHtml(iso) {
     <button type="button" class="rt-mini" data-rt-perfume="${escapeHtml(pick.id)}">Usei hoje</button></p>`;
 }
 
-function routineStudyPanel() {
+function routineStudyPanel(pieces = []) {
   const panel = document.createElement("section");
   panel.className = "rt-study";
   panel.setAttribute("aria-label", "Estudo de hoje");
@@ -176,11 +181,14 @@ function routineStudyPanel() {
   panel.innerHTML = `
     <header class="rt-head">
       <span class="rt-dot" aria-hidden="true">✎</span>
-      <div class="rt-title"><h3>Estudo de hoje</h3><small>Do seu plano · sem horário fixo</small></div>
+      <div class="rt-title"><h3>Estudo de hoje</h3><small>Arraste um item para um bloco, ou toque nele para marcar a hora</small></div>
     </header>
     <div class="rt-study-body"></div>
     <footer class="rt-study-foot"><span>${exams.join("<br>")}</span><button type="button" class="rt-mini" data-rt-studies>Abrir Estudos ›</button></footer>`;
   const body = panel.querySelector(".rt-study-body");
+  // Itens de outros assuntos trazidos para hoje, ainda sem bloco.
+  const brought = pieces.filter((p) => p.kind === "item" && !p.slot && p.task.date !== today());
+  if (brought.length) body.insertAdjacentHTML("beforeend", `<div class="sp-list">${brought.map((p) => studyPieceHtml(p)).join("")}</div>`);
   renderStudiesList(body);
   renderReviewsList(body);
   if (!body.children.length) body.innerHTML = `<p class="rt-empty">Nada de estudo marcado para hoje.</p>`;
@@ -380,6 +388,7 @@ function initRoutineToday() {
   if (!list) return;
   initRoutineDrag(list);
   initWeekPlan(list);
+  initStudyPieces(list);
   list.addEventListener("change", (event) => {
     const el = event.target;
     if (!el.dataset || !el.dataset.rtStep) return;

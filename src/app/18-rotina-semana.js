@@ -56,7 +56,9 @@ function weekPlanLoadLabel(n) {
   return "cheio";
 }
 
-// Tudo o que cada dia tem, por bloco. Usado pela tela e pelos números.
+// Tudo o que cada dia tem, por bloco ("livre" = Qualquer hora). Usado pela tela
+// e pelos números. Cada bloco guarda tarefas (`task`) e pedaços de estudo
+// (`piece`, ver 18-rotina-estudo.js) juntos, já na ordem.
 function weekPlanData() {
   const days = weekPlanDays();
   const plan = new Map(days.map((iso) => [iso, {
@@ -64,14 +66,18 @@ function weekPlanData() {
     blocks: routineBlocksFor(iso),
     bySlot: new Map([["livre", []]].concat(routineBlocksFor(iso).map((b) => [b.id, []]))),
     repeats: new Map(),
-    studies: studiesState.tasks.filter((t) => !t.done && t.date === iso),
-    reviews: reviewEntries((r) => !r.done && r.dueDate === iso)
+    // Assunto sem itens de etapa: aparece inteiro, em Qualquer hora.
+    bareStudies: studiesState.tasks.filter((t) => !t.done && t.date === iso && STUDY_STAGE_KEYS.every((k) => !(t.stages[k] || []).length))
   }]));
   const tray = [];
   tasks.forEach((task) => {
     const day = weekPlanTaskDay(task);
     if (day === "") tray.push(task);
-    else if (day && plan.has(day)) plan.get(day).bySlot.get(resolveTaskSlot(task, day)).push(task);
+    else if (day && plan.has(day)) plan.get(day).bySlot.get(resolveTaskSlot(task, day)).push({ task });
+  });
+  studyPieces().forEach((piece) => {
+    if (piece.done || !plan.has(piece.date)) return;
+    plan.get(piece.date).bySlot.get(piece.slot || "livre").push({ piece });
   });
   weekPlanRepeats(days).forEach(({ task, date }) => {
     const slot = resolveTaskSlot(task, date);
@@ -80,10 +86,10 @@ function weekPlanData() {
     day.repeats.get(slot).push(task);
   });
   plan.forEach((day) => {
-    day.bySlot.forEach((list) => list.sort(routineTaskSort));
+    day.bySlot.forEach((list) => list.sort(routineMixedSort));
     day.load = [...day.bySlot.values()].reduce((n, l) => n + l.length, 0)
       + [...day.repeats.values()].reduce((n, l) => n + l.length, 0)
-      + day.studies.length + day.reviews.length;
+      + day.bareStudies.length;
   });
   tray.sort((a, b) => Number(Boolean(b.date)) - Number(Boolean(a.date)) || (a.date || "").localeCompare(b.date || "") || (a.createdAt || 0) - (b.createdAt || 0));
   return { days, plan, tray };
@@ -102,18 +108,24 @@ function weekPlanDayDate(iso) {
   return new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short" }).format(dateOfIsoSafe(iso)).replace(".", "");
 }
 
-function weekPlanTaskHtml(task, { ghost = false } = {}) {
-  const meta = [task.time, ghost ? "repete" : "", task.bucket && !["Esta Semana", "Caixa de entrada", ...WEEK_PLAN_TIME_BUCKETS].includes(task.bucket) ? task.bucket : ""]
-    .filter(Boolean).join(" · ");
-  if (ghost) {
-    return `<div class="wp-task is-ghost" title="Tarefa repetida: aparece neste dia quando a anterior for concluída">
-      <span class="wp-rep" aria-hidden="true">↻</span><span class="wp-name">${escapeHtml(task.title)}</span>${meta ? `<small>${escapeHtml(meta)}</small>` : ""}</div>`;
-  }
+function weekPlanTaskHtml(task) {
+  const list = task.bucket && !["Esta Semana", "Caixa de entrada", ...WEEK_PLAN_TIME_BUCKETS].includes(task.bucket) ? task.bucket : "";
   const late = task.date && task.date < today() ? `<small class="wp-late">atrasada · ${escapeHtml(formatDate(task.date))}</small>` : "";
   return `<div class="wp-task${task.priority === "high" ? " is-high" : ""}" draggable="true" data-wp-task="${escapeHtml(task.id)}">
     <button type="button" class="wp-check" data-wp-check="${escapeHtml(task.id)}" aria-label="Concluir tarefa"></button>
-    <button type="button" class="wp-name" data-wp-open="${escapeHtml(task.id)}">${escapeHtml(task.title)}</button>
-    ${meta ? `<small>${escapeHtml(meta)}</small>` : ""}${late}
+    <button type="button" class="wp-name" data-wp-open="${escapeHtml(task.id)}">${task.time ? `<span class="sp-time">${escapeHtml(task.time)}</span>` : ""}${escapeHtml(task.title)}</button>
+    ${list ? `<small>${escapeHtml(list)}</small>` : ""}${late}
+  </div>`;
+}
+
+// Um bloco do dia. Vazio, vira uma linha só ("livre"), para o dia ficar curto.
+function weekPlanBlockHtml(iso, id, icon, name, entries, repeats, extra = "") {
+  const n = entries.length + repeats.length + (extra ? 1 : 0);
+  const rows = entries.map((e) => (e.task ? weekPlanTaskHtml(e.task) : studyPieceHtml(e.piece, { compact: true }))).join("");
+  const reps = repeats.length ? `<p class="wp-reps" title="Repetidas: a de cada dia nasce quando você conclui a anterior">↻ ${repeats.map((t) => escapeHtml((t.time ? t.time + " " : "") + t.title)).join(" · ")}</p>` : "";
+  return `<div class="wp-block rt-${id}${n ? "" : " is-empty"}" data-wp-zone="${iso}|${id}">
+    <div class="wp-block-head"><span aria-hidden="true">${icon}</span> <b>${escapeHtml(name)}</b><span class="wp-block-n">${n ? n : "livre"}</span></div>
+    ${rows}${extra}${reps}
   </div>`;
 }
 
@@ -140,8 +152,7 @@ function renderWeekPlan(container) {
   const shown = tray.filter((t) => !weekPlanTrayFilter || (t.date ? "Atrasadas" : t.bucket) === weekPlanTrayFilter);
   root.insertAdjacentHTML("beforeend", `
     <section class="wp-tray" data-wp-zone="tray">
-      <header><div><h3>Para planejar</h3><small>Sem dia ainda (e atrasadas). Arraste para um bloco de um dia — ou toque na tarefa e escolha a data.</small></div>
-        <span class="wp-tray-count">${tray.length}</span></header>
+      <header><h3>Para planejar <span class="wp-tray-count">${tray.length}</span></h3><small>Sem dia ainda. Arraste para um dia.</small></header>
       ${lists.length > 1 ? `<div class="wp-filters">${["", ...lists].map((name) => `<button type="button" class="${name === weekPlanTrayFilter ? "active" : ""}" data-wp-filter="${escapeHtml(name)}">${escapeHtml(name || "Todas")}</button>`).join("")}</div>` : ""}
       <div class="wp-tray-list">${shown.length ? shown.map((t) => weekPlanTaskHtml(t)).join("") : `<p class="rt-empty">Nada esperando um dia. 👌</p>`}</div>
     </section>`);
@@ -151,37 +162,17 @@ function renderWeekPlan(container) {
   days.forEach((iso) => {
     const day = plan.get(iso);
     const weekend = routineIsWeekend(iso);
-    const blocksHtml = day.blocks.map((block) => {
-      const list = day.bySlot.get(block.id);
-      const reps = day.repeats.get(block.id) || [];
-      const steps = block.beauty ? beautyStepsFor(block.beauty, dateOfIsoSafe(iso)) : [];
-      const n = list.length + reps.length;
-      return `<div class="wp-block rt-${block.id}" data-wp-zone="${iso}|${block.id}">
-        <div class="wp-block-head"><span aria-hidden="true">${block.icon}</span> <b>${escapeHtml(block.short)}</b>
-          ${block.untimed ? "" : `<small>${block.start}–${block.end}</small>`}<span class="wp-block-n">${n || ""}</span></div>
-        ${steps.length ? `<p class="wp-beauty">🧴 Cuidados · ${plural(steps.length, "passo", "passos")}</p>` : ""}
-        ${list.map((t) => weekPlanTaskHtml(t)).join("")}${reps.map((t) => weekPlanTaskHtml(t, { ghost: true })).join("")}
-        ${!n ? `<p class="wp-free">livre</p>` : ""}
-      </div>`;
-    }).join("");
-    const loose = day.bySlot.get("livre");
-    const looseReps = day.repeats.get("livre") || [];
-    const study = day.studies.length || day.reviews.length ? `<div class="wp-study">
-        <b>✎ Estudo</b>${day.studies.map((t) => `<span>${escapeHtml(t.title)}</span>`).join("")}${day.reviews.map(({ topic, review }) => `<span>🔁 ${escapeHtml(review.stage)} · ${escapeHtml(topic.title)}</span>`).join("")}
-      </div>` : "";
     const label = weekPlanLoadLabel(day.load);
+    const bare = day.bareStudies.map((t) => `<div class="sp-piece is-compact is-static"><span class="sp-title">📘 ${escapeHtml(t.title)}</span></div>`).join("");
     grid.insertAdjacentHTML("beforeend", `
       <section class="wp-day is-${label}${weekend ? " is-weekend" : ""}" id="wp-${iso}" data-wp-day="${iso}">
         <header class="wp-day-head">
-          <div><h3>${escapeHtml(weekPlanDayName(iso))}</h3><small>${escapeHtml(weekPlanDayDate(iso))}${weekend ? " · fim de semana" : ""}</small></div>
-          <span class="wp-load">${plural(day.load, "item", "itens")} · ${label}</span>
+          <div class="wp-day-title"><h3>${escapeHtml(weekPlanDayName(iso))}</h3><small>${escapeHtml(weekPlanDayDate(iso))}</small></div>
+          <span class="wp-load">${label}</span>
+          <button type="button" class="wp-add" data-wp-add="${iso}" aria-label="Nova tarefa para ${escapeHtml(weekPlanDayName(iso))}" title="Nova tarefa neste dia">+</button>
         </header>
-        ${blocksHtml}
-        <div class="wp-block wp-loose rt-livre" data-wp-zone="${iso}|livre">
-          <div class="wp-block-head"><span aria-hidden="true">◌</span> <b>Qualquer hora</b><span class="wp-block-n">${loose.length + looseReps.length || ""}</span></div>
-          ${loose.map((t) => weekPlanTaskHtml(t)).join("")}${looseReps.map((t) => weekPlanTaskHtml(t, { ghost: true })).join("")}
-        </div>
-        ${study}
+        ${day.blocks.map((b) => weekPlanBlockHtml(iso, b.id, b.icon, b.short, day.bySlot.get(b.id), day.repeats.get(b.id) || [])).join("")}
+        ${weekPlanBlockHtml(iso, "livre", "◌", "Qualquer hora", day.bySlot.get("livre"), day.repeats.get("livre") || [], bare)}
       </section>`);
   });
   root.appendChild(grid);
@@ -227,6 +218,8 @@ function initWeekPlan(list) {
     if (check) { toggleTask(check.dataset.wpCheck); return; }
     const open = event.target.closest("[data-wp-open]");
     if (open) { const task = tasks.find((t) => t.id === open.dataset.wpOpen); if (task) openTaskModal(task); return; }
+    const add = event.target.closest("[data-wp-add]");
+    if (add) { openTaskModal(null, { date: add.dataset.wpAdd }); return; }
     const filter = event.target.closest("[data-wp-filter]");
     if (filter) { weekPlanTrayFilter = filter.dataset.wpFilter; render(); return; }
     const jump = event.target.closest("[data-wp-jump]");
