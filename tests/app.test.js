@@ -297,6 +297,62 @@ test("Hoje em blocos: rotina nos blocos, estudo à parte, livres em Para encaixa
   }
 });
 
+test("Hoje em blocos: arrastar muda a ordem das tarefas e dos passos, e leva a tarefa para outro bloco", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const blocks = s.routineBlocksFor(s.today());
+    const last = blocks[blocks.length - 1].id;
+    s.beautyState.steps = [
+      { id: "p1", name: "Limpeza", period: "pm", days: [] },
+      { id: "p2", name: "Sérum", period: "pm", days: [] },
+      { id: "p3", name: "Hidratante", period: "pm", days: [] },
+      { id: "a1", name: "Protetor", period: "am", days: [] }
+    ];
+    s.tasks = [
+      s.normalizeTask({ id: "a", title: "Arrumar a bolsa", bucket: "Hoje", slot: last, time: "20:00" }),
+      s.normalizeTask({ id: "b", title: "Ler", bucket: "Hoje", slot: last, time: "21:00" }),
+      s.normalizeTask({ id: "c", title: "Tomar remédio", bucket: "Hoje", slot: last, time: "22:00" }),
+      s.normalizeTask({ id: "l", title: "Marcar dentista", bucket: "Hoje" })
+    ];
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="today"]').click();
+    const titles = () => Array.from(doc.querySelectorAll(`.rt-block[data-block="${last}"] .task-name`), (el) => el.textContent);
+    assert.deepEqual(titles(), ["Arrumar a bolsa", "Ler", "Tomar remédio"], "sem arrastar, pelo horário");
+
+    // Soltar "Tomar remédio" antes de "Arrumar a bolsa" (o mesmo caminho do arrastar na tela).
+    s.reorderTaskInList("c", "a", false);
+    assert.deepEqual(titles(), ["Tomar remédio", "Arrumar a bolsa", "Ler"]);
+    assert.equal(s.tasks.find((t) => t.id === "c").bucket, "Hoje", "a lista da tarefa não muda");
+    assert.equal(s.tasks.find((t) => t.id === "c").time, "22:00", "o horário não muda");
+
+    // Soltar a tarefa livre depois de "Arrumar a bolsa": entra no bloco, nessa posição.
+    s.reorderTaskInList("l", "a", true);
+    assert.equal(s.tasks.find((t) => t.id === "l").slot, last);
+    assert.deepEqual(titles(), ["Tomar remédio", "Arrumar a bolsa", "Marcar dentista", "Ler"]);
+
+    // Soltar no espaço vazio de outro bloco: vai para o fim dele.
+    s.reorderRoutineTask("b", null, false, blocks[0].id);
+    assert.equal(s.tasks.find((t) => t.id === "b").slot, blocks[0].id);
+    assert.match(doc.querySelector(`.rt-block[data-block="${blocks[0].id}"]`).textContent, /Ler/);
+
+    // A ordem continua ao abrir de novo (normalizada).
+    assert.equal(s.normalizeTask(JSON.parse(JSON.stringify(s.tasks.find((t) => t.id === "c")))).routineOrder, 1);
+
+    // Passos da noite: "Hidratante" para antes de "Limpeza"; não mistura com a manhã.
+    s.reorderRoutineStep("p3", "p1", false);
+    const steps = Array.from(doc.querySelectorAll(`.rt-block[data-block="noite"] [data-rt-steprow]`), (el) => el.dataset.rtSteprow);
+    assert.deepEqual(steps, ["p3", "p1", "p2"]);
+    s.reorderRoutineStep("a1", "p1", false);
+    assert.equal(s.beautyState.steps.find((x) => x.id === "a1").period, "am");
+    assert.deepEqual(Array.from(s.beautyState.steps, (x) => x.id).filter((id) => id.startsWith("p")), ["p3", "p1", "p2"]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
 test("Bloco da tarefa: automático pela lista Trabalho ou pelo horário; fim de semana sem Trabalho", async () => {
   const app = await loadApp();
   try {

@@ -27,7 +27,10 @@ function normalizeTask(raw) {
     // criar duas vezes se a tarefa for desmarcada e marcada de novo).
     recurrenceNextId: raw.recurrenceNextId || "",
     completedAt: raw.done && Number(raw.completedAt) > 0 ? Number(raw.completedAt) : undefined,
-    order: Number.isFinite(Number(raw.order)) ? Number(raw.order) : undefined
+    order: Number.isFinite(Number(raw.order)) ? Number(raw.order) : undefined,
+    // Posição dentro do bloco da rotina na tela Hoje (arrastar; ver 18-rotina-hoje.js).
+    // Passa para a próxima ocorrência de uma tarefa repetida.
+    routineOrder: Number.isFinite(Number(raw.routineOrder)) && raw.routineOrder !== null && raw.routineOrder !== "" ? Number(raw.routineOrder) : undefined
   };
 }
 

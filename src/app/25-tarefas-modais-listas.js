@@ -164,6 +164,11 @@ function reorderTaskInList(draggedId, targetId, after) {
   const d = tasks.find((x) => x.id === draggedId);
   const t = tasks.find((x) => x.id === targetId);
   if (!d || !t || d.id === t.id) return;
+  // Na tela Hoje em blocos a ordem é a da rotina, sem mexer na lista da tarefa.
+  if (routineUsesLayout()) {
+    reorderRoutineTask(draggedId, targetId, after);
+    return;
+  }
 
   const targetDone = Boolean(t.done);
   const bucket = t.bucket === "Feito!" ? t.bucket : t.bucket;
@@ -224,6 +229,7 @@ let touchDragTaskId = null;
 let touchGhostEl = null;
 let currentTouchTargetBtn = null;
 let currentTouchTargetItem = null;
+let currentTouchZone = null; // bloco da rotina (tela Hoje) sob o dedo
 
 function setupTouchDrag(item, task) {
   let startX = 0, startY = 0, isDragging = false;
@@ -283,6 +289,14 @@ function setupTouchDrag(item, task) {
         currentTouchTargetItem = null;
         $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
       }
+
+      currentTouchZone = !taskItem && routineUsesLayout() ? routineDropZone(elemBelow) : null;
+      $$(".rt-drop-zone").forEach((n) => n.classList.remove("rt-drop-zone"));
+      if (currentTouchZone) {
+        currentTouchTargetItem = null;
+        $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+        currentTouchZone.el.classList.add("rt-drop-zone");
+      }
     }
   }, { passive: true });
 
@@ -296,9 +310,13 @@ function setupTouchDrag(item, task) {
       if (currentTouchTargetItem && touchDragTaskId) {
         const after = currentTouchTargetItem.classList.contains("drop-after");
         reorderTaskInList(touchDragTaskId, currentTouchTargetItem.dataset.taskid, after);
+      } else if (currentTouchZone && touchDragTaskId) {
+        reorderRoutineTask(touchDragTaskId, null, false, currentTouchZone.slot);
       }
       $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+      $$(".rt-drop-zone").forEach((n) => n.classList.remove("rt-drop-zone"));
       currentTouchTargetItem = null;
+      currentTouchZone = null;
       if (currentTouchTargetBtn) {
         currentTouchTargetBtn.classList.remove("drag-over");
         const view = currentTouchTargetBtn.dataset.view;
@@ -326,6 +344,8 @@ function setupTouchDrag(item, task) {
       touchGhostEl = null;
       currentTouchTargetBtn = null;
       currentTouchTargetItem = null;
+      currentTouchZone = null;
+      $$(".rt-drop-zone").forEach((n) => n.classList.remove("rt-drop-zone"));
       isDragging = false;
     }
   });

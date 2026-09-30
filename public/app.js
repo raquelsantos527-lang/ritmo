@@ -3633,7 +3633,10 @@ function normalizeTask(raw) {
     // criar duas vezes se a tarefa for desmarcada e marcada de novo).
     recurrenceNextId: raw.recurrenceNextId || "",
     completedAt: raw.done && Number(raw.completedAt) > 0 ? Number(raw.completedAt) : undefined,
-    order: Number.isFinite(Number(raw.order)) ? Number(raw.order) : undefined
+    order: Number.isFinite(Number(raw.order)) ? Number(raw.order) : undefined,
+    // Posição dentro do bloco da rotina na tela Hoje (arrastar; ver 18-rotina-hoje.js).
+    // Passa para a próxima ocorrência de uma tarefa repetida.
+    routineOrder: Number.isFinite(Number(raw.routineOrder)) && raw.routineOrder !== null && raw.routineOrder !== "" ? Number(raw.routineOrder) : undefined
   };
 }
 
@@ -8837,8 +8840,11 @@ function routineDoneToday(task) {
   if (!task.done || !(task.completedAt >= routineStartOfToday())) return false;
   return task.date === today() || task.lastBucket === "Hoje";
 }
+// Concluídas no fim; depois a ordem arrastada; o que nunca foi arrastado vai
+// depois, pelo horário.
 function routineTaskSort(a, b) {
-  return Number(a.done) - Number(b.done) || (a.time || "99:99").localeCompare(b.time || "99:99");
+  const pos = (t) => (Number.isFinite(t.routineOrder) ? t.routineOrder : Infinity);
+  return Number(a.done) - Number(b.done) || (pos(a) - pos(b) || 0) || (a.time || "99:99").localeCompare(b.time || "99:99");
 }
 
 function routineUsesLayout() {
@@ -8904,7 +8910,7 @@ function renderRoutineToday(container) {
       if (perfume) body.insertAdjacentHTML("beforeend", perfume);
       if (steps.length) {
         body.insertAdjacentHTML("beforeend", `<ul class="rt-steps">${steps.map((s) => `
-          <li><label class="${beautyDone.includes(s.id) ? "done" : ""}"><input type="checkbox" data-rt-step="${escapeHtml(s.id)}" ${beautyDone.includes(s.id) ? "checked" : ""}> <span>${escapeHtml(s.name)}</span></label></li>`).join("")}</ul>`);
+          <li draggable="true" data-rt-steprow="${escapeHtml(s.id)}"><label class="${beautyDone.includes(s.id) ? "done" : ""}"><input type="checkbox" data-rt-step="${escapeHtml(s.id)}" ${beautyDone.includes(s.id) ? "checked" : ""}> <span>${escapeHtml(s.name)}</span></label></li>`).join("")}</ul>`);
       }
     }
     blockTasks.forEach((t) => body.appendChild(buildTaskNode(t)));
@@ -8973,9 +8979,177 @@ function routineLoosePanel(list, blocks) {
   return panel;
 }
 
+// ---- Arrastar para mudar a ordem ----
+// Tarefa solta sobre outra tarefa: entra antes/depois dela (no bloco dela, se
+// vier de outro). Solta no espaço vazio de um bloco (ou em Para encaixar): vai
+// para o fim dele. A ordem fica em `routineOrder`, numerada de novo no bloco.
+function reorderRoutineTask(draggedId, targetId, after, toSlot) {
+  const iso = today();
+  const dragged = tasks.find((t) => t.id === draggedId);
+  const target = targetId ? tasks.find((t) => t.id === targetId) : null;
+  if (!dragged || (targetId && !target) || dragged === target) return;
+  const slot = target ? resolveTaskSlot(target, iso) : toSlot;
+  if (!slot) return;
+  const moved = resolveTaskSlot(dragged, iso) !== slot;
+  if (moved) dragged.slot = slot;
+  const scope = tasks
+    .filter((t) => t !== dragged && (isTodayTask(t) || routineDoneToday(t)) && resolveTaskSlot(t, iso) === slot)
+    .sort(routineTaskSort);
+  const at = target ? scope.indexOf(target) + (after ? 1 : 0) : scope.filter((t) => !t.done).length;
+  scope.splice(at, 0, dragged);
+  scope.forEach((t, i) => { t.routineOrder = i + 1; });
+  save();
+  render();
+  if (moved) {
+    const block = routineBlocksFor(iso).find((b) => b.id === slot);
+    showToast(`"${dragged.title}" foi para ${block ? block.name : "Para encaixar"}`);
+  }
+}
+
+// Passos de beleza: só mudam de ordem dentro do mesmo período (manhã/noite);
+// a ordem é a mesma da lista em Beleza.
+function reorderRoutineStep(draggedId, targetId, after) {
+  const dragged = beautyState.steps.find((s) => s.id === draggedId);
+  const target = beautyState.steps.find((s) => s.id === targetId);
+  if (!dragged || !target || dragged === target || dragged.period !== target.period) return;
+  const rest = beautyState.steps.filter((s) => s !== dragged);
+  rest.splice(rest.indexOf(target) + (after ? 1 : 0), 0, dragged);
+  beautyState.steps = rest;
+  saveBeauty();
+  render();
+}
+
+// Área de soltar (bloco ou Para encaixar) sob um elemento, para a tarefa.
+function routineDropZone(el) {
+  const zone = el && el.closest && el.closest(".rt-block, .rt-loose");
+  if (!zone) return null;
+  return { el: zone, slot: zone.classList.contains("rt-loose") ? "livre" : zone.dataset.block };
+}
+function clearRoutineDropMarks() {
+  $$(".rt-drop-zone").forEach((n) => n.classList.remove("rt-drop-zone"));
+  $$("[data-rt-steprow].drop-before, [data-rt-steprow].drop-after").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+}
+function markRoutineStepDrop(row, clientY) {
+  clearRoutineDropMarks();
+  const rect = row.getBoundingClientRect();
+  const after = clientY - rect.top > rect.height / 2;
+  row.classList.add(after ? "drop-after" : "drop-before");
+  return after;
+}
+function routineStepRowUnder(el, draggedId) {
+  const row = el && el.closest && el.closest("[data-rt-steprow]");
+  if (!row || row.dataset.rtSteprow === draggedId) return null;
+  const from = beautyState.steps.find((s) => s.id === draggedId);
+  const to = beautyState.steps.find((s) => s.id === row.dataset.rtSteprow);
+  return from && to && from.period === to.period ? row : null;
+}
+
+let routineStepDragId = null;
+
+function initRoutineDrag(list) {
+  // Tarefas: o soltar sobre outra tarefa é tratado em buildTaskNode; aqui só o
+  // espaço vazio dos blocos.
+  list.addEventListener("dragover", (event) => {
+    if (!routineUsesLayout()) return;
+    if (routineStepDragId) {
+      const row = routineStepRowUnder(event.target, routineStepDragId);
+      if (!row) return;
+      event.preventDefault();
+      markRoutineStepDrop(row, event.clientY);
+      return;
+    }
+    if (!listDragTaskId) return;
+    if (event.target.closest(".task-item")) {
+      $$(".rt-drop-zone").forEach((n) => n.classList.remove("rt-drop-zone"));
+      return;
+    }
+    const zone = routineDropZone(event.target);
+    if (!zone) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    clearRoutineDropMarks();
+    zone.el.classList.add("rt-drop-zone");
+  });
+  list.addEventListener("dragleave", (event) => {
+    if (!list.contains(event.relatedTarget)) clearRoutineDropMarks();
+  });
+  list.addEventListener("drop", (event) => {
+    if (!routineUsesLayout()) return;
+    if (routineStepDragId) {
+      const row = routineStepRowUnder(event.target, routineStepDragId);
+      const after = row && row.classList.contains("drop-after");
+      clearRoutineDropMarks();
+      if (!row) return;
+      event.preventDefault();
+      reorderRoutineStep(routineStepDragId, row.dataset.rtSteprow, after);
+      return;
+    }
+    if (event.target.closest(".task-item")) return;
+    const zone = routineDropZone(event.target);
+    clearRoutineDropMarks();
+    const id = listDragTaskId || event.dataTransfer.getData("text/plain");
+    if (!zone || !id) return;
+    event.preventDefault();
+    reorderRoutineTask(id, null, false, zone.slot);
+  });
+
+  // Passos de beleza: mouse (arrastar nativo) e toque.
+  list.addEventListener("dragstart", (event) => {
+    const row = event.target.closest && event.target.closest("[data-rt-steprow]");
+    if (!row) return;
+    routineStepDragId = row.dataset.rtSteprow;
+    row.classList.add("dragging");
+    event.dataTransfer.setData("application/x-ritmo-step", routineStepDragId);
+    event.dataTransfer.effectAllowed = "move";
+  });
+  list.addEventListener("dragend", (event) => {
+    const row = event.target.closest && event.target.closest("[data-rt-steprow]");
+    if (row) row.classList.remove("dragging");
+    routineStepDragId = null;
+    clearRoutineDropMarks();
+  });
+
+  let touch = null;
+  list.addEventListener("touchstart", (event) => {
+    const row = event.touches.length === 1 && event.target.closest("[data-rt-steprow]");
+    touch = row ? { row, id: row.dataset.rtSteprow, x: event.touches[0].clientX, y: event.touches[0].clientY, dragging: false, ghost: null, target: null } : null;
+  }, { passive: true });
+  list.addEventListener("touchmove", (event) => {
+    if (!touch || event.touches.length !== 1) return;
+    const p = event.touches[0];
+    if (!touch.dragging) {
+      if (Math.abs(p.clientX - touch.x) < 12 && Math.abs(p.clientY - touch.y) < 12) return;
+      touch.dragging = true;
+      touch.row.classList.add("dragging");
+      touch.ghost = document.createElement("div");
+      touch.ghost.className = "touch-drag-ghost";
+      touch.ghost.textContent = touch.row.textContent.trim();
+      document.body.appendChild(touch.ghost);
+    }
+    touch.ghost.style.left = p.clientX + "px";
+    touch.ghost.style.top = p.clientY + "px";
+    const row = routineStepRowUnder(document.elementFromPoint(p.clientX, p.clientY), touch.id);
+    touch.target = row ? { row, after: markRoutineStepDrop(row, p.clientY) } : null;
+    if (!row) clearRoutineDropMarks();
+  }, { passive: true });
+  const endTouch = (commit) => {
+    if (!touch) return;
+    const t = touch;
+    touch = null;
+    if (!t.dragging) return;
+    t.row.classList.remove("dragging");
+    t.ghost?.remove();
+    clearRoutineDropMarks();
+    if (commit && t.target) reorderRoutineStep(t.id, t.target.row.dataset.rtSteprow, t.target.after);
+  };
+  list.addEventListener("touchend", () => endTouch(true));
+  list.addEventListener("touchcancel", () => endTouch(false));
+}
+
 function initRoutineToday() {
   const list = $("#taskList");
   if (!list) return;
+  initRoutineDrag(list);
   list.addEventListener("change", (event) => {
     const el = event.target;
     if (!el.dataset || !el.dataset.rtStep) return;
@@ -11449,6 +11623,11 @@ function reorderTaskInList(draggedId, targetId, after) {
   const d = tasks.find((x) => x.id === draggedId);
   const t = tasks.find((x) => x.id === targetId);
   if (!d || !t || d.id === t.id) return;
+  // Na tela Hoje em blocos a ordem é a da rotina, sem mexer na lista da tarefa.
+  if (routineUsesLayout()) {
+    reorderRoutineTask(draggedId, targetId, after);
+    return;
+  }
 
   const targetDone = Boolean(t.done);
   const bucket = t.bucket === "Feito!" ? t.bucket : t.bucket;
@@ -11509,6 +11688,7 @@ let touchDragTaskId = null;
 let touchGhostEl = null;
 let currentTouchTargetBtn = null;
 let currentTouchTargetItem = null;
+let currentTouchZone = null; // bloco da rotina (tela Hoje) sob o dedo
 
 function setupTouchDrag(item, task) {
   let startX = 0, startY = 0, isDragging = false;
@@ -11568,6 +11748,14 @@ function setupTouchDrag(item, task) {
         currentTouchTargetItem = null;
         $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
       }
+
+      currentTouchZone = !taskItem && routineUsesLayout() ? routineDropZone(elemBelow) : null;
+      $$(".rt-drop-zone").forEach((n) => n.classList.remove("rt-drop-zone"));
+      if (currentTouchZone) {
+        currentTouchTargetItem = null;
+        $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+        currentTouchZone.el.classList.add("rt-drop-zone");
+      }
     }
   }, { passive: true });
 
@@ -11581,9 +11769,13 @@ function setupTouchDrag(item, task) {
       if (currentTouchTargetItem && touchDragTaskId) {
         const after = currentTouchTargetItem.classList.contains("drop-after");
         reorderTaskInList(touchDragTaskId, currentTouchTargetItem.dataset.taskid, after);
+      } else if (currentTouchZone && touchDragTaskId) {
+        reorderRoutineTask(touchDragTaskId, null, false, currentTouchZone.slot);
       }
       $$("#taskList .task-item").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+      $$(".rt-drop-zone").forEach((n) => n.classList.remove("rt-drop-zone"));
       currentTouchTargetItem = null;
+      currentTouchZone = null;
       if (currentTouchTargetBtn) {
         currentTouchTargetBtn.classList.remove("drag-over");
         const view = currentTouchTargetBtn.dataset.view;
@@ -11611,6 +11803,8 @@ function setupTouchDrag(item, task) {
       touchGhostEl = null;
       currentTouchTargetBtn = null;
       currentTouchTargetItem = null;
+      currentTouchZone = null;
+      $$(".rt-drop-zone").forEach((n) => n.classList.remove("rt-drop-zone"));
       isDragging = false;
     }
   });

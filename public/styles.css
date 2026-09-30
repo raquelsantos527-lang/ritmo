@@ -2198,6 +2198,12 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .rt-steps label:hover { background: color-mix(in srgb, var(--rt) 7%, transparent); }
 .rt-steps label.done span { text-decoration: line-through; color: var(--muted); }
 .rt-steps input { width: 17px; height: 17px; accent-color: var(--rt); margin: 0; }
+/* Arrastar na rotina: passos e tarefas mudam de ordem; bloco vazio recebe a tarefa. */
+.rt-steps li[draggable="true"] { border-radius: 10px; cursor: grab; }
+.rt-steps li.dragging, .rt-body .task-item.dragging { opacity: .45; }
+.rt-steps li.drop-before { box-shadow: 0 -3px 0 0 var(--rt, var(--purple)); }
+.rt-steps li.drop-after { box-shadow: 0 3px 0 0 var(--rt, var(--purple)); }
+.rt-block.rt-drop-zone .rt-card, .rt-loose.rt-drop-zone { outline: 2px dashed var(--rt, var(--purple)); outline-offset: 2px; }
 .rt-extra { margin: 0; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .rt-extra b { color: var(--ink); }
 .rt-mini { font: 600 12px "DM Sans", sans-serif; border: 1px solid var(--line); background: #fff; color: var(--purple-dark); border-radius: 99px; padding: 3px 10px; cursor: pointer; }
