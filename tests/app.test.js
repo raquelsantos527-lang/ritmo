@@ -353,6 +353,72 @@ test("Hoje em blocos: arrastar muda a ordem das tarefas e dos passos, e leva a t
   }
 });
 
+test("Próximos dias: cada dia com os blocos da rotina, quanto está cheio, bandeja e arrastar para um dia", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const now = new Date();
+    const iso = (offset) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12).toISOString().slice(0, 10);
+    s.studiesState.tasks = [{ id: "st", title: "Licitações", date: iso(2), done: false, stages: {} }];
+    s.tasks = [
+      s.normalizeTask({ id: "m", title: "Mercado", bucket: "Casa", date: iso(1), slot: "livre" }),
+      s.normalizeTask({ id: "r", title: "Tomar vitamina", bucket: "Hoje", date: iso(0), repeat: "daily", time: "06:00" }),
+      s.normalizeTask({ id: "x", title: "Levar o carro", bucket: "Esta Semana" }),
+      s.normalizeTask({ id: "a", title: "Pagar boleto", bucket: "Casa", date: iso(-3) }),
+      s.normalizeTask({ id: "h", title: "Só hoje", bucket: "Hoje" })
+    ];
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="week"]').click();
+    const days = Array.from(doc.querySelectorAll("[data-wp-day]"), (el) => el.dataset.wpDay);
+    assert.deepEqual(days, [1, 2, 3, 4, 5, 6, 7].map(iso), "amanhã e os 6 dias seguintes");
+    assert.equal(doc.querySelectorAll(".wp-meter-day").length, 7);
+
+    const day = (offset) => doc.querySelector(`[data-wp-day="${iso(offset)}"]`);
+    const zone = (offset, slot) => doc.querySelector(`[data-wp-zone="${iso(offset)}|${slot}"]`);
+    assert.match(zone(1, "livre").textContent, /Mercado/);
+    assert.match(day(2).textContent, /Licitações/, "estudo do dia");
+    // A repetida aparece em todos os dias, no bloco da manhã, sem poder arrastar.
+    for (let i = 1; i <= 7; i++) assert.match(zone(i, "manha").querySelector(".is-ghost").textContent, /Tomar vitamina/);
+    assert.equal(zone(1, "manha").querySelector(".is-ghost").getAttribute("draggable"), null);
+    // Bandeja: sem dia e atrasadas; o que é de hoje não entra.
+    const tray = doc.querySelector(".wp-tray");
+    assert.match(tray.textContent, /Levar o carro/);
+    assert.match(tray.textContent, /Pagar boleto[\s\S]*atrasada/);
+    assert.ok(!tray.textContent.includes("Só hoje"));
+    assert.ok(!doc.querySelector(".wp").textContent.includes("Só hoje"));
+    assert.match(day(1).querySelector(".wp-load").textContent, /2 itens · leve/);
+
+    // Filtro da bandeja.
+    doc.querySelector('[data-wp-filter="Atrasadas"]').click();
+    assert.ok(!doc.querySelector(".wp-tray").textContent.includes("Levar o carro"));
+    doc.querySelector('[data-wp-filter=""]').click();
+
+    // Arrastar da bandeja para a noite de depois de amanhã: grava data e bloco.
+    const noite = s.routineBlocksFor(iso(3)).some((b) => b.id === "noite") ? "noite" : "manha";
+    s.planTaskTo("x", `${iso(3)}|${noite}`);
+    const x = s.tasks.find((t) => t.id === "x");
+    assert.equal(x.date, iso(3));
+    assert.equal(s.resolveTaskSlot(x, iso(3)), noite);
+    assert.match(zone(3, noite).textContent, /Levar o carro/);
+    assert.ok(!doc.querySelector(".wp-tray").textContent.includes("Levar o carro"));
+
+    // De volta para a bandeja: perde a data e o bloco.
+    s.planTaskTo("m", "tray");
+    assert.equal(s.tasks.find((t) => t.id === "m").date, "");
+    assert.match(doc.querySelector(".wp-tray").textContent, /Mercado/);
+
+    // Concluir pelo check do plano.
+    doc.querySelector('[data-wp-check="x"]').click();
+    assert.equal(s.tasks.find((t) => t.id === "x").done, true);
+    assert.ok(!zone(3, noite).textContent.includes("Levar o carro"));
+
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
 test("Bloco da tarefa: automático pela lista Trabalho ou pelo horário; fim de semana sem Trabalho", async () => {
   const app = await loadApp();
   try {
@@ -790,8 +856,11 @@ test("Revisões entram sozinhas em Hoje, na semana e no Calendário, e dá para 
     assert.equal(app.document.querySelector("#todayCount").textContent, "1");
 
     app.document.querySelector('.nav-item[data-view="week"]').click();
-    const weekNames = Array.from(app.document.querySelectorAll("#taskList .day-reviews-block .task-name"), (n) => n.textContent);
-    assert.deepEqual(weekNames, ["Crimes contra a vida", "Posse"], "semana: atrasada e a de daqui a 6 dias, não a de 7");
+    // Próximos dias: cada revisão no dia dela (as atrasadas ficam em Hoje).
+    const dayText = (offset) => app.document.querySelector(`[data-wp-day="${iso(offset)}"]`).textContent;
+    assert.match(dayText(6), /R7 · Posse/);
+    assert.match(dayText(7), /R15 · Crimes contra a vida/);
+    assert.ok(!app.document.querySelector(".wp").textContent.includes("R7 · Crimes"), "atrasada não entra nos próximos dias");
 
     app.document.querySelector('.nav-item[data-view="calendar"]').click();
     s.calSelectedDate = iso(6);

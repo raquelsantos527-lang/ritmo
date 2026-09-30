@@ -379,6 +379,7 @@ function initRoutineToday() {
   const list = $("#taskList");
   if (!list) return;
   initRoutineDrag(list);
+  initWeekPlan(list);
   list.addEventListener("change", (event) => {
     const el = event.target;
     if (!el.dataset || !el.dataset.rtStep) return;

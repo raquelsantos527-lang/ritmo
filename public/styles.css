@@ -2226,6 +2226,64 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 @media (max-width: 1100px) { .rt-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 520px) { .rt-block { grid-template-columns: minmax(0, 1fr); } .rt-when:empty { display: none; } .rt-when { text-align: left; padding-top: 0; } .rt-when small { display: inline; margin-left: 4px; } }
 
+/* ===== Próximos dias: planejar a semana pela rotina ===== */
+.wp { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.wp-meter { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 10px; }
+.wp-meter-day { --load: #5a9e78; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 0; background: none; border-radius: 10px; padding: 4px 2px; cursor: pointer; font: inherit; color: var(--ink); min-width: 0; }
+.wp-meter-day:hover { background: var(--lavender); }
+.wp-meter-day:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
+.wp-meter-day.is-livre { --load: #b9b4c7; }
+.wp-meter-day.is-equilibrado { --load: #d99a1e; }
+.wp-meter-day.is-cheio { --load: #c2410c; }
+.wp-meter-name { font-size: 12px; font-weight: 700; text-transform: capitalize; color: var(--muted); }
+.wp-meter-bar { width: 14px; height: 54px; border-radius: 99px; background: color-mix(in srgb, var(--load) 16%, transparent); display: flex; align-items: flex-end; overflow: hidden; }
+.wp-meter-bar i { display: block; width: 100%; background: var(--load); border-radius: 99px; min-height: 3px; }
+.wp-meter-day b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.wp-meter-day small { font-size: 10.5px; color: var(--muted); }
+.wp-tray { background: #fff; border: 1px dashed #e1c8d4; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.wp-tray > header { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.wp-tray h3 { margin: 0; font-family: Fraunces, Georgia, serif; font-size: 16px; color: var(--ink); }
+.wp-tray header small { font-size: 12px; color: var(--muted); }
+.wp-tray-count { font-weight: 700; font-size: 13px; color: var(--purple-dark); background: var(--lavender); border-radius: 99px; padding: 2px 9px; }
+.wp-filters { display: flex; gap: 4px; flex-wrap: wrap; }
+.wp-filters button { font: 600 12px "DM Sans", sans-serif; border: 1px solid var(--line); background: #fff; color: var(--muted); border-radius: 99px; padding: 3px 10px; cursor: pointer; }
+.wp-filters button.active { background: var(--purple-dark); border-color: var(--purple-dark); color: #fff; }
+.wp-tray-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow-y: auto; }
+.wp-tray-list .wp-task { flex: 1 1 220px; }
+.wp-days { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; align-items: start; }
+.wp-day { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; scroll-margin-top: 16px; }
+.wp-day.is-weekend { background: #fdfbff; }
+.wp-day-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.wp-day-head h3 { margin: 0; font-family: Fraunces, Georgia, serif; font-size: 17px; text-transform: capitalize; color: var(--ink); }
+.wp-day-head small { font-size: 12px; color: var(--muted); }
+.wp-load { font-size: 11.5px; font-weight: 700; border-radius: 99px; padding: 2px 8px; background: #e7f4ec; color: #3f7a58; white-space: nowrap; }
+.wp-day.is-livre .wp-load { background: #f1f0f5; color: var(--muted); }
+.wp-day.is-equilibrado .wp-load { background: #fbf0d9; color: #8a5a07; }
+.wp-day.is-cheio .wp-load { background: #fbe3d7; color: #9c3412; }
+.wp-block { border-left: 3px solid var(--rt); border-radius: 4px 10px 10px 4px; background: color-mix(in srgb, var(--rt) 5%, #fff); padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; min-height: 34px; transition: background .15s; }
+.wp-block-head { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--rt); }
+.wp-block-head small { color: var(--muted); font-size: 11px; }
+.wp-block-n { margin-left: auto; font-weight: 700; font-size: 12px; font-variant-numeric: tabular-nums; }
+.wp-loose { border-left-style: dashed; background: #fff; }
+.wp-beauty, .wp-free { margin: 0; font-size: 12px; color: var(--muted); }
+.wp-free { font-style: italic; }
+.wp-task { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; background: #fff; border: 1px solid var(--line); border-radius: 9px; padding: 5px 8px; cursor: grab; min-width: 0; }
+.wp-task.is-high { border-color: #eab8ae; }
+.wp-task.dragging { opacity: .45; }
+.wp-task small { font-size: 11px; color: var(--muted); }
+.wp-task .wp-late { color: var(--high); }
+.wp-task.is-ghost { cursor: default; background: transparent; border-style: dashed; color: var(--muted); }
+.wp-rep { font-size: 12px; }
+.wp-check { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 1.5px solid #c9c3d6; background: #fff; cursor: pointer; padding: 0; }
+.wp-check:hover { border-color: var(--purple); background: var(--lavender); }
+.wp-name { flex: 1 1 auto; min-width: 0; text-align: left; font: 500 13px "DM Sans", sans-serif; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer; overflow-wrap: anywhere; }
+.wp-task.is-ghost .wp-name { color: var(--muted); cursor: default; }
+.wp-check:focus-visible, .wp-name:focus-visible, .wp-filters button:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; border-radius: 6px; }
+.wp-study { --rt: #0f8f86; font-size: 12px; background: color-mix(in srgb, var(--rt) 7%, #fff); border-radius: 10px; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; color: var(--ink); }
+.wp-study b { color: var(--rt); }
+.wp-drop { outline: 2px dashed var(--rt, var(--purple)); outline-offset: 1px; background: color-mix(in srgb, var(--rt, var(--purple)) 12%, #fff); }
+@media (max-width: 520px) { .wp-meter { gap: 2px; padding: 8px 4px; } .wp-meter-day small { display: none; } .wp-days { grid-template-columns: minmax(0, 1fr); } }
+
 /* "Onde entra no seu dia?" no modal de tarefa */
 .slot-picker { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px 12px; margin: 4px 0 12px; background: #fff; }
 .slot-picker legend { font-size: 13px; font-weight: 700; color: var(--ink); padding: 0 4px; }

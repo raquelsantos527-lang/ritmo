@@ -207,6 +207,13 @@ const list = viewTasks();
     $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === currentFilter));
     return;
   }
+  if (weekPlanUsesLayout()) {
+    $("#emptyState").classList.add("hidden");
+    renderWeekPlan(container);
+    updateNavActive();
+    $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === currentFilter));
+    return;
+  }
   const hasStudies = ["today", "all", "week", "calendar"].includes(currentView) && (studiesForView().length > 0 || reviewsForView().length > 0);
   $("#emptyState").classList.toggle("hidden", list.length > 0 || hasStudies);
 
