@@ -205,6 +205,9 @@ function normalizeStudies(raw) {
       done: Boolean(t && t.done),
       createdAt: Number((t && t.createdAt) || 0),
       planId: String((t && t.planId) || ""),
+      // Prova do assunto escolhida na mão ("" = automática, "none" = nenhuma;
+      // ver 16-estudos-por-prova.js).
+      examId: String((t && t.examId) || "").slice(0, 80),
       reviewTopicId: String((t && t.reviewTopicId) || ""),
       // Questões resolvidas no assunto: { date, total, correct, note }.
       questions: (Array.isArray(t && t.questions) ? t.questions : []).map((q) => {

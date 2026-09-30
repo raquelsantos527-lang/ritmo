@@ -330,6 +330,10 @@
                   <button type="button" class="studies-search-clear hidden" id="studiesSearchClear" aria-label="Limpar busca">×</button>
                 </label>
                 <span class="studies-search-count" id="studiesSearchCount" aria-live="polite"></span>
+                <div class="studies-group-toggle" id="studiesGroupToggle" role="group" aria-label="Como mostrar as tarefas">
+                  <button type="button" data-studies-group="" aria-pressed="true">Lista</button>
+                  <button type="button" data-studies-group="exam" aria-pressed="false">Por prova</button>
+                </div>
                 <button type="button" class="studies-bulk-delete hidden" id="studiesDeleteDoneBtn">Excluir todas as concluídas</button>
               </div>
               <div id="studiesTaskList" class="task-list"></div>
@@ -1356,6 +1360,9 @@
               <input id="studiesTaskDate" type="date" />
             </label>
           </div>
+          <label for="studiesTaskExam">Prova
+            <select id="studiesTaskExam"></select>
+          </label>
 
           <div class="studies-stages-modal">
             <p class="studies-stages-title">Metodologia por etapas (checklist)</p>

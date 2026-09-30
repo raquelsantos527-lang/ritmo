@@ -500,6 +500,67 @@ test("Estudo na rotina: cada item e revisão vai para um bloco, ganha horário e
   }
 });
 
+test("Estudos · Tarefas por prova: agrupa pelo edital, pela escolha na janela e deixa 'Sem prova' no fim", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    const packs = s.EDITAL_PACKS.filter((p) => p.exam);
+    assert.ok(packs.length >= 2, "precisa de dois editais prontos com prova");
+    const [p1, p2] = packs;
+    s.addEditalPack(p1.id);
+    s.addEditalPack(p2.id);
+    const norm = (x) => x.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+    const titles2 = new Set(p2.topics.map((t) => norm(t[1])));
+    const only1 = p1.topics.find((t) => !titles2.has(norm(t[1])))[1];
+    // Um tópico nos dois editais (se os prontos não tiverem, põe um no segundo).
+    let both = (p1.topics.find((t) => titles2.has(norm(t[1]))) || [])[1];
+    if (!both) {
+      both = p1.topics.find((t) => t[1] !== p1.topics.find((x) => !titles2.has(norm(x[1])))[1])[1];
+      s.studiesState.editalHistory.find((h) => h.id === p2.id).topics.push({ title: both, subject: "x", priority: "media" });
+    }
+    const exam = (pack) => s.studyLibState.exams.find((e) => e.editalId === pack.id);
+    const mk = (id, title, extra = {}) => ({ id, title, subject: "", date: "", done: false, createdAt: 1, stages: { conhecimento: [], reconhecimento: [], solidificacao: [] }, ...extra });
+    s.studiesState.tasks = [
+      mk("a", only1),
+      mk("c", "Assunto solto"),
+      mk("d", "Escolhido na mão", { examId: exam(p2).id }),
+      mk("b", both)
+    ];
+    s.saveStudies();
+
+    s.currentView = "studies";
+    s.setStudiesTab("tasks");
+    doc.querySelector('#studiesGroupToggle [data-studies-group="exam"]').click();
+    const groups = Array.from(doc.querySelectorAll(".st-exam-group"));
+    const byTitle = (id) => groups.find((g) => g.querySelector(`[data-studytaskid="${id}"]`));
+    assert.ok(groups.length >= 2);
+    assert.equal(groups[groups.length - 1].querySelector(".st-exam-title b").textContent, "Sem prova");
+    assert.ok(byTitle("c").classList.contains("is-none"));
+    assert.equal(byTitle("a"), groups.find((g) => !g.classList.contains("is-none") && g.textContent.includes(s.studyExamLabel(exam(p1)))));
+    assert.match(byTitle("d").querySelector(".st-exam-title b").textContent, new RegExp(s.studyExamLabel(exam(p2)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.match(doc.querySelector('[data-studytaskid="b"]').textContent, /também em/);
+    assert.match(byTitle("a").querySelector(".st-exam-count").textContent, /^0\/\d+$/);
+
+    // A escolha fica guardada; "Nenhuma prova" manda para Sem prova.
+    s.openStudiesModal(s.studiesState.tasks.find((t) => t.id === "a"));
+    assert.match(doc.querySelector('#studiesTaskExam option[value=""]').textContent, /Automática/);
+    doc.querySelector("#studiesTaskExam").value = "none";
+    doc.querySelector("#studiesTaskForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+    assert.equal(s.studiesState.tasks.find((t) => t.id === "a").examId, "none");
+    assert.ok(doc.querySelector('.st-exam-group.is-none [data-studytaskid="a"]'));
+
+    // Voltar para a lista comum.
+    doc.querySelector('#studiesGroupToggle [data-studies-group=""]').click();
+    assert.equal(doc.querySelectorAll(".st-exam-group").length, 0);
+    assert.ok(doc.querySelector('#studiesTaskList [data-studytaskid="a"]'));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
 test("Bloco da tarefa: automático pela lista Trabalho ou pelo horário; fim de semana sem Trabalho", async () => {
   const app = await loadApp();
   try {

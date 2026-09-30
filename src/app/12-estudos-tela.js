@@ -146,7 +146,9 @@ function renderStudies() {
     : studiesTaskFilter === "done" ? "Tarefas concluídas" : "Tarefas de estudo";
 
   const tagIndex = editalTagIndex();
+  const holders = prepareStudiesGroups(container, list);
   list.forEach((t) => {
+    const holder = holders && holders.get(t.id);
     const item = document.createElement("div");
     item.className = "task-item study-task" + (t.done ? " done" : "");
     item.dataset.studytaskid = t.id;
@@ -180,7 +182,8 @@ function renderStudies() {
       dateB.textContent = "📅 " + formatDate(t.date);
       titleWrap.appendChild(dateB);
     }
-    titleWrap.insertAdjacentHTML("beforeend", editalTagsHtml(tagIndex, t.title) + studyAccuracyChip(t));
+    // Dividido por prova, o selo da prova do grupo sobra: fica só "também em".
+    titleWrap.insertAdjacentHTML("beforeend", (holder ? studyAlsoExamsHtml(holder.also) : editalTagsHtml(tagIndex, t.title)) + studyAccuracyChip(t));
     const more = document.createElement("button");
     more.className = "more-button";
     more.textContent = "⋯";
@@ -263,7 +266,7 @@ function renderStudies() {
       item.appendChild(autoNote);
     }
 
-    container.appendChild(item);
+    (holder ? holder.box : container).appendChild(item);
   });
 }
 
@@ -274,6 +277,7 @@ function openStudiesModal(task) {
   $("#studiesTaskId").value = task ? task.id : "";
   $("#studiesTaskTitle").value = task ? task.title : "";
   $("#studiesTaskDate").value = task ? task.date || "" : "";
+  fillStudiesExamSelect(task);
   $("#deleteStudiesTaskBtn")?.classList.toggle("hidden", !task);
   renderStudiesSubjects();
   const subSelect = $("#studiesTaskSubject");
@@ -326,6 +330,7 @@ function submitStudiesTask(e) {
   if (!title) return;
   const subject = $("#studiesTaskSubject").value || "";
   const date = $("#studiesTaskDate").value || "";
+  const examId = $("#studiesTaskExam") ? $("#studiesTaskExam").value : "";
   const stages = collectStudiesModalData();
   const hasAnyItems = STUDY_STAGE_KEYS.some((k) => stages[k].length > 0);
 
@@ -335,6 +340,7 @@ function submitStudiesTask(e) {
       t.title = title;
       t.subject = subject;
       t.date = date;
+      t.examId = examId;
       t.stages = stages;
     }
   } else {
@@ -343,6 +349,7 @@ function submitStudiesTask(e) {
       title,
       subject,
       date,
+      examId,
       done: false,
       createdAt: Date.now(),
       stages
