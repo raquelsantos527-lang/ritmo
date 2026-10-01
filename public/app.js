@@ -101,10 +101,26 @@ let userPreferences = (() => {
 // Retratos de meses encerrados ("AAAA-MM" → números do mês), guardados no
 // documento das tarefas para continuarem valendo mesmo se tarefas forem apagadas.
 const PORTRAITS_STORAGE_KEY = "ritmo-portraits-v1";
+// Rankings do retrato ficam como [{name, count}] / [{name, value}]. Até a v115
+// eram pares [nome, número] — array dentro de array, que o Firestore recusa:
+// todas as gravações do documento das tarefas falhavam (01/10/2026). Retratos
+// antigos guardados no aparelho ou na nuvem são convertidos aqui.
+function normalizePortraitRanking(list, field) {
+  return (Array.isArray(list) ? list : []).map((item) => {
+    if (Array.isArray(item)) return { name: String(item[0] ?? ""), [field]: Number(item[1]) || 0 };
+    if (item && typeof item === "object") return { name: String(item.name ?? ""), [field]: Number(item[field]) || 0 };
+    return null;
+  }).filter((item) => item && item.name);
+}
 function normalizePortraits(raw) {
   const out = {};
   Object.entries(raw && typeof raw === "object" ? raw : {}).forEach(([key, value]) => {
-    if (/^\d{4}-\d{2}$/.test(key) && value && typeof value === "object") out[key] = value;
+    if (!/^\d{4}-\d{2}$/.test(key) || !value || typeof value !== "object") return;
+    const portrait = { ...value, topLists: normalizePortraitRanking(value.topLists, "count") };
+    if (value.finance && typeof value.finance === "object") {
+      portrait.finance = { ...value.finance, topCategories: normalizePortraitRanking(value.finance.topCategories, "value") };
+    }
+    out[key] = portrait;
   });
   return out;
 }
@@ -11751,7 +11767,8 @@ function computePortrait(monthKey) {
     tasksDone: s.doneTasks,
     busiestDay: s.doneTasks ? s.days[busiestIndex] : "",
     busiestCount: s.doneTasks ? s.doneByDay[busiestIndex] : 0,
-    topLists: Object.entries(s.byList).sort((a, b) => b[1] - a[1]).slice(0, 3),
+    // Objetos, não pares [nome, n]: array dentro de array não grava no Firestore.
+    topLists: Object.entries(s.byList).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, count]) => ({ name, count })),
     focusMinutes: s.focusMinutes,
     focusDays: s.focusByDay.filter((v) => v > 0).length,
     reviewsDone: s.reviewsDone,
@@ -11764,7 +11781,7 @@ function computePortrait(monthKey) {
     productsOpened: s.productsOpened,
     finance: fin ? {
       income: fin.income, fixed: fin.fixed, variable: fin.variable, total: fin.total, remain: fin.remain,
-      topCategories: fin.categories.slice(0, 3), overBudget: fin.overBudget, paidFixed: fin.paidFixed, fixedCount: fin.month.fixed.length
+      topCategories: fin.categories.slice(0, 3).map(([name, value]) => ({ name, value })), overBudget: fin.overBudget, paidFixed: fin.paidFixed, fixedCount: fin.month.fixed.length
     } : null,
     savedAt: ""
   };
@@ -11828,7 +11845,7 @@ function renderPortrait() {
         ${p.busiestDay ? stat(p.busiestCount, "no dia mais produtivo") : ""}
       </div>
       ${p.busiestDay ? `<p class="pt-line">Dia mais produtivo: <b>${escapeHtml(fmtFull.format(dateOfIso(p.busiestDay)))}</b></p>` : ""}
-      ${p.topLists.length ? `<p class="pt-line">Listas com mais conclusões: ${p.topLists.map(([name, n]) => `<b>${escapeHtml(name)}</b> (${n})`).join(", ")}</p>` : ""}
+      ${p.topLists.length ? `<p class="pt-line">Listas com mais conclusões: ${p.topLists.map(({ name, count }) => `<b>${escapeHtml(name)}</b> (${count})`).join(", ")}</p>` : ""}
       ${!p.tasksDone ? `<p class="pt-line muted">A contagem de tarefas concluídas começou em setembro de 2026.</p>` : ""}
     </section>
 
@@ -11841,7 +11858,7 @@ function renderPortrait() {
           ${stat(`<span class="${f.remain < 0 ? "neg" : "pos"}">${escapeHtml(formatMoney(f.remain))}</span>`, f.remain < 0 ? "no vermelho" : "de saldo")}
         </div>
         <p class="pt-line">Fixos ${escapeHtml(formatMoney(f.fixed))} · variáveis ${escapeHtml(formatMoney(f.variable))} · ${f.paidFixed} de ${f.fixedCount} contas fixas pagas</p>
-        ${f.topCategories.length ? `<p class="pt-line">Onde mais gastou: ${f.topCategories.map(([cat, v]) => `<b>${escapeHtml(cat)}</b> ${escapeHtml(formatMoney(v))}`).join(" · ")}</p>` : ""}
+        ${f.topCategories.length ? `<p class="pt-line">Onde mais gastou: ${f.topCategories.map(({ name, value }) => `<b>${escapeHtml(name)}</b> ${escapeHtml(formatMoney(value))}`).join(" · ")}</p>` : ""}
         ${f.overBudget.length ? `<p class="pt-line neg">Passou do orçamento: ${escapeHtml(f.overBudget.join(", "))}</p>` : ""}`
         : `<p class="pt-line muted">Nenhum mês de Finanças cadastrado.</p>`}
     </section>

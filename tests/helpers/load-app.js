@@ -66,10 +66,10 @@ function fakeFirebase(cloud) {
       setTimeout(() => cb(snap(ref.path)), 0);
       return () => listeners.get(ref.path).delete(cb);
     },
-    setDoc: async (ref, data) => { cloud.set(ref.path, structuredClone(data)); notify(ref.path); },
+    setDoc: async (ref, data) => { assertNoNestedArrays(data, ref.path); cloud.set(ref.path, structuredClone(data)); notify(ref.path); },
     runTransaction: async (db, fn) => {
       const writes = [];
-      const tx = { get: async (ref) => snap(ref.path), set: (ref, data) => writes.push([ref.path, structuredClone(data)]) };
+      const tx = { get: async (ref) => snap(ref.path), set: (ref, data) => { assertNoNestedArrays(data, ref.path); writes.push([ref.path, structuredClone(data)]); } };
       const out = await fn(tx);
       writes.forEach(([p, d]) => { cloud.set(p, d); notify(p); });
       return out;
@@ -80,6 +80,18 @@ function fakeFirebase(cloud) {
     _signIn: (uid) => authCallback({ uid, email: uid + "@teste.local", displayName: uid, getIdToken: async () => "token-de-teste" })
   };
   return fb;
+}
+
+// O Firestore de verdade recusa a gravação inteira se houver um array dentro
+// de outro array ("Nested arrays are not supported"). A nuvem falsa faz o mesmo,
+// para que um formato assim quebre os testes em vez de quebrar a sincronização.
+function assertNoNestedArrays(value, docPath, insideArray = false) {
+  if (Array.isArray(value)) {
+    if (insideArray) throw new Error(`Function Transaction.set() called with invalid data. Nested arrays are not supported (found in document ${docPath})`);
+    value.forEach((item) => assertNoNestedArrays(item, docPath, true));
+  } else if (value && typeof value === "object") {
+    Object.values(value).forEach((item) => assertNoNestedArrays(item, docPath, false));
+  }
 }
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

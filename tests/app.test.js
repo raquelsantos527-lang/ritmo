@@ -1338,3 +1338,49 @@ test("Editais prontos: leis locais do TCE-SP viram tarefas com etapas de lei sec
     app.close();
   }
 });
+
+test("Retrato do mês não usa array dentro de array (o Firestore recusava e Tarefas parava de sincronizar)", async () => {
+  // Bug de 01/10/2026: o retrato de setembro foi salvo com topLists e
+  // finance.topCategories como pares [nome, número]. O Firestore não aceita
+  // array dentro de array, então TODA gravação do documento 1 (tarefas) falhava
+  // e as alterações ficavam presas no aparelho.
+  const legacy = {
+    "2026-09": {
+      monthKey: "2026-09", label: "setembro de 2026", tasksDone: 5, busiestDay: "2026-09-10", busiestCount: 2,
+      topLists: [["Trabalho", 3], ["Casa", 2]], focusMinutes: 0, focusDays: 0, reviewsDone: 0, topicsCreated: 0,
+      routineAmDays: 0, routinePmDays: 0, routineDays: 30, perfumeWears: 1, topPerfume: ["Floral", 1], productsOpened: 0,
+      finance: { income: 1000, fixed: 300, variable: 200, total: 500, remain: 500, topCategories: [["Mercado", 150], ["Farmácia", 50]], overBudget: [], paidFixed: 1, fixedCount: 1 },
+      savedAt: "2026-10-01T10:00:00.000Z"
+    }
+  };
+  // Aparelho preso: retrato antigo guardado aqui e o documento 1 pendente.
+  const storage = {
+    "ritmo-active-user-v1": "A",
+    "ritmo-user-ready-v1:A": "true",
+    "ritmo-portraits-v1": JSON.stringify(legacy),
+    "ritmo-tasks-v2": JSON.stringify([{ id: "presa", title: "Feita só aqui", done: false, bucket: "today" }]),
+    "ritmo-sync-pending:A": "[1]"
+  };
+  const cloud = new Map([["users/A/ritmo_state/1", tasksDoc([{ id: "nuvem", title: "Da nuvem", done: false }])]]);
+  const app = await loadApp({ cloud, storage });
+  try {
+    await app.login("A", 600);
+    const doc = cloud.get("users/A/ritmo_state/1").data;
+    assert.deepEqual(titles(doc.tasks).sort(), ["Da nuvem", "Feita só aqui"], "a alteração presa subiu");
+    const p = doc.portraits["2026-09"];
+    assert.deepEqual(JSON.parse(JSON.stringify(p.topLists)), [{ name: "Trabalho", count: 3 }, { name: "Casa", count: 2 }]);
+    assert.deepEqual(JSON.parse(JSON.stringify(p.finance.topCategories)), [{ name: "Mercado", value: 150 }, { name: "Farmácia", value: 50 }]);
+    assert.equal(Array.from(app.state.pendingDocs()).length, 0, "nada pendente");
+
+    // Retrato novo (calculado agora) também sai sem pares.
+    const fresh = JSON.parse(JSON.stringify(app.state.computePortrait("2026-09")));
+    const nested = (v, inArr) => Array.isArray(v) ? (inArr || v.some((x) => nested(x, true))) : (v && typeof v === "object" ? Object.values(v).some((x) => nested(x, false)) : false);
+    assert.equal(nested(fresh, false), false, "computePortrait sem array aninhado");
+
+    app.state.openPortrait("2026-09");
+    assert.match(app.document.querySelector("#portraitBody").textContent, /Trabalho/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});

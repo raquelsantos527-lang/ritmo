@@ -100,10 +100,26 @@ let userPreferences = (() => {
 // Retratos de meses encerrados ("AAAA-MM" → números do mês), guardados no
 // documento das tarefas para continuarem valendo mesmo se tarefas forem apagadas.
 const PORTRAITS_STORAGE_KEY = "ritmo-portraits-v1";
+// Rankings do retrato ficam como [{name, count}] / [{name, value}]. Até a v115
+// eram pares [nome, número] — array dentro de array, que o Firestore recusa:
+// todas as gravações do documento das tarefas falhavam (01/10/2026). Retratos
+// antigos guardados no aparelho ou na nuvem são convertidos aqui.
+function normalizePortraitRanking(list, field) {
+  return (Array.isArray(list) ? list : []).map((item) => {
+    if (Array.isArray(item)) return { name: String(item[0] ?? ""), [field]: Number(item[1]) || 0 };
+    if (item && typeof item === "object") return { name: String(item.name ?? ""), [field]: Number(item[field]) || 0 };
+    return null;
+  }).filter((item) => item && item.name);
+}
 function normalizePortraits(raw) {
   const out = {};
   Object.entries(raw && typeof raw === "object" ? raw : {}).forEach(([key, value]) => {
-    if (/^\d{4}-\d{2}$/.test(key) && value && typeof value === "object") out[key] = value;
+    if (!/^\d{4}-\d{2}$/.test(key) || !value || typeof value !== "object") return;
+    const portrait = { ...value, topLists: normalizePortraitRanking(value.topLists, "count") };
+    if (value.finance && typeof value.finance === "object") {
+      portrait.finance = { ...value.finance, topCategories: normalizePortraitRanking(value.finance.topCategories, "value") };
+    }
+    out[key] = portrait;
   });
   return out;
 }
