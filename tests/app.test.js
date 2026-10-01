@@ -675,6 +675,39 @@ test("Plano de estudos: distribui os tópicos do edital até a prova, marca atra
   }
 });
 
+test("Provas: depois da prova, exclui as tarefas dela e mantém as que caem em outra prova futura", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const now = new Date();
+    const iso = (days) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 12).toISOString().slice(0, 10);
+    const topic = (title) => ({ subject: "Penal", title, priority: "alta", reason: "", added: false });
+    s.studiesState.editalHistory = [
+      { id: "ed1", banca: "FGV", examName: "TJ", summary: "", analyzedAt: 1, topics: [topic("Teoria do crime"), topic("Penas")] },
+      { id: "ed2", banca: "FGV", examName: "MP", summary: "", analyzedAt: 1, topics: [topic("Penas")] }
+    ];
+    s.studyLibState.exams = [
+      { id: "ex1", status: "agendada", kind: "Prova oficial", name: "TJ 2026", board: "FGV", date: iso(-3), time: "", place: "", editalId: "ed1", subjects: [] },
+      { id: "ex2", status: "agendada", kind: "Prova oficial", name: "MP 2026", board: "FGV", date: iso(30), time: "", place: "", editalId: "ed2", subjects: [] }
+    ];
+    const mk = (id, title, extra = {}) => ({ id, title, subject: "", date: "", done: false, createdAt: 1, stages: { conhecimento: [], reconhecimento: [], solidificacao: [] }, ...extra });
+    s.studiesState.tasks = [mk("a", "Teoria do crime"), mk("b", "Penas"), mk("c", "Outra", { examId: "ex1", done: true }), mk("d", "Solta")];
+    s.saveStudies();
+    app.document.querySelector('.nav-item[data-view="studies"]').click();
+    app.document.querySelector('[data-studies-tab="exams"]').click();
+    assert.equal(app.document.querySelector('[data-exam-id="ex2"] [data-exam="clear-tasks"]'), null, "prova futura não oferece limpar");
+    const btn = app.document.querySelector('[data-exam-id="ex1"] [data-exam="clear-tasks"]');
+    assert.match(btn.textContent, /\(2\)/);
+    btn.click();
+    assert.deepEqual(s.studiesState.tasks.map((t) => t.id).sort(), ["b", "d"]);
+    assert.equal(app.document.querySelector('[data-exam-id="ex1"] [data-exam="clear-tasks"]'), null);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
 test("Plano de estudos: botão no cartão da prova abre a janela com a prévia", async () => {
   const app = await loadApp();
   try {

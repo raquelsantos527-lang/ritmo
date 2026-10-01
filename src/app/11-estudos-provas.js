@@ -35,6 +35,47 @@ function formatShortDateBR(iso) {
   return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" }).format(dateOfIsoSafe(iso));
 }
 
+// ---- Limpar as tarefas de uma prova que já passou ----
+// Tarefas da prova: escolhidas nela, do plano dela ou do edital dela. Assunto
+// que também cai em outra prova ainda por vir fica.
+function examPassed(exam) {
+  return exam.status === "realizada" || Boolean(exam.date && daysUntil(exam.date) < 0);
+}
+function examLinkedTasks(exam) {
+  const exams = studyGroupExams();
+  const upcoming = new Set(exams.filter((e) => e.id !== exam.id && !examPassed(e)).map((e) => e.id));
+  const planIds = new Set((studiesState.studyPlans || []).filter((p) => p.examId === exam.id).map((p) => p.id));
+  return studiesState.tasks.filter((t) => {
+    const ids = studyTaskExamIds(t, exams);
+    const linked = t.examId === exam.id || (t.planId && planIds.has(t.planId)) || (t.examId !== "none" && ids.includes(exam.id));
+    return linked && !ids.some((id) => upcoming.has(id));
+  });
+}
+function examTasksCleanupHtml(exam) {
+  if (!examPassed(exam)) return "";
+  const count = examLinkedTasks(exam).length;
+  return count ? `<button type="button" class="exam-link" data-exam="clear-tasks">Excluir tarefas desta prova (${count})</button>` : "";
+}
+function clearExamTasks(exam) {
+  const tasks = examLinkedTasks(exam);
+  if (!tasks.length) return false;
+  const done = tasks.filter((t) => t.done).length;
+  const detail = done ? ` (${done} ${done === 1 ? "concluída" : "concluídas"})` : "";
+  if (!confirm(`Excluir ${plural(tasks.length, "tarefa de estudo", "tarefas de estudo")}${detail} de "${exam.name}"? As revisões agendadas e o resultado da prova continuam. Não dá para desfazer.`)) return false;
+  const ids = new Set(tasks.map((t) => t.id));
+  studiesState.tasks = studiesState.tasks.filter((t) => !ids.has(t.id));
+  studiesState.studyPlans = (studiesState.studyPlans || []).filter((p) => p.examId !== exam.id);
+  saveStudies();
+  renderExamsPanel();
+  renderCalendar();
+  showToast(tasks.length === 1 ? "1 tarefa excluída" : `${tasks.length} tarefas excluídas`);
+  return true;
+}
+
+function examDeleteButtonHtml(label) {
+  return `<button type="button" class="study-delete-button" data-exam="delete" aria-label="${label}" title="Excluir"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+}
+
 function renderExamsPanel() {
   const panel = $("#studiesPanelExams");
   if (!panel) return;
@@ -89,7 +130,9 @@ function renderExamsPanel() {
             </div>
             <div class="exam-upcoming-actions">
               ${d !== null && d <= 0 ? `<button type="button" class="secondary-button" data-exam="register">Registrar resultado</button>` : ""}
+              ${d !== null && d < 0 ? examTasksCleanupHtml(e) : ""}
               <button type="button" class="exam-link" data-exam="edit">Editar</button>
+              ${examDeleteButtonHtml("Excluir prova")}
             </div>
           </article>`;
         }).join("")}</div>
@@ -139,8 +182,9 @@ function renderExamsPanel() {
               ${e.notes ? `<p class="exam-notes">${escapeHtml(e.notes)}</p>` : ""}
             </div>
             <div class="exam-result-actions">
+              ${examTasksCleanupHtml(e)}
               <button type="button" class="exam-link" data-exam="edit">Editar</button>
-              <button type="button" class="study-delete-button" data-exam="delete" aria-label="Excluir resultado" title="Excluir"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+              ${examDeleteButtonHtml("Excluir resultado")}
             </div>
           </article>`;
         }).join("")}</div>
@@ -239,13 +283,23 @@ function submitExam(event) {
   renderExamsPanel();
   showToast(data.status === "agendada" ? "Prova agendada" : "Resultado registrado");
 }
+// Excluir a prova também desfaz o plano de estudos dela (as tarefas pendentes
+// saem; as concluídas e as revisões ficam) e solta os assuntos ligados a ela.
 function deleteExam(id) {
   const exam = studyLibState.exams.find((e) => e.id === id);
-  if (!exam || !confirm(`Excluir "${exam.name}"? Não dá para desfazer.`)) return false;
+  if (!exam) return false;
+  const plan = studyPlanFor(exam.id);
+  const pending = plan ? studyPlanTasks(plan).filter((t) => !t.done).length : 0;
+  const planNote = plan ? ` O plano de estudos dela também sai${pending ? ` (${plural(pending, "tarefa pendente", "tarefas pendentes")})` : ""}; as tarefas concluídas ficam.` : "";
+  if (!confirm(`Excluir "${exam.name}"?${planNote} Não dá para desfazer.`)) return false;
   studyLibState.exams = studyLibState.exams.filter((e) => e.id !== id);
+  const linked = studiesState.tasks.some((t) => t.examId === id);
+  if (plan) removeStudyPlan(plan);
+  studiesState.tasks.forEach((t) => { if (t.examId === id) t.examId = ""; });
   saveStudyLib();
+  if (plan || linked) { saveStudies(); renderCalendar(); }
   renderExamsPanel();
-  showToast("Prova excluída");
+  showToast(exam.status === "agendada" ? "Prova excluída" : "Resultado excluído");
   return true;
 }
 function initExamsPanel() {
@@ -262,6 +316,7 @@ function initExamsPanel() {
     if (action === "edit") return openExamModal(exam);
     if (action === "register") return openExamModal(exam, { status: "realizada" });
     if (action === "delete") return deleteExam(exam.id);
+    if (action === "clear-tasks") return clearExamTasks(exam);
     if (action && action.startsWith("plan")) return handleStudyPlanExamAction(action, exam);
     if (action === "open-edital") {
       setActiveEdital(exam.editalId);

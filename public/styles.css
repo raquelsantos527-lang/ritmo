@@ -1547,7 +1547,7 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .exam-verdict.pass { color: #15803d; }
 .exam-verdict.fail { color: #c2410c; }
 .exam-notes { margin: 4px 0 0; font-size: 12.5px; color: #5b4a2a; white-space: pre-line; }
-.exam-result-actions { display: flex; align-items: center; gap: 6px; }
+.exam-result-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .exam-modal { width: min(100%, 600px); }
 .exam-form-group { display: grid; gap: 12px; }
 .exam-numbers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
