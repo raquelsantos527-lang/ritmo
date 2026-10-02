@@ -453,6 +453,18 @@ test("Estudo na rotina: 'Desmembrar no Trabalho' manda cada item pendente do ass
     assert.ok(!titles.some((t) => /Ler art\. 75/.test(t)), "item já feito não vai");
     assert.equal(doc.querySelector(".rt-study .sp-split"), null, "botão some quando não sobra item no cartão");
     assert.match(doc.querySelector(".rt-study .sp-away").textContent, /3 itens já estão nos blocos/);
+
+    // Atalhos no item: um toque troca de bloco; "Estudo" devolve ao cartão.
+    const resumo = 'i|lic|reconhecimento|0';
+    const chips = Array.from(doc.querySelectorAll(`[data-piece-move="${resumo}"]`), (b) => b.textContent);
+    assert.deepEqual(chips, ["Manhã", "Noite", "Estudo"], "sem o bloco em que já está");
+    doc.querySelector(`[data-piece-move="${resumo}"][data-piece-to="noite"]`).click();
+    assert.equal(s.studiesState.tasks[0].stages.reconhecimento[0].slot, "noite");
+    assert.match(doc.querySelector('.rt-block[data-block="noite"]').textContent, /Resumo/);
+    assert.ok(!doc.querySelector('.rt-block[data-block="trabalho"]').textContent.includes("Resumo"));
+    doc.querySelector(`[data-piece-move="${resumo}"][data-piece-to=""]`).click();
+    assert.equal(s.studiesState.tasks[0].stages.reconhecimento[0].slot, undefined);
+    assert.ok(doc.querySelector(`.rt-study [data-piece="${resumo}"]`), "volta ao cartão do assunto");
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();

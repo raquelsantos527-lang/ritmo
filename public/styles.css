@@ -2305,12 +2305,14 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 
 /* Pedaços de estudo (item de etapa ou revisão) nos blocos e no quadro do estudo */
 .sp-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
-.sp-piece { --sp: #0f8f86; display: flex; align-items: flex-start; gap: 8px; background: #fff; border: 1px solid color-mix(in srgb, var(--sp) 30%, var(--line)); border-left: 3px solid var(--sp); border-radius: 10px; padding: 7px 9px; cursor: grab; min-width: 0; }
+.sp-piece { --sp: #0f8f86; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; background: #fff; border: 1px solid color-mix(in srgb, var(--sp) 30%, var(--line)); border-left: 3px solid var(--sp); border-radius: 10px; padding: 7px 9px; cursor: grab; min-width: 0; }
 .sp-piece.is-review { --sp: #7c4dcc; }
 .sp-piece.is-late { --sp: var(--high); }
 .sp-piece.is-done { opacity: .6; }
 .sp-piece.is-done .sp-title { text-decoration: line-through; }
 .sp-piece.is-compact { padding: 5px 8px; }
+.sp-move { flex-basis: 100%; padding-left: 25px; }
+.sp-move button { padding: 2px 9px; }
 .sp-piece.is-static { cursor: default; }
 .sp-piece.dragging, .study-stage-item-row.dragging, .review-plan-item.dragging { opacity: .45; }
 .sp-check { width: 17px; height: 17px; flex: none; margin-top: 1px; border-radius: 5px; border: 1.5px solid color-mix(in srgb, var(--sp) 60%, #fff); background: #fff; color: #fff; font-size: 11px; line-height: 1; cursor: pointer; padding: 0; }

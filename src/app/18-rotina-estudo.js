@@ -55,7 +55,17 @@ function routineMixedSort(a, b) {
   return done(a) - done(b) || (pos(a) - pos(b) || 0) || time(a).localeCompare(time(b));
 }
 
-function studyPieceHtml(p, { compact = false } = {}) {
+// `moveTo`: blocos do dia para mostrar como atalhos de troca (um toque leva o
+// item para o bloco; "Estudo" tira do bloco e devolve ao quadro do estudo).
+function studyPieceMoveHtml(p, blocks) {
+  if (!blocks || p.done) return "";
+  const options = blocks.filter((b) => b.id !== p.slot).map((b) => ({ id: b.id, label: b.short, name: b.name }));
+  if (p.slot) options.push({ id: "", label: "Estudo", name: "o quadro Estudo de hoje" });
+  return `<div class="rt-chips sp-move">${options.map((o) =>
+    `<button type="button" class="rt-${o.id || "livre"}" data-piece-move="${escapeHtml(p.key)}" data-piece-to="${o.id}" aria-label="Mover para ${escapeHtml(o.name)}">${escapeHtml(o.label)}</button>`).join("")}</div>`;
+}
+
+function studyPieceHtml(p, { compact = false, moveTo = null } = {}) {
   const when = p.time ? `<span class="sp-time">${escapeHtml(p.time)}</span>` : "";
   return `<div class="sp-piece${p.done ? " is-done" : ""}${p.kind === "review" ? " is-review" : ""}${p.overdue ? " is-late" : ""}${compact ? " is-compact" : ""}" draggable="true" data-piece="${escapeHtml(p.key)}">
     <button type="button" class="sp-check" data-piece-check="${escapeHtml(p.key)}" aria-label="${p.done ? "Feito" : "Concluir"}">${p.done ? "✓" : ""}</button>
@@ -63,6 +73,7 @@ function studyPieceHtml(p, { compact = false } = {}) {
       ${when}<span class="sp-title">${p.kind === "review" ? "🔁 " : "📘 "}${escapeHtml(p.title)}</span>
       <small>${escapeHtml(p.sub)}</small>
     </button>
+    ${studyPieceMoveHtml(p, moveTo)}
   </div>`;
 }
 
@@ -237,6 +248,12 @@ function initStudyPieces(list) {
 
   list.addEventListener("click", (event) => {
     if (!active()) return;
+    const move = event.target.closest("[data-piece-move]");
+    if (move) {
+      const p = findStudyPiece(move.dataset.pieceMove);
+      if (p) moveStudyPiece(p.key, p.date, move.dataset.pieceTo);
+      return;
+    }
     const check = event.target.closest("[data-piece-check]");
     if (check) { toggleStudyPiece(check.dataset.pieceCheck); return; }
     const when = event.target.closest("[data-piece-when]");
