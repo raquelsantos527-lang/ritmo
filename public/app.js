@@ -9084,6 +9084,29 @@ function setStudyPieceWhen(key, { date, slot, time }) {
   return true;
 }
 
+// Itens pendentes que ainda estão no cartão do assunto: sem dia próprio e
+// sem bloco válido.
+function studyTaskLooseItems(task) {
+  const out = [];
+  STUDY_STAGE_KEYS.forEach((stage) => (task.stages[stage] || []).forEach((item) => {
+    if (item.done || (item.date && item.date !== task.date) || studyPieceSlotOk(item.slot, item.date || task.date)) return;
+    out.push(item);
+  }));
+  return out;
+}
+
+// Manda de uma vez todos os itens pendentes do assunto para um bloco do dia.
+function splitStudyTaskIntoSlot(task, slot) {
+  const items = studyTaskLooseItems(task);
+  if (!items.length || !studyPieceSlotOk(slot, task.date)) return 0;
+  items.forEach((item) => { item.slot = slot; });
+  saveStudies();
+  render();
+  const block = routineBlocksFor(task.date).find((b) => b.id === slot);
+  showToast(`${plural(items.length, "item", "itens")} de "${task.title}" → ${block ? block.short : slot}`);
+  return items.length;
+}
+
 function toggleStudyPiece(key) {
   const p = findStudyPiece(key);
   if (!p) return;
@@ -10346,6 +10369,18 @@ function renderStudiesList(container) {
       stagesWrap.appendChild(block);
     });
     item.appendChild(stagesWrap);
+    // Desmembrar: cada item pendente que ainda está no cartão vira um pedaço
+    // separado dentro do bloco Trabalho (só nos dias que têm esse bloco).
+    const loose = routine ? studyTaskLooseItems(t) : [];
+    if (loose.length && studyPieceSlotOk("trabalho", t.date)) {
+      const split = document.createElement("button");
+      split.type = "button";
+      split.className = "sp-split";
+      split.textContent = `⚖ Desmembrar no Trabalho (${loose.length})`;
+      split.title = "Coloca cada item pendente como uma atividade separada no bloco Trabalho";
+      split.addEventListener("click", () => splitStudyTaskIntoSlot(t, "trabalho"));
+      item.appendChild(split);
+    }
     if (away.blocks || away.days) {
       const note = [away.blocks ? plural(away.blocks, "item já está num bloco", "itens já estão nos blocos") : "", away.days ? plural(away.days, "item foi para outro dia", "itens foram para outros dias") : ""].filter(Boolean).join(" · ");
       item.insertAdjacentHTML("beforeend", `<p class="sp-away">📌 ${escapeHtml(note)}</p>`);

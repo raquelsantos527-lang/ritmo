@@ -420,6 +420,45 @@ test("Próximos dias: cada dia com os blocos da rotina, quanto está cheio, band
   }
 });
 
+test("Estudo na rotina: 'Desmembrar no Trabalho' manda cada item pendente do assunto para o bloco Trabalho", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const todayIso = s.today();
+    s.tasks = [];
+    s.studiesState.tasks = [{
+      id: "lic", title: "Licitações", date: todayIso, done: false, createdAt: 1,
+      stages: {
+        conhecimento: [{ text: "Ler art. 75", done: true }, { text: "Videoaula", done: false }],
+        reconhecimento: [{ text: "Resumo", done: false }],
+        solidificacao: [{ text: "Questões", done: false }]
+      }
+    }];
+    s.saveStudies();
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="today"]').click();
+    const hasWork = s.routineBlocksFor(todayIso).some((b) => b.id === "trabalho");
+    const btn = doc.querySelector(".rt-study .sp-split");
+    if (!hasWork) {
+      assert.equal(btn, null, "fim de semana não tem bloco Trabalho");
+      return;
+    }
+    assert.match(btn.textContent, /Desmembrar no Trabalho \(3\)/);
+    btn.click();
+    const work = doc.querySelector('.rt-block[data-block="trabalho"]');
+    const titles = Array.from(work.querySelectorAll(".sp-piece .sp-title"), (el) => el.textContent.trim());
+    assert.equal(titles.length, 3, "cada item vira uma atividade separada");
+    assert.ok(titles.some((t) => /Videoaula/.test(t)) && titles.some((t) => /Resumo/.test(t)) && titles.some((t) => /Questões/.test(t)));
+    assert.ok(!titles.some((t) => /Ler art\. 75/.test(t)), "item já feito não vai");
+    assert.equal(doc.querySelector(".rt-study .sp-split"), null, "botão some quando não sobra item no cartão");
+    assert.match(doc.querySelector(".rt-study .sp-away").textContent, /3 itens já estão nos blocos/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
 test("Estudo na rotina: cada item e revisão vai para um bloco, ganha horário e muda de dia; '+' do dia", async () => {
   const app = await loadApp();
   try {

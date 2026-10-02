@@ -277,6 +277,18 @@ function renderStudiesList(container) {
       stagesWrap.appendChild(block);
     });
     item.appendChild(stagesWrap);
+    // Desmembrar: cada item pendente que ainda está no cartão vira um pedaço
+    // separado dentro do bloco Trabalho (só nos dias que têm esse bloco).
+    const loose = routine ? studyTaskLooseItems(t) : [];
+    if (loose.length && studyPieceSlotOk("trabalho", t.date)) {
+      const split = document.createElement("button");
+      split.type = "button";
+      split.className = "sp-split";
+      split.textContent = `⚖ Desmembrar no Trabalho (${loose.length})`;
+      split.title = "Coloca cada item pendente como uma atividade separada no bloco Trabalho";
+      split.addEventListener("click", () => splitStudyTaskIntoSlot(t, "trabalho"));
+      item.appendChild(split);
+    }
     if (away.blocks || away.days) {
       const note = [away.blocks ? plural(away.blocks, "item já está num bloco", "itens já estão nos blocos") : "", away.days ? plural(away.days, "item foi para outro dia", "itens foram para outros dias") : ""].filter(Boolean).join(" · ");
       item.insertAdjacentHTML("beforeend", `<p class="sp-away">📌 ${escapeHtml(note)}</p>`);
