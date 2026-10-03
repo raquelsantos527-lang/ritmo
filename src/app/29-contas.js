@@ -82,7 +82,7 @@ async function completeUnlock(user) {
   // Espera a sincronização inicial (e uma eventual migração) assentar antes
   // de copiar o estado do servidor para o backup do dia.
   setTimeout(runDailyCloudBackup, 20000);
-  setTimeout(ensureClosedMonthPortrait, 25000);
+
   setTimeout(gcalRefreshStatus, 8000);
   openDeepLink(pendingDeepLink);
   refreshPushSubscription();
@@ -92,7 +92,7 @@ async function completeUnlock(user) {
 // Seções cujo armazenamento local não tem dono na chave (vêm de antes de o app
 // ter contas). Senhas já guarda por conta e não entra aqui.
 function sharedLocalSectionKeys() {
-  return [STORAGE_KEY, BUCKETS_STORAGE_KEY, PREFERENCES_STORAGE_KEY, PORTRAITS_STORAGE_KEY, CHALLENGES_STORAGE_KEY, FINANCE_STORAGE_KEY,
+  return [STORAGE_KEY, BUCKETS_STORAGE_KEY, PREFERENCES_STORAGE_KEY, FINANCE_STORAGE_KEY,
     STUDIES_STORAGE_KEY, STUDY_LIB_STORAGE_KEY, BEAUTY_STORAGE_KEY];
 }
 // Tira deste navegador os dados das seções (na memória e no localStorage) e
@@ -105,8 +105,7 @@ function clearLocalSectionData(uid) {
   tasks = [];
   userBuckets = sanitizeBuckets(structuredClone(DEFAULT_BUCKETS));
   userPreferences = normalizePreferences(null);
-  monthPortraits = {};
-  challengeState = [];
+
   financeState = defaultFinanceState();
   studiesState = defaultStudiesState();
   beautyState = defaultBeautyState();

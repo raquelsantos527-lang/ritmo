@@ -1,6 +1,6 @@
 // ===== Cartão "Seu dia" (tela Hoje) =====
 // Junta num lugar só o que está espalhado por várias telas: rotina de skin
-// care, perfume sugerido, hábitos dos desafios, revisões que vencem e contas
+// care, perfume sugerido, revisões que vencem e contas
 // e parcelas do dia, com os botões para resolver ali mesmo.
 function yourDayItems() {
   const iso = today();
@@ -39,25 +39,6 @@ function yourDayItems() {
     }
   }
 
-  challengeState.forEach((c) => {
-    if (challengeStatus(c, iso) !== "active" || !challengeOnDay(c, iso)) return;
-    const due = challengeDueHabits(c, iso);
-    // Hábito "x vezes por semana" só entra quando a semana depende de hoje.
-    const weekly = challengeWeeklyPending(c, iso, true);
-    if (!due.length && !weekly.length) return;
-    const complete = (!due.length || challengeDayPerfect(c, iso)) && !weekly.length;
-    const parts = [];
-    if (due.length) parts.push(`${challengeDoneCount(c, iso)}/${due.length}`);
-    if (weekly.length) parts.push(weekly.map((h) => h.title).join(" · ") + " (da semana)");
-    items.push({
-      icon: challengeArea(c.area).icon,
-      text: `${c.title} · ${parts.join(" · ")}`,
-      done: complete,
-      doneText: `${c.title}: dia cumprido`,
-      alert: weekly.length > 0,
-      action: complete ? null : { label: "Marcar", yd: "challenge", id: c.id }
-    });
-  });
 
   (studiesState.studyPlans || []).forEach((plan) => {
     const status = studyPlanStatus(plan);
@@ -117,7 +98,7 @@ function renderYourDay() {
   if (!card) return;
   let items = currentView === "today" && passwordReady ? yourDayItems() : [];
   // Na tela Hoje em blocos, rotina e perfume estão nos blocos e o estudo no
-  // quadro à parte: aqui ficam desafios, contas e parcelas.
+  // quadro à parte: aqui ficam contas e parcelas.
   if (routineUsesLayout()) items = items.filter((i) => !["routine", "perfume", "study", "reviews"].includes(i.kind));
   card.classList.toggle("hidden", !items.length);
   if (!items.length) { card.innerHTML = ""; return; }
@@ -159,16 +140,14 @@ function initYourDay() {
         showToast(`Marcado: ${p.name} hoje`);
         break;
       }
-      case "challenge":
-        openChallengeView(id);
-        return;
+
       case "reviews":
         openDeepLink("revisoes");
         return;
       case "study":
         currentView = "studies";
         render();
-        setStudiesTab("tasks");
+        setStudiesTab("activities");
         return;
       case "bill": {
         const month = financeState.months.find((m) => m.key === currentMonthKey());

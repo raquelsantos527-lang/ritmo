@@ -109,7 +109,7 @@ function renderRemindersPanel() {
   $("#morningSummaryOn").checked = morningOn;
   $("#morningSummaryTime").value = userPreferences.morningSummary || "07:00";
   $("#morningSummaryTime").disabled = !morningOn;
-  $("#monthPortraitOn").checked = userPreferences.monthPortrait;
+
   const weeklyOn = Boolean(userPreferences.weeklyReviewTime);
   $("#weeklyReviewOn").checked = weeklyOn;
   $("#weeklyReviewDay").value = String(userPreferences.weeklyReviewDay);
@@ -159,10 +159,7 @@ function initRemindersPanel() {
     savePreferences();
   });
   $("#remindersOpenWeekly")?.addEventListener("click", () => { closeRemindersPanel(); openWeeklyReview(); });
-  $("#monthPortraitOn")?.addEventListener("change", (e) => {
-    userPreferences.monthPortrait = e.target.checked;
-    savePreferences();
-  });
+
 }
 
 // ---- Revisão da semana ----

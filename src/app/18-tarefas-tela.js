@@ -68,11 +68,9 @@ function updateLabels() {
     week: ["Planejar os próximos dias", "Próximos 7 dias", "Veja como está a rotina de cada dia e arraste as tarefas para onde houver espaço."],
     calendar: ["Seu calendário", "Tarefas de " + (calSelectedDate === today() ? "Hoje" : formatFullDate(calSelectedDate)), "Clique em um dia do calendário para ver ou planejar tarefas."],
     finance: ["Suas finanças", "Finanças", "Controle seus gastos e acompanhe seus aportes."],
-    studies: ["Seus estudos", "Estudos", "Planeje com as etapas de Conhecimento, Reconhecimento e Solidificação."],
+    studies: ["Seus estudos", "Estudos", "Assuntos e julgados, cada um com etapas e revisões até a prova."],
     beauty: ["Seus cuidados", "Beleza", "Rotina de skin care, armário de produtos e perfumes."],
-    overview: ["Minha semana", "Minha semana", "Tarefas, estudos, finanças e cuidados lado a lado."],
-    vault: ["Seu cofre", "Senhas", "Cifradas no seu aparelho: só a senha mestra abre."],
-    challenges: ["Seus desafios", "Desafios", "Períodos de foco para crescer numa área da vida — ou em tudo de uma vez."]
+    vault: ["Seu cofre", "Senhas", "Cifradas no seu aparelho: só a senha mestra abre."]
   };
 
   const [title, listTitle, subtitle] = labels[currentView] || labels.today;

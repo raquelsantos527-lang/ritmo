@@ -133,7 +133,7 @@ function studyPlanExamHtml(exam) {
       </div>
       <div class="exam-plan-bar"><span style="width:${pct}%"></span></div>
       <div class="exam-plan-actions">
-        <button type="button" class="exam-link" data-exam="plan-tasks">Ver tarefas</button>
+        <button type="button" class="exam-link" data-exam="plan-tasks">Ver assuntos do plano</button>
         ${s.behind ? `<button type="button" class="secondary-button" data-exam="plan-redo">Replanejar o que falta</button>` : `<button type="button" class="exam-link" data-exam="plan-redo">Replanejar</button>`}
         <button type="button" class="exam-link" data-exam="plan-remove">Desfazer plano</button>
       </div>
@@ -202,7 +202,7 @@ function handleStudyPlanExamAction(action, exam) {
   const plan = studyPlanFor(exam.id);
   if (action === "plan") return openStudyPlanModal(exam);
   if (!plan) return;
-  if (action === "plan-tasks") return setStudiesTab("tasks");
+  if (action === "plan-tasks") { actFilters.exam = exam.id; return setStudiesTab("activities"); }
   if (action === "plan-redo") {
     try {
       const r = replanStudyPlan(plan);

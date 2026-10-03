@@ -139,16 +139,16 @@ function render() {
   }
   $("#beautySection")?.classList.toggle("hidden", currentView !== "beauty");
   $("#vaultSection")?.classList.toggle("hidden", currentView !== "vault");
-  $("#challengeSection")?.classList.toggle("hidden", currentView !== "challenges");
+
   // Saiu da tela de senhas: nada decifrado fica visível na tela.
   if (currentView !== "vault") { vaultRevealed = new Set(); closeVaultItemModal(); }
-  $("#overviewSection")?.classList.toggle("hidden", currentView !== "overview");
+
   const weatherCard = $("#weatherCard");
   if (weatherCard) {
     weatherCard.classList.toggle("hidden", currentView !== "today");
   }
   renderYourDay();
-  const inModule = currentView === "finance" || currentView === "studies" || currentView === "beauty" || currentView === "overview" || currentView === "vault" || currentView === "challenges";
+  const inModule = currentView === "finance" || currentView === "studies" || currentView === "beauty" || currentView === "vault";
   const focusCard = $(".focus-card");
   const quickAdd = $(".quick-add");
   const taskArea = $(".task-area");
@@ -161,13 +161,8 @@ function render() {
   document.body.classList.toggle("studies-body", currentView === "studies");
   document.body.classList.toggle("beauty-body", currentView === "beauty");
   updateBeautyNavCount();
-  updateChallengeNavCount();
   updateNavActive();
   renderWeeklyBanner();
-  if (currentView === "overview") {
-    renderOverview();
-    return;
-  }
   if (currentView === "beauty") {
     renderBeauty();
     return;
@@ -176,10 +171,7 @@ function render() {
     renderVault();
     return;
   }
-  if (currentView === "challenges") {
-    renderChallenges();
-    return;
-  }
+
   if (currentView === "finance") {
     renderFinance();
     return;

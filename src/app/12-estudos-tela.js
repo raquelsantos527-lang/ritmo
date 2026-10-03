@@ -1,17 +1,18 @@
-function deleteDoneStudyTasks() {
-  const done = studiesState.tasks.filter((t) => t.done && (!studiesSubjectFilter || t.subject === studiesSubjectFilter));
-  if (!done.length) return;
-  const scope = studiesSubjectFilter ? ` de ${studiesSubjectName(studiesSubjectFilter)}` : "";
-  if (!confirm(`Excluir ${done.length === 1 ? "a tarefa concluída" : `as ${done.length} tarefas concluídas`}${scope}? Não dá para desfazer.`)) return;
-  const ids = new Set(done.map((t) => t.id));
-  studiesState.tasks = studiesState.tasks.filter((t) => !ids.has(t.id));
-  saveStudies();
-  renderStudies();
-  renderCalendar();
-  showToast(done.length === 1 ? "1 tarefa excluída" : `${done.length} tarefas excluídas`);
-}
+// ==================== Estudos · Tela ====================
+// Quatro abas: Hoje (estudar), Atividades (organizar assuntos e julgados),
+// Provas (provas, progresso por matéria e editais) e Caderno (consultar teses,
+// erros e notas soltas). Os nomes antigos das abas ainda funcionam em
+// setStudiesTab (atalhos do ícone, botões antigos).
 let studiesTab = "today";
-let pomoInterval = null;
+let examsSub = "exams";
+let notebookSub = "theses";
+const actFilters = { kind: "", phase: "", exam: "" };
+const actClosedGroups = new Set();
+const STUDIES_TAB_ALIASES = {
+  tasks: ["activities"], juris: ["activities"], reviews: ["today"],
+  subjects: ["exams", "progress"], edital: ["exams", "edital"], notes: ["notebook", "notes"]
+};
+
 
 function studiesCountBadge() {
   return studiesState.tasks.filter((t) => !t.done).length;
@@ -27,272 +28,257 @@ function studiesSubjectName(id) {
   return s ? s.name : "";
 }
 
-function studiesTodaysTasks() {
-  const k = today();
-  return studiesState.tasks.filter((t) => t.date === k);
-}
-
+// Selects de matéria (janela do assunto e campo rápido).
 function renderStudiesSubjects() {
-  const row = $("#studiesSubjectsRow");
-  const select = $("#studiesTaskSubject");
-  if (!row) return;
-  row.innerHTML = "";
-  if (select) select.innerHTML = "";
-
-  studiesState.subjects.forEach((sub) => {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "study-subject-chip" + (studiesSubjectFilter === sub.id ? " active" : "");
-    chip.dataset.subjectId = sub.id;
-    chip.innerHTML = `<span class="studies-r sm">r</span> <span class="study-sub-name">${sub.name}</span>`;
-    chip.addEventListener("click", () => {
-      studiesSubjectFilter = studiesSubjectFilter === sub.id ? null : sub.id;
-      renderStudies();
-    });
-    const del = document.createElement("span");
-    del.className = "study-subject-del";
-    del.textContent = "×";
-    del.title = "Excluir matéria";
-    del.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (!confirm("Excluir a matéria \"" + sub.name + "\" e suas tarefas?")) return;
-      studiesState.subjects = studiesState.subjects.filter((x) => x.id !== sub.id);
-      studiesState.tasks = studiesState.tasks.map((t) => t.subject === sub.id ? { ...t, subject: "" } : t);
-      if (studiesSubjectFilter === sub.id) studiesSubjectFilter = null;
-      saveStudies();
-      renderStudies();
-    });
-    chip.appendChild(del);
-    row.appendChild(chip);
-
-    if (select) {
-      const opt = document.createElement("option");
-      opt.value = sub.id;
-      opt.textContent = sub.name;
-      select.appendChild(opt);
-    }
+  const subjects = studiesState.subjects.slice().sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const options = `<option value="">Sem matéria</option>` + subjects.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join("");
+  ["#studiesTaskSubject", "#studiesQuickSubject"].forEach((sel) => {
+    const select = $(sel);
+    if (!select) return;
+    const current = select.value;
+    select.innerHTML = options;
+    if (subjects.some((s) => s.id === current)) select.value = current;
   });
-
-  if (select && studiesState.subjects.length === 0) {
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = "Sem matéria (opcional)";
-    select.appendChild(opt);
-  }
 }
 
 function renderStudies() {
   if (currentView !== "studies") return;
   updateStudiesNavCount();
+  updateReviewTabBadge();
   $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === studiesTab));
-  $("#studiesPanelTasks").classList.toggle("hidden", studiesTab !== "tasks");
   $("#studiesPanelToday")?.classList.toggle("hidden", studiesTab !== "today");
-  if (studiesTab === "today") { renderStudiesToday(); return; }
-  $("#studiesPanelReviews").classList.toggle("hidden", studiesTab !== "reviews");
-  $("#studiesPanelPomodoro").classList.toggle("hidden", studiesTab !== "pomodoro");
-  $("#studiesPanelStats").classList.toggle("hidden", studiesTab !== "stats");
-  $("#studiesPanelNotes").classList.toggle("hidden", studiesTab !== "notes");
-  $("#studiesPanelEdital").classList.toggle("hidden", studiesTab !== "edital");
-  $("#studiesPanelJuris")?.classList.toggle("hidden", studiesTab !== "juris");
-  $("#studiesPanelSubjects")?.classList.toggle("hidden", studiesTab !== "subjects");
-  if (studiesTab === "subjects") { renderSubjectsPanel(); return; }
+  $("#studiesPanelActivities")?.classList.toggle("hidden", studiesTab !== "activities");
   $("#studiesPanelExams")?.classList.toggle("hidden", studiesTab !== "exams");
-  if (studiesTab === "juris") { renderJurisPanel(); return; }
-  if (studiesTab === "exams") { renderExamsPanel(); return; }
-  if (studiesTab === "reviews") { renderReviewTopicsTab(); return; }
-  if (studiesTab === "pomodoro") { renderPomodoro(); return; }
-  if (studiesTab === "stats") { renderStudyStats(); return; }
-  if (studiesTab === "notes") { renderStudyNotes(); return; }
-  if (studiesTab === "edital") { renderEditalPanel(); return; }
-  renderStudiesSubjects();
-  $("#studiesSubtitle").textContent = studiesSubjectFilter
-    ? "Filtrando por: " + studiesSubjectName(studiesSubjectFilter)
-    : "Planeje sua rotina com as etapas Conhecimento, Reconhecimento e Solidificação.";
+  $("#studiesPanelNotebook")?.classList.toggle("hidden", studiesTab !== "notebook");
+  if (studiesTab === "today") return renderStudiesToday();
+  if (studiesTab === "exams") return renderExamsTab();
+  if (studiesTab === "notebook") return renderNotebook();
+  renderActivities();
+}
 
-  let list = [...studiesState.tasks];
-  if (studiesSubjectFilter) list = list.filter((t) => t.subject === studiesSubjectFilter);
-  if (studiesTaskFilter === "pending") list = list.filter((t) => !t.done);
-  if (studiesTaskFilter === "done") list = list.filter((t) => t.done);
-  const beforeSearch = list.length;
+function renderExamsTab() {
+  $$("#examsSubtabs [data-exams-sub]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.examsSub === examsSub)));
+  $("#examsArea")?.classList.toggle("hidden", examsSub !== "exams");
+  $("#studiesPanelSubjects")?.classList.toggle("hidden", examsSub !== "progress");
+  $("#studiesPanelEdital")?.classList.toggle("hidden", examsSub !== "edital");
+  if (examsSub === "progress") return renderSubjectsPanel();
+  if (examsSub === "edital") return renderEditalPanel();
+  renderExamsPanel();
+}
+
+// ---- Atividades ----
+// Fase de uma atividade, para o filtro e a ordem da lista.
+function studyActivityPhase(task, trail) {
+  if (trail.kind === "stage") return studyTaskStarted(task) ? "stage" : "start";
+  if (trail.kind === "review") return trail.next && trail.next.dueDate < today() ? "late" : "review";
+  return "mastered";
+}
+const STUDY_PHASE_ORDER = { late: 0, stage: 1, start: 2, review: 3, mastered: 4 };
+
+function studyTaskMatchesFilters(task, phase) {
+  if (actFilters.kind === "juris" && task.kind !== "juris") return false;
+  if (actFilters.kind === "task" && task.kind === "juris") return false;
+  if (actFilters.phase && actFilters.phase !== phase && !(actFilters.phase === "review" && phase === "late")) return false;
+  if (actFilters.exam) {
+    const ids = studyTaskExamIds(task);
+    if (actFilters.exam === "none" ? ids.length : !ids.includes(actFilters.exam)) return false;
+  }
+  return true;
+}
+
+function renderActExamFilter() {
+  const select = $("#actExamFilter");
+  if (!select) return;
+  const exams = studyGroupExams();
+  if (actFilters.exam && actFilters.exam !== "none" && !exams.some((e) => e.id === actFilters.exam)) actFilters.exam = "";
+  select.innerHTML = `<option value="">Todas as provas</option>` + exams.map((e) => `<option value="${escapeHtml(e.id)}">${escapeHtml(studyExamLabel(e))}</option>`).join("") + `<option value="none">Sem prova</option>`;
+  select.value = actFilters.exam;
+}
+
+function renderActivities() {
+  renderStudiesSubjects();
+  renderActExamFilter();
+  $$("#actKindFilter [data-act-kind]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.actKind === actFilters.kind)));
+  const phaseSel = $("#actPhaseFilter");
+  if (phaseSel) phaseSel.value = actFilters.phase;
+
   const query = normalizeSearchText(studiesSearchQuery);
-  if (query) list = list.filter((t) => studyTaskMatches(t, query));
-  list.sort((a, b) => (a.done === b.done ? (a.createdAt || 0) - (b.createdAt || 0) : a.done ? 1 : -1));
+  const rows = studiesState.tasks.map((task) => {
+    const trail = studyTrail(task, studyTaskReviewTopic(task));
+    return { task, trail, phase: studyActivityPhase(task, trail) };
+  });
+  const filtered = rows.filter((r) => studyTaskMatchesFilters(r.task, r.phase));
+  const list = query ? filtered.filter((r) => studyTaskMatches(r.task, query)) : filtered;
+  list.sort((a, b) => STUDY_PHASE_ORDER[a.phase] - STUDY_PHASE_ORDER[b.phase] || (a.task.date || "9999").localeCompare(b.task.date || "9999") || (a.task.createdAt || 0) - (b.task.createdAt || 0));
 
   const container = $("#studiesTaskList");
   const empty = $("#studiesEmptyState");
   if (!container) return;
   container.innerHTML = "";
-  if (list.length === 0) {
-    empty.classList.remove("hidden");
-  } else {
-    empty.classList.add("hidden");
-  }
-  // Estado vazio diferente quando é a busca que não achou nada.
-  empty.querySelector("h3").textContent = query ? "Nada encontrado" : "Nenhuma tarefa de estudo";
+  empty.classList.toggle("hidden", list.length > 0);
+  const anyFilter = actFilters.kind || actFilters.phase || actFilters.exam;
+  empty.querySelector("h3").textContent = query ? "Nada encontrado" : rows.length ? "Nenhuma atividade neste filtro" : "Nenhuma atividade ainda";
   empty.querySelector("p").textContent = query
-    ? `Nenhuma tarefa com "${studiesSearchQuery.trim()}"${beforeSearch ? " neste filtro" : ""}. Confira a grafia ou limpe a busca.`
-    : "Use o campo acima para planejar sua primeira matéria com etapas.";
+    ? `Nada com "${studiesSearchQuery.trim()}"${anyFilter ? " neste filtro" : ""}. Confira a grafia ou limpe a busca.`
+    : rows.length ? "Mude os filtros acima para ver as outras atividades."
+    : "Crie um assunto pelo campo acima, cadastre um julgado ou adicione os temas de um edital (Provas › Editais).";
   const countEl = $("#studiesSearchCount");
   if (countEl) countEl.textContent = query ? (list.length === 1 ? "1 resultado" : `${list.length} resultados`) : "";
   $("#studiesSearchClear")?.classList.toggle("hidden", !studiesSearchQuery);
-  const doneCount = studiesState.tasks.filter((t) => t.done && (!studiesSubjectFilter || t.subject === studiesSubjectFilter)).length;
-  const bulkBtn = $("#studiesDeleteDoneBtn");
-  if (bulkBtn) {
-    bulkBtn.classList.toggle("hidden", studiesTaskFilter !== "done" || doneCount === 0 || Boolean(query));
-    bulkBtn.textContent = doneCount === 1 ? "Excluir a concluída" : `Excluir as ${doneCount} concluídas`;
-  }
-  $("#studiesListTitle").textContent = studiesSubjectFilter
-    ? "Tarefas de " + studiesSubjectName(studiesSubjectFilter)
-    : studiesTaskFilter === "done" ? "Tarefas concluídas" : "Tarefas de estudo";
 
   const tagIndex = editalTagIndex();
-  const holders = prepareStudiesGroups(container, list);
-  list.forEach((t) => {
-    const holder = holders && holders.get(t.id);
-    const item = document.createElement("div");
-    item.className = "task-item study-task" + (t.done ? " done" : "");
-    item.dataset.studytaskid = t.id;
+  const holders = prepareStudiesGroups(container, list.map((r) => r.task)) || prepareSubjectGroups(container, list);
+  list.forEach((row) => {
+    const holder = holders.get(row.task.id);
+    holder.box.appendChild(studyActivityCard(row, query, tagIndex, holder));
+  });
+}
 
-    const totalItems = STUDY_STAGE_KEYS.reduce((acc, k) => acc + (t.stages[k] || []).length, 0);
-    const doneItems = STUDY_STAGE_KEYS.reduce((acc, k) => acc + (t.stages[k] || []).filter((i) => i.done).length, 0);
-    const allDone = totalItems > 0 && doneItems === totalItems;
+// Grupos por matéria (o "por prova" fica em 16-estudos-por-prova.js).
+function prepareSubjectGroups(container, list) {
+  const groups = new Map();
+  list.forEach((row) => {
+    const name = studiesSubjectName(row.task.subject) || "Sem matéria";
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(row);
+  });
+  const names = [...groups.keys()].sort((a, b) => (a === "Sem matéria") - (b === "Sem matéria") || a.localeCompare(b, "pt-BR"));
+  const holders = new Map();
+  names.forEach((name) => {
+    const rows = groups.get(name);
+    const late = rows.filter((r) => r.phase === "late").length;
+    const mastered = rows.filter((r) => r.phase === "mastered").length;
+    const section = document.createElement("details");
+    section.className = "st-exam-group act-group";
+    section.open = !actClosedGroups.has(name);
+    section.innerHTML = `<summary class="st-exam-head">
+        <span class="st-exam-title"><b>${escapeHtml(name)}</b><small>${[plural(rows.length, "atividade", "atividades"), late ? plural(late, "revisão atrasada", "revisões atrasadas") : "", mastered ? `${mastered} ${mastered === 1 ? "concluída" : "concluídas"}` : ""].filter(Boolean).join(" · ")}</small></span>
+        <span class="st-exam-progress" aria-hidden="true"><i style="width:${Math.round((mastered / rows.length) * 100)}%"></i></span>
+      </summary><div class="st-exam-list"></div>`;
+    section.addEventListener("toggle", () => { if (section.open) actClosedGroups.delete(name); else actClosedGroups.add(name); });
+    container.appendChild(section);
+    const box = section.querySelector(".st-exam-list");
+    rows.forEach((r) => holders.set(r.task.id, { box, also: [], bySubject: true }));
+  });
+  return holders;
+}
 
-    const top = document.createElement("div");
-    top.className = "study-task-top";
-    const check = document.createElement("button");
-    check.className = "check-button";
-    check.setAttribute("aria-label", t.done ? "Reabrir tarefa de estudo" : "Concluir tarefa de estudo");
-    check.innerHTML = t.done ? "✓" : "";
-    check.addEventListener("click", () => onStudyTaskCheck(t));
-    const titleWrap = document.createElement("div");
-    titleWrap.className = "study-task-title-wrap";
-    const title = document.createElement("h4");
-    title.className = "task-name";
-    title.innerHTML = highlightSearch(t.title, query);
-    titleWrap.appendChild(title);
-    if (t.subject) {
-      const subB = document.createElement("span");
-      subB.className = "study-subject-badge";
-      subB.innerHTML = "r " + highlightSearch(studiesSubjectName(t.subject), query);
-      titleWrap.appendChild(subB);
-    }
-    if (t.date) {
-      const dateB = document.createElement("span");
-      dateB.className = "study-date-badge";
-      dateB.textContent = "📅 " + formatDate(t.date);
-      titleWrap.appendChild(dateB);
-    }
+const STUDY_TRASH_SVG = `<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+function studyActivityCard({ task: t, trail, phase }, query, tagIndex, holder) {
+  const juris = t.kind === "juris";
+  const item = document.createElement("div");
+  item.className = "task-item study-task act-card" + (juris ? " is-juris" : "") + (phase === "mastered" ? " done" : "");
+  item.dataset.studytaskid = t.id;
+  const j = juris ? jurisOf(t) : null;
+  const badges = [
+    juris ? `<span class="act-kind juris">⚖️ Julgado</span>` : `<span class="act-kind">📘 Assunto</span>`,
+
+    t.date && trail.kind === "stage" ? `<span class="study-date-badge">📅 ${escapeHtml(formatDate(t.date))}</span>` : "",
     // Dividido por prova, o selo da prova do grupo sobra: fica só "também em".
-    titleWrap.insertAdjacentHTML("beforeend", (holder ? studyAlsoExamsHtml(holder.also) : editalTagsHtml(tagIndex, t.title)) + studyAccuracyChip(t));
-    const more = document.createElement("button");
-    more.className = "more-button";
-    more.textContent = "⋯";
-    more.setAttribute("aria-label", "Editar tarefa de estudo");
-    more.addEventListener("click", () => openStudiesModal(t));
-    const del = document.createElement("button");
-    del.className = "study-delete-button";
-    del.title = "Excluir tarefa";
-    del.setAttribute("aria-label", `Excluir "${t.title}"`);
-    del.innerHTML = `<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-    del.addEventListener("click", () => deleteStudyTask(t.id));
-    top.appendChild(check);
-    top.appendChild(titleWrap);
-    top.appendChild(del);
-    top.appendChild(more);
-    item.appendChild(top);
-    const trail = studyTrail(t, studyTaskReviewTopic(t));
-    item.insertAdjacentHTML("beforeend", studyTrailHtml(trail));
-    if (!t.done && trail.kind === "stage" && trail.stageIndex === 2) {
-      const q = document.createElement("button");
-      q.type = "button";
-      q.className = "study-send-review study-add-questions";
-      q.textContent = "＋ Registrar questões";
-      q.addEventListener("click", () => openStudyQuestionsModal(t));
-      item.appendChild(q);
-    }
-    if (trail.kind === "ready" && t.done) {
-      const send = document.createElement("button");
-      send.type = "button";
-      send.className = "study-send-review";
-      send.textContent = "🔁 Mandar para as revisões";
-      send.addEventListener("click", () => sendDoneTaskToReview(t));
-      item.appendChild(send);
-    }
-
-    const stagesWrap = document.createElement("div");
-    stagesWrap.className = "study-stages-view";
-    STUDY_STAGE_KEYS.forEach((k) => {
-      const items = t.stages[k] || [];
-      if (!items.length) return;
+    holder.bySubject ? editalTagsHtml(tagIndex, t.title) : studyAlsoExamsHtml(holder.also),
+    studyAccuracyChip(t),
+    t.notes ? `<span class="act-note-flag" title="Tem anotações">📝</span>` : ""
+  ].join("");
+  const due = trail.kind === "review" && trail.next && trail.next.dueDate <= today();
+  item.innerHTML = `
+    <div class="study-task-top">
+      <button type="button" class="check-button" data-act="check" aria-label="${t.done ? "Reabrir" : "Concluir"} ${escapeHtml(t.title)}">${t.done ? "✓" : ""}</button>
+      <div class="study-task-title-wrap">
+        <h4 class="task-name">${highlightSearch(t.title, query)}</h4>
+        <div class="act-badges">${badges}</div>
+      </div>
+      <button type="button" class="study-delete-button" data-act="delete" aria-label="Excluir ${escapeHtml(t.title)}" title="Excluir">${STUDY_TRASH_SVG}</button>
+      <button type="button" class="more-button" data-act="edit" aria-label="Abrir ${escapeHtml(t.title)}">⋯</button>
+    </div>
+    ${j && j.thesis ? `<p class="act-thesis">${highlightSearch(j.thesis, query)}</p>` : ""}
+    ${studyTrailHtml(trail)}`;
+  // Itens da etapa em que a atividade está (as outras etapas ficam na janela).
+  if (trail.kind === "stage") {
+    const key = studyTaskStageKeys(t)[trail.stageIndex] || "conhecimento";
+    const items = t.stages[key] || [];
+    if (items.length) {
       const block = document.createElement("div");
-      block.className = "study-stage-view-block";
-      block.dataset.stage = k;
-      const head = document.createElement("div");
-      head.className = "study-stage-view-head";
-      const lbl = document.createElement("span");
-      lbl.className = "study-stage-view-label";
-      lbl.innerHTML = studyStageIcon(k) + " " + studyStageTitle(k) + " <small>(" + studyStageProgress(t, k) + ")</small>";
-      const done = document.createElement("span");
-      done.className = "study-stage-view-done";
-      done.textContent = doneItems === totalItems && totalItems > 0 && items.every((i) => i.done) ? "✓" : "";
-      head.appendChild(lbl);
-      head.appendChild(done);
-      block.appendChild(head);
-      items.forEach((it, idx) => {
+      block.className = "study-stages-view act-stage";
+      block.innerHTML = juris ? "" : `<div class="study-stage-view-head"><span class="study-stage-view-label">${studyStageIcon(key)} ${studyStageTitle(key)} <small>(${studyStageProgress(t, key)})</small></span></div>`;
+      items.forEach((it) => {
         const row = document.createElement("label");
         row.className = "study-stage-item-row";
         const cb = document.createElement("input");
         cb.type = "checkbox";
         cb.checked = it.done;
-        cb.addEventListener("change", () => {
-          it.done = cb.checked;
-          onStudyStageItemChanged(t);
-        });
+        cb.addEventListener("change", () => { it.done = cb.checked; onStudyStageItemChanged(t); });
         const txt = document.createElement("span");
         txt.innerHTML = highlightSearch(it.text, query);
         txt.classList.toggle("struck", it.done);
-        row.appendChild(cb);
-        row.appendChild(txt);
+        row.append(cb, txt);
         block.appendChild(row);
       });
-      stagesWrap.appendChild(block);
-    });
-    item.appendChild(stagesWrap);
-
-    if (allDone && !t.done) {
-      const autoNote = document.createElement("div");
-      autoNote.className = "study-all-done";
-      autoNote.textContent = "Todas as etapas concluídas ✓";
-      item.appendChild(autoNote);
+      item.appendChild(block);
     }
-
-    (holder ? holder.box : container).appendChild(item);
+  }
+  const actions = [];
+  if (due) actions.push(`<button type="button" class="study-send-review primary" data-act="review">🔁 Revisar ${escapeHtml(trail.next.stage)}${juris ? " (cartão)" : ""}</button>`);
+  if (!juris && trail.kind === "stage" && trail.stageIndex === 2) actions.push(`<button type="button" class="study-send-review study-add-questions" data-act="questions">＋ Registrar questões</button>`);
+  if (trail.kind === "ready") actions.push(`<button type="button" class="study-send-review" data-act="send-review">🔁 Agendar revisões</button>`);
+  if (actions.length) item.insertAdjacentHTML("beforeend", `<div class="act-actions">${actions.join("")}</div>`);
+  item.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-act]");
+    if (!btn) return;
+    const a = btn.dataset.act;
+    if (a === "check") return onStudyTaskCheck(t);
+    if (a === "edit") return juris ? openJurisModal(t) : openStudiesModal(t);
+    if (a === "delete") return juris ? deleteJurisTask(t) : deleteStudyTask(t.id);
+    if (a === "review") {
+      const topic = studyTaskReviewTopic(t);
+      return topic && openCompleteReviewModal(topic.id, topic.reviews.indexOf(trail.next));
+    }
+    if (a === "questions") return openStudyQuestionsModal(t);
+    if (a === "send-review") return sendDoneTaskToReview(t);
   });
+  return item;
 }
 
+// ---- Janela do assunto ----
 function openStudiesModal(task) {
+  if (task && task.kind === "juris") return openJurisModal(task);
   const backdrop = $("#studiesModalBackdrop");
   if (!backdrop) return;
-  $("#studiesModalTitle").textContent = task ? "Editar tarefa de estudo" : "Nova tarefa de estudo";
+  $("#studiesModalTitle").textContent = task ? "Editar assunto" : "Novo assunto";
   $("#studiesTaskId").value = task ? task.id : "";
   $("#studiesTaskTitle").value = task ? task.title : "";
   $("#studiesTaskDate").value = task ? task.date || "" : "";
+  $("#studiesTaskNotes").value = task ? task.notes || "" : "";
   fillStudiesExamSelect(task);
   $("#deleteStudiesTaskBtn")?.classList.toggle("hidden", !task);
   renderStudiesSubjects();
   const subSelect = $("#studiesTaskSubject");
-  if (subSelect && task && task.subject) subSelect.value = task.subject;
+  if (subSelect) subSelect.value = task && task.subject ? task.subject : "";
+  // Trilha e histórico (revisões feitas, questões) de um assunto que já existe.
+  const extra = $("#studiesTaskExtra");
+  if (extra) extra.innerHTML = task ? studyTaskHistoryHtml(task) : "";
 
   document.querySelectorAll(".studies-stage-block").forEach((block) => {
     const stage = block.dataset.stage;
     const container = block.querySelector(".studies-stage-items");
     container.innerHTML = "";
-    const items = task ? (task.stages[stage] || []) : [];
+    const items = task ? (task.stages[stage] || []) : defaultStudyStages()[stage];
     items.forEach((it) => appendStudyStageItem(container, it.text, it.done, studyPieceWhen(it)));
     if (container.children.length === 0) appendStudyStageItem(container, "", false);
   });
 
   backdrop.classList.remove("hidden");
+}
+
+function studyTaskHistoryHtml(task) {
+  const topic = studyTaskReviewTopic(task);
+  const parts = [studyTrailHtml(studyTrail(task, topic))];
+  const grades = { bem: "bem", medio: "mais ou menos", mal: "fui mal" };
+  const done = topic ? topic.reviews.filter((r) => r.done) : [];
+  if (done.length) parts.push(`<p class="study-modal-hist"><b>Revisões:</b> ${done.map((r) => `${escapeHtml(r.stage)} ${escapeHtml(formatShortDate(String(r.completedAt || "").slice(0, 10) || r.dueDate))}${r.grade ? " · " + grades[r.grade] : ""}`).join(" — ")}</p>`);
+  const acc = studyAccuracy([task]);
+  if (acc.total) parts.push(`<p class="study-modal-hist"><b>Questões:</b> ${acc.correct} de ${acc.total} (${acc.pct}%)</p>`);
+  return parts.join("");
 }
 
 function appendStudyStageItem(container, text, done, when) {
@@ -331,34 +317,22 @@ function submitStudiesTask(e) {
   const subject = $("#studiesTaskSubject").value || "";
   const date = $("#studiesTaskDate").value || "";
   const examId = $("#studiesTaskExam") ? $("#studiesTaskExam").value : "";
+  const notes = $("#studiesTaskNotes").value.trim().slice(0, 3000);
   const stages = collectStudiesModalData();
-  const hasAnyItems = STUDY_STAGE_KEYS.some((k) => stages[k].length > 0);
-
-  if (id) {
-    const t = studiesState.tasks.find((x) => x.id === id);
-    if (t) {
-      t.title = title;
-      t.subject = subject;
-      t.date = date;
-      t.examId = examId;
-      t.stages = stages;
-    }
+  let task = id && studiesState.tasks.find((x) => x.id === id);
+  if (task) {
+    Object.assign(task, { title, subject, date, examId, notes, stages });
   } else {
-    studiesState.tasks.push({
-      id: makeId(),
-      title,
-      subject,
-      date,
-      examId,
-      done: false,
-      createdAt: Date.now(),
-      stages
-    });
+    task = { id: makeId(), title, subject, date, examId, notes, done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", questions: [], stages };
+    studiesState.tasks.push(task);
   }
+  const topic = studyTaskReviewTopic(task);
+  if (topic) { topic.title = title; topic.subject = studiesSubjectName(subject) || "Geral"; }
   closeStudiesModal();
+  // Etapas todas marcadas na janela: conclui e agenda as revisões.
+  if (!task.done && !topic && studyTaskAllStagesDone(task)) return onStudyStageItemChanged(task);
   saveStudies();
-  renderStudies();
-  renderCalendar();
+  studyRerender();
 }
 
 function closeStudiesModal() {
@@ -369,10 +343,11 @@ function closeStudiesModal() {
 function addStudiesSubject() {
   const name = prompt("Nome da nova matéria:");
   if (!name || !name.trim()) return;
-  studiesState.subjects.push({ id: makeId(), name: name.trim(), color: "amber" });
+  const id = ensureStudySubject(name.trim());
   saveStudies();
   renderStudies();
-  renderStudiesSubjects();
+  const quick = $("#studiesQuickSubject");
+  if (quick) quick.value = id;
 }
 
 function addQuickStudyTask() {
@@ -382,124 +357,76 @@ function addQuickStudyTask() {
   studiesState.tasks.push({
     id: makeId(),
     title,
-    subject: studiesSubjectFilter || "",
+    subject: ($("#studiesQuickSubject") && $("#studiesQuickSubject").value) || "",
+    examId: actFilters.exam && actFilters.exam !== "none" ? actFilters.exam : "",
     date: "",
     done: false,
     createdAt: Date.now(),
+    planId: "", reviewTopicId: "", notes: "", questions: [],
     stages: defaultStudyStages()
   });
   input.value = "";
   saveStudies();
   renderStudies();
   renderCalendar();
+  showToast(`"${title}" criado com as 3 etapas. Toque em ⋯ para ajustar os itens ou marcar um dia.`);
 }
 
-function setStudiesTab(tab) {
-  studiesTab = tab;
-  if (tab === "pomodoro" && !studiesState.pomodoro.remaining) {
-    studiesState.pomodoro.remaining = studiesState.pomodoro.mode === "short" ? 5 * 60 : 25 * 60;
-  }
-  saveStudies();
+function setStudiesTab(tab, sub) {
+  const alias = STUDIES_TAB_ALIASES[tab];
+  if (alias) { tab = alias[0]; sub = sub || alias[1]; }
+  studiesTab = ["today", "activities", "exams", "notebook"].includes(tab) ? tab : "today";
+  if (sub && studiesTab === "exams") examsSub = sub;
+  if (sub && studiesTab === "notebook") notebookSub = sub;
   renderStudies();
 }
 
-function pomoLiveTotal() {
-  const max = studiesState.pomodoro.mode === "short" ? 5 * 60 : 25 * 60;
-  return studiesState.pomodoro.remaining || max;
-}
-
-function renderPomodoro() {
-  updatePomoButtons();
-  updatePomoDisplay();
-}
-
-function pomoModeMax() {
-  return studiesState.pomodoro.mode === "short" ? 5 * 60 : 25 * 60;
-}
-
-function updatePomoButtons() {
-  $$("#studiesPanelPomodoro .pomo-mode").forEach((b) => {
-    b.classList.toggle("active", b.dataset.pomoMode === studiesState.pomodoro.mode);
+function initStudiesScreen() {
+  $("#studiesTabs")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-studies-tab]");
+    if (btn) setStudiesTab(btn.dataset.studiesTab);
   });
-  const btn = $("#pomoToggleBtn");
-  if (btn) {
-    if (studiesState.pomodoro.running) {
-      btn.innerHTML = "Pausar";
-    } else {
-      btn.innerHTML = studiesState.pomodoro.remaining > 0 && studiesState.pomodoro.remaining < pomoModeMax() ? "Retomar" : "Iniciar Ciclo";
+  $("#examsSubtabs")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-exams-sub]");
+    if (btn) { examsSub = btn.dataset.examsSub; renderExamsTab(); }
+  });
+  $("#actKindFilter")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-act-kind]");
+    if (btn) { actFilters.kind = btn.dataset.actKind; renderActivities(); }
+  });
+  $("#actPhaseFilter")?.addEventListener("change", (e) => { actFilters.phase = e.target.value; renderActivities(); });
+  $("#actExamFilter")?.addEventListener("change", (e) => { actFilters.exam = e.target.value; renderActivities(); });
+  $("#addStudyTaskBtn")?.addEventListener("click", () => openStudiesModal(null));
+  $("#addStudiesSubjectBtn")?.addEventListener("click", addStudiesSubject);
+  $("#studiesQuickAddBtn")?.addEventListener("click", addQuickStudyTask);
+  $("#studiesQuickInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") addQuickStudyTask(); });
+  $("#closeStudiesModalBtn")?.addEventListener("click", closeStudiesModal);
+  $("#cancelStudiesModalBtn")?.addEventListener("click", closeStudiesModal);
+  $("#studiesModalBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudiesModal(); });
+  $("#studiesTaskForm")?.addEventListener("submit", submitStudiesTask);
+  $$(".add-study-item").forEach((btn) => {
+    btn.addEventListener("click", () => appendStudyStageItem(btn.closest(".studies-stage-block").querySelector(".studies-stage-items"), "", false));
+  });
+  $("#deleteStudiesTaskBtn")?.addEventListener("click", () => {
+    const id = $("#studiesTaskId").value;
+    if (id && deleteStudyTask(id)) closeStudiesModal();
+  });
+  $("#studiesSearchInput")?.addEventListener("input", (event) => {
+    studiesSearchQuery = event.target.value;
+    renderActivities();
+  });
+  $("#studiesSearchInput")?.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && studiesSearchQuery) {
+      event.preventDefault();
+      event.target.value = "";
+      studiesSearchQuery = "";
+      renderActivities();
     }
-  }
-  $("#pomoStatusLabel").textContent = studiesState.pomodoro.running
-    ? (studiesState.pomodoro.mode === "short" ? "Pausa curta em andamento…" : "Foco total ativado")
-    : "Pronto para iniciar";
+  });
+  $("#studiesSearchClear")?.addEventListener("click", () => {
+    const input = $("#studiesSearchInput");
+    if (input) { input.value = ""; input.focus(); }
+    studiesSearchQuery = "";
+    renderActivities();
+  });
 }
-
-function setPomoMode(mode) {
-  stopPomo();
-  studiesState.pomodoro.mode = mode;
-  studiesState.pomodoro.remaining = mode === "short" ? 5 * 60 : 25 * 60;
-  saveStudies();
-  renderStudies();
-}
-
-function stopPomo() {
-  if (pomoInterval) { clearInterval(pomoInterval); pomoInterval = null; }
-  studiesState.pomodoro.running = false;
-}
-
-function togglePomo() {
-  if (studiesState.pomodoro.running) {
-    stopPomo();
-  } else {
-    if (!studiesState.pomodoro.remaining) {
-      studiesState.pomodoro.remaining = pomoModeMax();
-    }
-    studiesState.pomodoro.running = true;
-    pomoInterval = setInterval(() => {
-      studiesState.pomodoro.remaining = (studiesState.pomodoro.remaining || 0) - 1;
-      if (studiesState.pomodoro.remaining <= 0) {
-        const wasShort = studiesState.pomodoro.mode === "short";
-        stopPomo();
-        if (!wasShort) logPomodoroSession(25);
-        studiesState.pomodoro.mode = wasShort ? "work" : "short";
-        studiesState.pomodoro.remaining = pomoModeMax();
-        saveStudies();
-        if (!wasShort && "Notification" in window && Notification.permission === "granted") {
-          new Notification("Ritmo Pomodoro", { body: "Ciclo de foco concluído! Pausa de 5 min." });
-        }
-        if (studiesTab === "stats") renderStudyStats();
-      }
-      updatePomoDisplay();
-    }, 1000);
-  }
-  saveStudies();
-  renderStudies();
-}
-
-function resetPomo() {
-  stopPomo();
-  studiesState.pomodoro.remaining = pomoModeMax();
-  saveStudies();
-  renderStudies();
-}
-
-function updatePomoDisplay() {
-  const ring = $("#pomoRing");
-  const total = pomoModeMax();
-  const rem = Math.max(0, studiesState.pomodoro.remaining || 0);
-  if (ring) {
-    const frac = total > 0 ? rem / total : 0;
-    ring.style.background = `conic-gradient(#f59e0b 0% ${frac * 100}%, #f1e6c8 ${frac * 100}% 100%)`;
-  }
-  const el = $("#pomoTimerDisplay");
-  if (el) {
-    const m = Math.floor(rem / 60);
-    const s = rem % 60;
-    el.textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
-  }
-}
-
-function logPomodoroSession(minutes) {
-  studiesState.pomodoroLog.push({ date: todayKey(), minutes });
-}
-

@@ -86,7 +86,6 @@ function normalizePreferences(raw) {
   const time = (v, fallback) => (v === "" ? "" : /^\d{2}:\d{2}$/.test(String(v || "")) ? String(v) : fallback);
   const day = Number(p.weeklyReviewDay);
   return {
-    monthPortrait: p.monthPortrait !== false,
     morningSummary: time(p.morningSummary, "07:00"),
     weeklyReviewTime: time(p.weeklyReviewTime, "18:00"),
     weeklyReviewDay: Number.isInteger(day) && day >= 0 && day <= 6 ? day : 0,
@@ -98,36 +97,11 @@ let userPreferences = (() => {
   catch { return normalizePreferences(null); }
 })();
 
-// Retratos de meses encerrados ("AAAA-MM" → números do mês), guardados no
-// documento das tarefas para continuarem valendo mesmo se tarefas forem apagadas.
-const PORTRAITS_STORAGE_KEY = "ritmo-portraits-v1";
-// Rankings do retrato ficam como [{name, count}] / [{name, value}]. Até a v115
-// eram pares [nome, número] — array dentro de array, que o Firestore recusa:
-// todas as gravações do documento das tarefas falhavam (01/10/2026). Retratos
-// antigos guardados no aparelho ou na nuvem são convertidos aqui.
-function normalizePortraitRanking(list, field) {
-  return (Array.isArray(list) ? list : []).map((item) => {
-    if (Array.isArray(item)) return { name: String(item[0] ?? ""), [field]: Number(item[1]) || 0 };
-    if (item && typeof item === "object") return { name: String(item.name ?? ""), [field]: Number(item[field]) || 0 };
-    return null;
-  }).filter((item) => item && item.name);
-}
-function normalizePortraits(raw) {
-  const out = {};
-  Object.entries(raw && typeof raw === "object" ? raw : {}).forEach(([key, value]) => {
-    if (!/^\d{4}-\d{2}$/.test(key) || !value || typeof value !== "object") return;
-    const portrait = { ...value, topLists: normalizePortraitRanking(value.topLists, "count") };
-    if (value.finance && typeof value.finance === "object") {
-      portrait.finance = { ...value.finance, topCategories: normalizePortraitRanking(value.finance.topCategories, "value") };
-    }
-    out[key] = portrait;
-  });
-  return out;
-}
-let monthPortraits = (() => {
-  try { return normalizePortraits(JSON.parse(localStorage.getItem(PORTRAITS_STORAGE_KEY) || "null")); }
-  catch { return {}; }
-})();
+// ===== Retrato do mês e Desafios (removidos em out/2026) =====
+// Os campos `portraits` e `challenges` saem do documento das tarefas na
+// próxima gravação; os backups diários anteriores ainda têm os dois. Aqui só
+// se apaga a cópia local.
+try { ["ritmo-portraits-v1", "ritmo-challenges-v1"].forEach((k) => localStorage.removeItem(k)); } catch {}
 
 let fsDb = null;
 let fbAuth = null;
@@ -428,7 +402,7 @@ function applyStudyLibRemote(data) {
   if (isTypingNow()) { retryRemoteApplyLater("studyLib", () => applyStudyLibRemote(data)); return; }
   studyLibState = normalizeStudyLib(data);
   localStorage.setItem(STUDY_LIB_STORAGE_KEY, JSON.stringify(studyLibState));
-  if (currentView === "studies" && (studiesTab === "juris" || studiesTab === "exams" || studiesTab === "subjects")) {
+  if (currentView === "studies") {
     const scrollBefore = window.scrollY;
     renderStudies();
     if (scrollBefore > 0) window.scrollTo({ top: scrollBefore });
@@ -447,12 +421,6 @@ function defaultStudiesState() {
   return {
     subjects: [],
     tasks: [],
-    pomodoro: {
-      mode: "work",
-      remaining: 25 * 60,
-      running: false
-    },
-    pomodoroLog: [],
     notes: [],
     editalAnalysis: null,
     editalHistory: [],
@@ -510,6 +478,19 @@ function normalizeStudies(raw) {
       // ver 16-estudos-por-prova.js).
       examId: String((t && t.examId) || "").slice(0, 80),
       reviewTopicId: String((t && t.reviewTopicId) || ""),
+      // Tipo da atividade: "" = assunto (3 etapas), "juris" = julgado (etapa
+      // Leitura; tese e dados do julgado em studyLibState.jurisprudence, pelo
+      // jurisId, para não pesar neste documento).
+      kind: t && t.kind === "juris" ? "juris" : "",
+      jurisId: String((t && t.jurisId) || "").slice(0, 80),
+      notes: String((t && t.notes) || "").slice(0, 3000),
+      // Erros que o recomeço das revisões apagaria (julgado "não lembrei"):
+      // { date, tag, note }, para o caderno de erros.
+      errors: (Array.isArray(t && t.errors) ? t.errors : []).map((e) => ({
+        date: /^\d{4}-\d{2}-\d{2}$/.test(String((e && e.date) || "")) ? e.date : today(),
+        tag: String((e && e.tag) || "").slice(0, 60),
+        note: String((e && e.note) || "").slice(0, 400)
+      })).filter((e) => e.note).slice(-50),
       // Questões resolvidas no assunto: { date, total, correct, note }.
       questions: (Array.isArray(t && t.questions) ? t.questions : []).map((q) => {
         const total = Math.max(0, Math.round(Number(q && q.total) || 0));
@@ -526,15 +507,6 @@ function normalizeStudies(raw) {
         solidificacao: normalizeStageItems(t && t.stages && t.stages.solidificacao)
       }
     })).filter((t) => t.title),
-    pomodoro: {
-      mode: (raw.pomodoro && raw.pomodoro.mode) === "short" ? "short" : "work",
-      remaining: Number((raw.pomodoro && raw.pomodoro.remaining) || (raw.pomodoro && raw.pomodoro.mode === "short" ? 5 * 60 : 25 * 60)),
-      running: Boolean(raw.pomodoro && raw.pomodoro.running)
-    },
-    pomodoroLog: (Array.isArray(raw.pomodoroLog) ? raw.pomodoroLog : []).map((p) => ({
-      date: String((p && p.date) || ""),
-      minutes: Number((p && p.minutes) || 0)
-    })).filter((p) => p.date && p.minutes > 0),
     notes: (Array.isArray(raw.notes) ? raw.notes : []).map((n) => ({
       id: String((n && n.id) || makeId()),
       subject: String((n && n.subject) || ""),
@@ -740,856 +712,15 @@ function listenToStudies() {
   });
 }
 
-/* ============================= DESAFIOS ============================= */
-// Períodos com foco especial numa área da vida (ou no aprimoramento pessoal
-// como um todo): cada desafio tem início e fim, hábitos para cumprir nos dias
-// escolhidos da semana, metas opcionais para o período, o "porquê" e um diário.
-// Fica no documento das tarefas (STATE_ROW_ID), no campo `challenges`: sincroniza,
-// entra no merge offline e no backup diário junto com as tarefas.
-const CHALLENGES_STORAGE_KEY = "ritmo-challenges-v1";
-const CHALLENGE_AREAS = [
-  { key: "geral", icon: "✨", label: "Aprimoramento pessoal", color: "#7c5cd6" },
-  { key: "saude", icon: "💪", label: "Saúde e corpo", color: "#d0602a" },
-  { key: "mente", icon: "🧠", label: "Mente e emoções", color: "#4f7cc9" },
-  { key: "estudos", icon: "📚", label: "Estudos e carreira", color: "#2f8f83" },
-  { key: "financas", icon: "💰", label: "Finanças", color: "#059669" },
-  { key: "relacoes", icon: "💞", label: "Relacionamentos", color: "#db2777" },
-  { key: "casa", icon: "🏠", label: "Casa e organização", color: "#a16207" },
-  { key: "autocuidado", icon: "🌸", label: "Autocuidado", color: "#c2417a" },
-  { key: "espiritual", icon: "🕊️", label: "Espiritualidade", color: "#6b7fa8" },
-  { key: "criatividade", icon: "🎨", label: "Criatividade e lazer", color: "#c05621" }
-];
-const CHALLENGE_LENGTHS = [7, 14, 21, 30, 66, 90];
-const CHALLENGE_MAX_DAYS = 366;
-const CHALLENGE_TEMPLATES = [
-  { title: "66 dias: nova versão de mim", area: "geral", days: 66, habits: ["Acordar no horário combinado", "Ler 10 páginas", "Mexer o corpo por 20 min", "Anotar 3 gratidões"], why: "Construir hábitos que fiquem depois do desafio." },
-  { title: "30 dias de movimento", area: "saude", days: 30, habits: [{ title: "Treinar ou caminhar 30 min", freq: "weekly", times: 4 }, "Beber 2 L de água"] },
-  { title: "21 dias de leitura", area: "mente", days: 21, habits: ["Ler 15 páginas"] },
-  { title: "7 dias de detox digital", area: "mente", days: 7, habits: ["Sem celular na primeira hora do dia", "Telas desligadas 1 h antes de dormir"] },
-  { title: "30 dias sem compras por impulso", area: "financas", days: 30, habits: ["Não comprar nada fora da lista", "Anotar todos os gastos do dia"], goals: ["Guardar o que sobrar no fim do mês"] },
-  { title: "21 dias de estudo diário", area: "estudos", days: 21, weekdays: [1, 2, 3, 4, 5], habits: ["Estudar 1 h com foco", "Revisar o conteúdo do dia anterior"] },
-  { title: "14 dias de presença", area: "relacoes", days: 14, habits: ["Mandar mensagem para alguém querido", "Uma refeição sem celular"] },
-  { title: "30 dias de casa em ordem", area: "casa", days: 30, habits: ["Louça zerada antes de dormir", { title: "Faxina de 1 h", freq: "weekly", times: 1 }, { title: "Arrumar por 15 min", freq: "weekdays", days: [1, 2, 3, 4, 5] }] },
-  { title: "21 dias de autocuidado", area: "autocuidado", days: 21, habits: ["Rotina de skin care completa", "Dormir antes das 23 h"] }
-];
-const CHALLENGE_WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
-// Com que frequência cada hábito vale: todo dia do desafio, só em certos dias
-// da semana, ou um número de vezes por semana (sem dia marcado — "3x na semana").
-const CHALLENGE_FREQS = ["daily", "weekdays", "weekly"];
-
-function normalizeChallenges(raw) {
-  const str = (v, max) => String(v == null ? "" : v).slice(0, max);
-  const isIso = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
-  const areaKeys = CHALLENGE_AREAS.map((a) => a.key);
-  return (Array.isArray(raw) ? raw : []).map((c) => {
-    if (!c || typeof c !== "object") return null;
-    const title = str(c.title, 80).trim();
-    const start = isIso(c.start) ? String(c.start) : "";
-    if (!title || !start) return null;
-    let end = isIso(c.end) && String(c.end) >= start ? String(c.end) : start;
-    const [y, m, d] = start.split("-").map(Number);
-    const maxEnd = toIsoDate(new Date(y, m - 1, d + CHALLENGE_MAX_DAYS - 1));
-    if (end > maxEnd) end = maxEnd;
-    const weekdays = [...new Set((Array.isArray(c.weekdays) ? c.weekdays : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort();
-    const activeWeekdays = weekdays.length ? weekdays : [0, 1, 2, 3, 4, 5, 6];
-    const habits = (Array.isArray(c.habits) ? c.habits : []).map((h) => {
-      const days = [...new Set((Array.isArray(h && h.days) ? h.days : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort();
-      // Sem frequência (desafios criados antes dos hábitos semanais): todo dia.
-      let freq = CHALLENGE_FREQS.includes(h && h.freq) ? h.freq : "daily";
-      if (freq === "weekdays" && !days.length) freq = "daily";
-      return {
-        id: str(h && h.id, 80) || makeId(),
-        title: str(h && h.title, 80).trim(),
-        freq,
-        days: freq === "weekdays" ? days : [],
-        // Mais vezes do que os dias que o desafio tem na semana seria meta
-        // impossível (ficaria sempre "atrasada").
-        times: freq === "weekly" ? Math.max(1, Math.min(activeWeekdays.length, Math.round(Number(h && h.times) || 1))) : 0
-      };
-    }).filter((h) => h.title).slice(0, 12);
-    const habitIds = new Set(habits.map((h) => h.id));
-    const log = {};
-    Object.entries(c.log && typeof c.log === "object" ? c.log : {}).forEach(([iso, marks]) => {
-      if (!isIso(iso) || !marks || typeof marks !== "object") return;
-      const day = {};
-      Object.keys(marks).forEach((hid) => { if (habitIds.has(hid) && marks[hid]) day[hid] = true; });
-      if (Object.keys(day).length) log[iso] = day;
-    });
-    const notes = {};
-    Object.entries(c.notes && typeof c.notes === "object" ? c.notes : {}).forEach(([iso, text]) => {
-      const clean = str(text, 1000).trim();
-      if (isIso(iso) && clean) notes[iso] = clean;
-    });
-    return {
-      id: str(c.id, 80) || makeId(),
-      title,
-      area: areaKeys.includes(c.area) ? c.area : "geral",
-      why: str(c.why, 500).trim(),
-      start,
-      end,
-      weekdays: activeWeekdays,
-      habits,
-      goals: (Array.isArray(c.goals) ? c.goals : [])
-        .map((g) => ({ id: str(g && g.id, 80) || makeId(), title: str(g && g.title, 120).trim(), done: Boolean(g && g.done) }))
-        .filter((g) => g.title).slice(0, 20),
-      log,
-      notes,
-      reminder: /^\d{2}:\d{2}$/.test(String(c.reminder || "")) ? String(c.reminder) : "",
-      reflection: str(c.reflection, 3000),
-      endedAt: isIso(c.endedAt) ? String(c.endedAt) : "",
-      createdAt: Number(c.createdAt) > 0 ? Number(c.createdAt) : Date.now()
-    };
-  }).filter(Boolean).slice(0, 200);
-}
-let challengeState = (() => {
-  try { return normalizeChallenges(JSON.parse(localStorage.getItem(CHALLENGES_STORAGE_KEY) || "null")); }
-  catch { return []; }
-})();
-let challengeOpenId = null;
-let challengeSelectedDay = null;
-let challengeEditingId = null;
-
-function saveChallenges() {
-  challengeState = normalizeChallenges(challengeState);
-  try { localStorage.setItem(CHALLENGES_STORAGE_KEY, JSON.stringify(challengeState)); } catch (e) { console.warn("localStorage desafios:", e); }
-  syncStateToCloud();
-  syncPushRemindersSoon();
-  updateChallengeNavCount();
-}
-
-// ---- Cálculos ----
-function challengeArea(key) {
-  return CHALLENGE_AREAS.find((a) => a.key === key) || CHALLENGE_AREAS[0];
-}
-function challengeAddDays(iso, amount) {
-  const [y, m, d] = iso.split("-").map(Number);
-  return toIsoDate(new Date(y, m - 1, d + amount));
-}
-function challengeDaysBetween(a, b) {
-  const [y1, m1, d1] = a.split("-").map(Number);
-  const [y2, m2, d2] = b.split("-").map(Number);
-  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
-}
-function challengeWeekday(iso) {
-  const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y, m - 1, d).getDay();
-}
-// Encerrado antes do fim: o último dia passa a ser o do encerramento.
-function challengeLastDay(c) {
-  return c.endedAt && c.endedAt < c.end ? c.endedAt : c.end;
-}
-function challengeStatus(c, iso = today()) {
-  if (c.start > iso) return "upcoming";
-  if (challengeLastDay(c) < iso || (c.endedAt && c.endedAt <= iso)) return "finished";
-  return "active";
-}
-function challengeDates(c) {
-  const last = challengeLastDay(c);
-  const out = [];
-  for (let iso = c.start; iso <= last && out.length < CHALLENGE_MAX_DAYS; iso = challengeAddDays(iso, 1)) out.push(iso);
-  return out;
-}
-// Dia dentro do período e que não é folga do desafio.
-function challengeOnDay(c, iso) {
-  return iso >= c.start && iso <= challengeLastDay(c) && c.weekdays.includes(challengeWeekday(iso));
-}
-// Hábitos que vencem NESTE dia (os semanais não vencem em dia nenhum: valem
-// pela conta da semana).
-function challengeHabitDueOn(c, h, iso) {
-  if (!challengeOnDay(c, iso)) return false;
-  if (h.freq === "weekly") return false;
-  if (h.freq === "weekdays") return h.days.includes(challengeWeekday(iso));
-  return true;
-}
-function challengeDueHabits(c, iso) {
-  return c.habits.filter((h) => challengeHabitDueOn(c, h, iso));
-}
-function challengeWeeklyHabits(c) {
-  return c.habits.filter((h) => h.freq === "weekly");
-}
-function challengeDoneCount(c, iso) {
-  const marks = c.log[iso] || {};
-  return challengeDueHabits(c, iso).filter((h) => marks[h.id]).length;
-}
-// "Dia cumprido" olha só o que vencia no dia (hábito semanal não estraga o dia).
-function challengeDayPerfect(c, iso) {
-  const due = challengeDueHabits(c, iso);
-  return due.length > 0 && due.every((h) => (c.log[iso] || {})[h.id]);
-}
-// ---- Semana (segunda a domingo) ----
-function challengeWeekStart(iso) {
-  return challengeAddDays(iso, -((challengeWeekday(iso) + 6) % 7));
-}
-function challengeWeekDays(c, iso) {
-  const start = challengeWeekStart(iso);
-  const last = challengeLastDay(c);
-  const out = [];
-  for (let i = 0; i < 7; i++) {
-    const d = challengeAddDays(start, i);
-    if (d >= c.start && d <= last) out.push(d);
-  }
-  return out;
-}
-function challengeWeeklyDone(c, h, iso) {
-  return challengeWeekDays(c, iso).filter((d) => (c.log[d] || {})[h.id]).length;
-}
-// Semana pela metade (a primeira e a última do desafio, ou com folgas): a meta
-// cai na mesma proporção, nunca abaixo de 1.
-function challengeWeeklyTarget(c, h, iso) {
-  const days = challengeWeekDays(c, iso).filter((d) => c.weekdays.includes(challengeWeekday(d))).length;
-  const full = c.weekdays.length || 7;
-  if (!days) return 0;
-  return Math.max(1, Math.min(h.times, Math.round((h.times * days) / full)));
-}
-function challengeWeeklyMet(c, h, iso) {
-  const target = challengeWeeklyTarget(c, h, iso);
-  return target === 0 || challengeWeeklyDone(c, h, iso) >= target;
-}
-// Falta mais do que os dias que ainda restam na semana: precisa ser hoje.
-function challengeWeeklyUrgent(c, h, iso) {
-  if (challengeWeeklyMet(c, h, iso)) return false;
-  if ((c.log[iso] || {})[h.id]) return false; // já marcado hoje: não dá para fazer de novo
-  const missing = challengeWeeklyTarget(c, h, iso) - challengeWeeklyDone(c, h, iso);
-  const left = challengeWeekDays(c, iso).filter((d) => d >= iso && c.weekdays.includes(challengeWeekday(d)) && !(c.log[d] || {})[h.id]).length;
-  return missing >= left;
-}
-function challengeWeeklyPending(c, iso, onlyUrgent) {
-  return challengeWeeklyHabits(c).filter((h) => (onlyUrgent ? challengeWeeklyUrgent(c, h, iso) : !challengeWeeklyMet(c, h, iso)));
-}
-// Pode marcar/desmarcar este hábito neste dia?
-function challengeCanMark(c, h, iso) {
-  if (iso > today()) return false;
-  return h.freq === "weekly" ? challengeOnDay(c, iso) : challengeHabitDueOn(c, h, iso);
-}
-// Semanas do desafio que já valem (as que passaram e a atual quando batida).
-function challengeCountedWeeks(c, h, iso) {
-  const starts = [...new Set(challengeDates(c).map(challengeWeekStart))].sort();
-  return starts.filter((w) => {
-    const days = challengeWeekDays(c, w);
-    const ended = days[days.length - 1] < iso;
-    return challengeWeeklyTarget(c, h, w) > 0 && (ended || challengeWeeklyMet(c, h, w));
-  });
-}
-function challengeStats(c, iso = today()) {
-  const dates = challengeDates(c);
-  const scheduled = dates.filter((d) => challengeDueHabits(c, d).length > 0);
-  // Dias que já "valem": os que passaram, e hoje só quando já foi cumprido
-  // (senão o aproveitamento cairia toda manhã, antes de dar tempo de fazer).
-  const counted = scheduled.filter((d) => d < iso || (d === iso && challengeDayPerfect(c, d)));
-  const perfect = counted.filter((d) => challengeDayPerfect(c, d)).length;
-  let best = 0;
-  let run = 0;
-  counted.forEach((d) => {
-    run = challengeDayPerfect(c, d) ? run + 1 : 0;
-    best = Math.max(best, run);
-  });
-  let streak = 0;
-  for (let i = scheduled.length - 1; i >= 0; i--) {
-    const d = scheduled[i];
-    if (d > iso) continue;
-    if (d === iso && !challengeDayPerfect(c, d)) continue; // hoje ainda dá tempo
-    if (challengeDayPerfect(c, d)) streak++; else break;
-  }
-  const checks = counted.reduce((n, d) => n + challengeDoneCount(c, d), 0);
-  const dueTotal = counted.reduce((n, d) => n + challengeDueHabits(c, d).length, 0);
-  // Semanas já valendo dos hábitos "x vezes por semana" (entram na conta geral:
-  // sem isso, um desafio só de hábitos semanais mostrava 0%).
-  let weeklyMet = 0;
-  let weeklyTotal = 0;
-  let weeklyChecks = 0;
-  let weeklyTargets = 0;
-  challengeWeeklyHabits(c).forEach((h) => {
-    challengeCountedWeeks(c, h, iso).forEach((w) => {
-      const target = challengeWeeklyTarget(c, h, w);
-      weeklyTotal++;
-      weeklyTargets += target;
-      weeklyChecks += Math.min(challengeWeeklyDone(c, h, w), target);
-      if (challengeWeeklyMet(c, h, w)) weeklyMet++;
-    });
-  });
-  return {
-    calendarTotal: dates.length,
-    dayNumber: Math.min(dates.length, Math.max(0, challengeDaysBetween(c.start, iso) + 1)),
-    scheduledTotal: scheduled.length,
-    countedDays: counted.length,
-    perfectDays: perfect,
-    rate: dueTotal + weeklyTargets ? Math.round(((checks + weeklyChecks) / (dueTotal + weeklyTargets)) * 100) : 0,
-    weeklyMet,
-    weeklyTotal,
-    hasWeekly: challengeWeeklyHabits(c).length > 0,
-    streak,
-    bestStreak: best,
-    remaining: Math.max(0, challengeDaysBetween(iso, challengeLastDay(c))),
-    habitRates: c.habits.map((h) => {
-      if (h.freq === "weekly") {
-        const weeks = challengeCountedWeeks(c, h, iso);
-        return { habit: h, weekly: true, done: weeks.filter((w) => challengeWeeklyMet(c, h, w)).length, of: weeks.length, unit: "semanas na meta" };
-      }
-      const days = counted.filter((d) => challengeHabitDueOn(c, h, d));
-      return { habit: h, weekly: false, done: days.filter((d) => (c.log[d] || {})[h.id]).length, of: days.length, unit: "dias" };
-    })
-  };
-}
-function challengesSorted() {
-  const iso = today();
-  const rank = { active: 0, upcoming: 1, finished: 2 };
-  return [...challengeState].sort((a, b) => {
-    const sa = challengeStatus(a, iso);
-    const sb = challengeStatus(b, iso);
-    if (sa !== sb) return rank[sa] - rank[sb];
-    if (sa === "finished") return challengeLastDay(b).localeCompare(challengeLastDay(a));
-    return a.start.localeCompare(b.start) || a.title.localeCompare(b.title);
-  });
-}
-// Desafios em andamento com hábito pendente hoje (número no menu e "Seu dia").
-function challengesPendingToday() {
-  const iso = today();
-  return challengeState.filter((c) => {
-    if (challengeStatus(c, iso) !== "active" || !challengeOnDay(c, iso)) return false;
-    const due = challengeDueHabits(c, iso);
-    return (due.length > 0 && !challengeDayPerfect(c, iso)) || challengeWeeklyPending(c, iso, true).length > 0;
-  });
-}
-function updateChallengeNavCount() {
-  const el = $("#challengeCount");
-  if (!el) return;
-  const n = challengesPendingToday().length;
-  el.textContent = n;
-  el.classList.toggle("hidden", !n);
-}
-function toggleChallengeHabit(c, iso, habitId) {
-  const habit = c && c.habits.find((h) => h.id === habitId);
-  if (!habit || !challengeCanMark(c, habit, iso)) return;
-  const wasPerfect = challengeDayPerfect(c, iso);
-  const weekWasMet = habit.freq === "weekly" && challengeWeeklyMet(c, habit, iso);
-  const day = { ...(c.log[iso] || {}) };
-  if (day[habitId]) delete day[habitId]; else day[habitId] = true;
-  if (Object.keys(day).length) c.log[iso] = day; else delete c.log[iso];
-  saveChallenges();
-  if (habit.freq === "weekly" && !weekWasMet && challengeWeeklyMet(c, habit, iso)) {
-    showToast(`Meta da semana batida: ${habit.title} ✅`);
-  } else if (!wasPerfect && challengeDayPerfect(c, iso)) {
-    const stats = challengeStats(c);
-    showToast(iso === today() && stats.streak > 1 ? `Dia cumprido! 🔥 ${stats.streak} seguidos` : "Dia cumprido! ✨");
-  }
-}
-function challengePeriodLabel(c) {
-  const last = challengeLastDay(c);
-  const days = challengeDaysBetween(c.start, last) + 1;
-  return `${formatShortDate(c.start)} → ${formatShortDate(last)} · ${days} ${days === 1 ? "dia" : "dias"}`;
-}
-// "21 a 27 de set": a semana (segunda a domingo) recortada pelo período.
-function challengeWeekLabel(c, iso) {
-  const days = challengeWeekDays(c, iso);
-  if (!days.length) return "";
-  const first = formatShortDate(days[0]);
-  const last = formatShortDate(days[days.length - 1]);
-  return first === last ? first : `${first} a ${last}`;
-}
-function challengeHabitFreqLabel(h) {
-  if (h.freq === "weekly") return `${h.times}× por semana`;
-  if (h.freq === "weekdays") return [1, 2, 3, 4, 5, 6, 0].filter((d) => h.days.includes(d)).map((d) => CHALLENGE_WEEKDAYS[d]).join(", ");
-  return "todo dia";
-}
-function challengeWeekdaysLabel(c) {
-  if (c.weekdays.length === 7) return "todos os dias";
-  if (c.weekdays.join() === "1,2,3,4,5") return "dias úteis";
-  return [1, 2, 3, 4, 5, 6, 0].filter((d) => c.weekdays.includes(d)).map((d) => CHALLENGE_WEEKDAYS[d]).join(", ");
-}
-
-// ---- Tela ----
-function renderChallenges() {
-  const wrap = $("#challengeSection");
-  if (!wrap) return;
-  updateChallengeNavCount();
-  // Atualização vinda da nuvem enquanto a pessoa escreve no diário/reflexão:
-  // redesenhar apagaria o que ela está digitando.
-  const active = document.activeElement;
-  if (active && active.tagName === "TEXTAREA" && wrap.contains(active)) return;
-  const open = challengeState.find((c) => c.id === challengeOpenId);
-  if (!open) challengeOpenId = null;
-  wrap.innerHTML = open ? renderChallengeDetail(open) : renderChallengeList();
-}
-function challengeHabitButton(c, h, iso, extra) {
-  const marked = Boolean((c.log[iso] || {})[h.id]);
-  const locked = !challengeCanMark(c, h, iso);
-  return `<li><button type="button" class="ch-habit${marked ? " done" : ""}" data-ch="toggle" data-id="${escapeHtml(c.id)}" data-habit="${escapeHtml(h.id)}" data-day="${iso}" aria-pressed="${marked}"${locked ? " disabled" : ""}>
-    <span class="ch-check" aria-hidden="true">${marked ? "✓" : ""}</span><span class="ch-habit-name">${escapeHtml(h.title)}</span>${extra || ""}
-  </button></li>`;
-}
-// Hábitos que vencem no dia.
-function challengeHabitButtons(c, iso) {
-  const due = challengeDueHabits(c, iso);
-  if (!due.length) return "";
-  return `<ul class="ch-habits">${due.map((h) => challengeHabitButton(c, h, iso, h.freq === "weekdays" ? `<span class="ch-freq-tag">${escapeHtml(challengeHabitFreqLabel(h))}</span>` : "")).join("")}</ul>`;
-}
-// Hábitos "x vezes por semana": marcam no dia escolhido e contam na semana.
-function challengeWeeklyBlock(c, iso) {
-  const weekly = challengeWeeklyHabits(c);
-  if (!weekly.length) return "";
-  const canMark = challengeOnDay(c, iso) && iso <= today();
-  return `
-    <div class="ch-today-head"><span>Na semana</span><small>${escapeHtml(challengeWeekLabel(c, iso))}</small></div>
-    <ul class="ch-habits">${weekly.map((h) => {
-      const done = challengeWeeklyDone(c, h, iso);
-      const target = challengeWeeklyTarget(c, h, iso);
-      const met = challengeWeeklyMet(c, h, iso);
-      const urgent = challengeWeeklyUrgent(c, h, iso);
-      const tag = `<span class="ch-freq-tag${met ? " met" : urgent ? " urgent" : ""}">${done}/${target || h.times} na semana</span>`;
-      return canMark ? challengeHabitButton(c, h, iso, tag) : `<li><span class="ch-habit static">
-        <span class="ch-check${met ? " on" : ""}" aria-hidden="true">${met ? "✓" : ""}</span><span class="ch-habit-name">${escapeHtml(h.title)}</span>${tag}
-      </span></li>`;
-    }).join("")}</ul>`;
-}
-function renderChallengeList() {
-  const iso = today();
-  const list = challengesSorted();
-  const active = list.filter((c) => challengeStatus(c, iso) === "active");
-  const upcoming = list.filter((c) => challengeStatus(c, iso) === "upcoming");
-  const finished = list.filter((c) => challengeStatus(c, iso) === "finished");
-  const activeCard = (c) => {
-    const area = challengeArea(c.area);
-    const stats = challengeStats(c, iso);
-    const pct = stats.calendarTotal ? Math.round((stats.dayNumber / stats.calendarTotal) * 100) : 0;
-    const done = challengeDoneCount(c, iso);
-    const dueToday = challengeDueHabits(c, iso);
-    return `
-      <article class="ch-card" style="--ch:${area.color}">
-        <div class="ch-card-top">
-          <span class="ch-icon" aria-hidden="true">${area.icon}</span>
-          <button type="button" class="ch-card-title" data-ch="open" data-id="${escapeHtml(c.id)}"><strong>${escapeHtml(c.title)}</strong><small>${escapeHtml(area.label)} · dia ${stats.dayNumber} de ${stats.calendarTotal}</small></button>
-          ${stats.streak ? `<span class="ch-badge" title="Dias seguidos cumpridos">🔥 ${stats.streak}</span>` : ""}
-        </div>
-        <div class="ch-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Tempo do desafio"><i style="width:${pct}%"></i></div>
-        <p class="ch-muted">${stats.remaining ? `${plural(stats.remaining, "dia", "dias")} para terminar` : "Último dia!"}${stats.countedDays ? ` · ${stats.perfectDays} de ${stats.countedDays} ${stats.countedDays === 1 ? "dia cumprido" : "dias cumpridos"}` : ""}</p>
-        ${dueToday.length ? `<div class="ch-today-head"><span>Hoje</span><small>${done}/${dueToday.length}</small></div>${challengeHabitButtons(c, iso)}` : ""}
-        ${challengeWeeklyBlock(c, iso)}
-        ${!challengeOnDay(c, iso) ? `<p class="ch-rest">Hoje é folga neste desafio (${escapeHtml(challengeWeekdaysLabel(c))}).</p>`
-          : !dueToday.length && !challengeWeeklyHabits(c).length ? `<p class="ch-rest">Nada para marcar hoje.</p>` : ""}
-        <div class="ch-actions"><button type="button" class="ch-link" data-ch="open" data-id="${escapeHtml(c.id)}">Ver desafio →</button></div>
-      </article>`;
-  };
-  const smallCard = (c, kind) => {
-    const area = challengeArea(c.area);
-    let meta;
-    if (kind === "upcoming") {
-      const inN = challengeDaysBetween(iso, c.start);
-      meta = `começa ${inN === 1 ? "amanhã" : `em ${inN} dias`} · ${challengePeriodLabel(c)}`;
-    } else {
-      const stats = challengeStats(c, iso);
-      meta = `${challengePeriodLabel(c)} · ${stats.rate}% dos hábitos${c.endedAt && c.endedAt < c.end ? " · encerrado antes" : ""}`;
-    }
-    return `<li><button type="button" class="ch-row" data-ch="open" data-id="${escapeHtml(c.id)}" style="--ch:${area.color}">
-      <span class="ch-icon sm" aria-hidden="true">${area.icon}</span>
-      <span class="ch-row-main"><strong>${escapeHtml(c.title)}</strong><small>${escapeHtml(meta)}</small></span>
-      ${kind === "finished" && !c.reflection ? `<span class="ch-badge soft">Como foi?</span>` : ""}
-    </button></li>`;
-  };
-  const templates = `
-    <section class="ch-templates">
-      <h3 class="ch-h3">${challengeState.length ? "Ideias para o próximo" : "Comece por uma ideia"}</h3>
-      <div class="ch-template-list">${CHALLENGE_TEMPLATES.map((t, i) => {
-        const area = challengeArea(t.area);
-        return `<button type="button" class="ch-template" data-ch="template" data-index="${i}" style="--ch:${area.color}"><span aria-hidden="true">${area.icon}</span><span><strong>${escapeHtml(t.title)}</strong><small>${escapeHtml(t.habits.join(" · "))}</small></span></button>`;
-      }).join("")}</div>
-    </section>`;
-  return `
-    <div class="ch-head">
-      <div><h2>${active.length ? "Em andamento" : "Desafios"}</h2><p class="ch-muted">${!active.length ? "Períodos de foco numa área da vida — ou em você como um todo."
-        : challengesPendingToday().length ? `${plural(challengesPendingToday().length, "desafio", "desafios")} com hábito para marcar hoje` : "Tudo marcado por hoje ✨"}</p></div>
-      <button type="button" class="primary-button ch-primary" data-ch="new">+ Novo desafio</button>
-    </div>
-    ${active.length ? `<div class="ch-list">${active.map(activeCard).join("")}</div>` : `
-      <div class="ch-empty">
-        <strong>${challengeState.length ? "Nenhum desafio em andamento" : "Que tal um desafio?"}</strong>
-        <p>Escolha uma área, defina quanto tempo vai durar e os hábitos de cada dia. O Ritmo acompanha a sequência, os dias cumpridos e guarda o seu diário do período.</p>
-        <button type="button" class="primary-button ch-primary" data-ch="new">+ Criar desafio</button>
-      </div>`}
-    ${upcoming.length ? `<section><h3 class="ch-h3">Vão começar</h3><ul class="ch-rows">${upcoming.map((c) => smallCard(c, "upcoming")).join("")}</ul></section>` : ""}
-    ${active.length < 2 ? templates : ""}
-    ${finished.length ? `<section><h3 class="ch-h3">Encerrados</h3><ul class="ch-rows">${finished.map((c) => smallCard(c, "finished")).join("")}</ul></section>` : ""}`;
-}
-function challengeDefaultDay(c) {
-  const iso = today();
-  if (iso < c.start) return c.start;
-  const last = challengeLastDay(c);
-  return iso > last ? last : iso;
-}
-function renderChallengeDetail(c) {
-  const iso = today();
-  const area = challengeArea(c.area);
-  const status = challengeStatus(c, iso);
-  const stats = challengeStats(c, iso);
-  if (!challengeSelectedDay || challengeSelectedDay < c.start || challengeSelectedDay > challengeLastDay(c) || challengeSelectedDay > iso) challengeSelectedDay = challengeDefaultDay(c);
-  const sel = challengeSelectedDay;
-  const statusLabel = status === "active" ? `Dia ${stats.dayNumber} de ${stats.calendarTotal}` : status === "upcoming" ? `Começa em ${formatShortDate(c.start)}` : c.endedAt && c.endedAt < c.end ? "Encerrado antes do fim" : "Concluído";
-  // Grade do período, alinhada por semana (começando na segunda).
-  const dates = challengeDates(c);
-  const pad = (challengeWeekday(c.start) + 6) % 7;
-  const cells = dates.map((d) => {
-    const onDay = challengeOnDay(c, d);
-    const due = challengeDueHabits(c, d);
-    const doneN = challengeDoneCount(c, d);
-    const weekMarks = challengeWeeklyHabits(c).filter((h) => (c.log[d] || {})[h.id]).length;
-    let cls = "rest";
-    if (onDay) {
-      if (d > iso) cls = "future";
-      else if (!due.length) cls = weekMarks ? "week" : "free";   // dia sem hábito vencendo
-      else if (challengeDayPerfect(c, d)) cls = "full";
-      else if (doneN) cls = "partial";
-      else cls = d === iso ? "open" : "miss";
-    }
-    const clickable = onDay && d <= iso;
-    const dayInfo = !onDay ? "folga"
-      : d > iso ? "ainda não chegou"
-      : due.length ? `${doneN} de ${due.length} ${due.length === 1 ? "hábito" : "hábitos"}`
-      : weekMarks ? plural(weekMarks, "hábito da semana", "hábitos da semana") + " marcado"
-      : "nada vencia neste dia";
-    const label = `${formatShortDate(d)}: ${dayInfo}${c.notes[d] ? " · tem anotação" : ""}`;
-    return `<button type="button" class="ch-cell ${cls}${d === iso ? " today" : ""}${d === sel ? " selected" : ""}${c.notes[d] ? " noted" : ""}" ${clickable ? `data-ch="day" data-day="${d}"` : "disabled"} title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">${Number(d.slice(8))}</button>`;
-  });
-  const selDue = challengeDueHabits(c, sel);
-  const noteList = Object.keys(c.notes).sort().reverse();
-  return `
-    <button type="button" class="ch-back" data-ch="back">← Desafios</button>
-    <article class="ch-hero" style="--ch:${area.color}">
-      <div class="ch-card-top">
-        <span class="ch-icon lg" aria-hidden="true">${area.icon}</span>
-        <div class="ch-hero-title"><small>${escapeHtml(area.label)}</small><h2>${escapeHtml(c.title)}</h2><p class="ch-muted">${escapeHtml(challengePeriodLabel(c))} · ${escapeHtml(challengeWeekdaysLabel(c))}</p></div>
-        <span class="ch-badge">${escapeHtml(statusLabel)}</span>
-      </div>
-      ${c.why ? `<blockquote class="ch-why">${escapeHtml(c.why)}</blockquote>` : ""}
-      ${status !== "upcoming" ? `<div class="ch-progress" aria-hidden="true"><i style="width:${stats.calendarTotal ? Math.round((stats.dayNumber / stats.calendarTotal) * 100) : 0}%"></i></div>` : ""}
-    </article>
-    ${status !== "upcoming" ? `
-      <div class="ch-stats">
-        ${stats.scheduledTotal ? `
-          <div><span>Sequência</span><strong>${stats.streak ? `🔥 ${stats.streak}` : "—"}</strong><small>${stats.streak === 1 ? "dia seguido" : "dias seguidos"}</small></div>
-          <div><span>Melhor</span><strong>${stats.bestStreak || "—"}</strong><small>maior sequência</small></div>
-          <div><span>Cumpridos</span><strong>${stats.perfectDays}<em>/${stats.countedDays}</em></strong><small>dias com tudo feito</small></div>` : ""}
-        ${stats.hasWeekly ? `<div><span>Semanas</span><strong>${stats.weeklyMet}<em>/${stats.weeklyTotal}</em></strong><small>na meta da semana</small></div>` : ""}
-        <div><span>Hábitos</span><strong>${stats.rate}%</strong><small>do que foi marcado</small></div>
-      </div>` : ""}
-    <div class="ch-detail-grid">
-      <section class="ch-panel" style="--ch:${area.color}">
-        ${status === "upcoming" ? `<h3 class="ch-h3">Ainda não começou</h3><p class="ch-muted">Os hábitos aparecem aqui a partir de ${escapeHtml(formatFullDate(c.start))}.</p><ul class="ch-habits">${c.habits.map((h) => `<li><span class="ch-habit static"><span class="ch-check" aria-hidden="true"></span><span class="ch-habit-name">${escapeHtml(h.title)}</span><span class="ch-freq-tag">${escapeHtml(challengeHabitFreqLabel(h))}</span></span></li>`).join("")}</ul>` : `
-          <div class="ch-today-head"><span>${sel === iso ? "Hoje" : escapeHtml(formatFullDate(sel))}</span>${selDue.length ? `<small>${challengeDoneCount(c, sel)}/${selDue.length}</small>` : ""}</div>
-          ${selDue.length ? challengeHabitButtons(c, sel) : `<p class="ch-rest">${challengeOnDay(c, sel) ? "Nada marcado para este dia." : "Dia de folga neste desafio."}</p>`}
-          ${challengeWeeklyBlock(c, sel)}
-          <label class="ch-note-label">Diário do dia
-            <textarea rows="3" maxlength="1000" data-ch-note="${escapeHtml(c.id)}" data-day="${sel}" placeholder="Como foi? O que ajudou, o que atrapalhou…">${escapeHtml(c.notes[sel] || "")}</textarea>
-          </label>`}
-      </section>
-      <section class="ch-panel" style="--ch:${area.color}">
-        <h3 class="ch-h3">O período <small>toque num dia para marcar ou escrever</small></h3>
-        <div class="ch-cal-head">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<span>${CHALLENGE_WEEKDAYS[d].slice(0, 1)}</span>`).join("")}</div>
-        <div class="ch-cal">${"<span></span>".repeat(pad)}${cells.join("")}</div>
-        <div class="ch-legend"><span><i class="full"></i>cumprido</span><span><i class="partial"></i>em parte</span><span><i class="miss"></i>não feito</span>${stats.hasWeekly ? `<span><i class="week"></i>hábito da semana</span>` : ""}<span><i class="rest"></i>folga</span></div>
-      </section>
-    </div>
-    ${status !== "upcoming" && (stats.countedDays || stats.weeklyTotal) ? `
-      <section class="ch-panel" style="--ch:${area.color}">
-        <h3 class="ch-h3">Cada hábito</h3>
-        <ul class="ch-bars">${stats.habitRates.map((r) => {
-          const pct = r.of ? Math.round((r.done / r.of) * 100) : 0;
-          return `<li><span>${escapeHtml(r.habit.title)} <em>${escapeHtml(challengeHabitFreqLabel(r.habit))}</em></span><b>${r.done}/${r.of} ${escapeHtml(r.unit)}</b><div class="ch-progress"><i style="width:${pct}%"></i></div></li>`;
-        }).join("")}</ul>
-      </section>` : ""}
-    <section class="ch-panel" style="--ch:${area.color}">
-      <h3 class="ch-h3">Metas do período <small>${c.goals.length ? `${c.goals.filter((g) => g.done).length} de ${c.goals.length}` : "o que quero ter conquistado no fim"}</small></h3>
-      ${c.goals.length ? `<ul class="ch-goals">${c.goals.map((g) => `
-        <li class="${g.done ? "done" : ""}">
-          <button type="button" class="ch-goal" data-ch="goal" data-id="${escapeHtml(c.id)}" data-goal="${escapeHtml(g.id)}" aria-pressed="${g.done}"><span class="ch-check" aria-hidden="true">${g.done ? "✓" : ""}</span><span>${escapeHtml(g.title)}</span></button>
-          <button type="button" class="icon-button ch-goal-del" data-ch="goal-del" data-id="${escapeHtml(c.id)}" data-goal="${escapeHtml(g.id)}" aria-label="Remover meta">×</button>
-        </li>`).join("")}</ul>` : ""}
-      <form class="ch-goal-add" data-ch-goal-form="${escapeHtml(c.id)}">
-        <input name="goal" maxlength="120" placeholder="Ex.: terminar um livro, juntar R$ 500…" aria-label="Nova meta" />
-        <button type="submit" class="secondary-button">Adicionar</button>
-      </form>
-    </section>
-    ${status === "finished" ? `
-      <section class="ch-panel ch-reflection" style="--ch:${area.color}">
-        <h3 class="ch-h3">Como foi o desafio?</h3>
-        <p class="ch-muted">${stats.scheduledTotal ? `${stats.perfectDays} de ${stats.countedDays} dias cumpridos · ` : ""}${stats.hasWeekly ? `${stats.weeklyMet} de ${plural(stats.weeklyTotal, "semana", "semanas")} na meta · ` : ""}${stats.rate}% dos hábitos${stats.scheduledTotal ? ` · melhor sequência de ${plural(stats.bestStreak, "dia", "dias")}` : ""}${c.goals.length ? ` · ${c.goals.filter((g) => g.done).length} de ${plural(c.goals.length, "meta", "metas")}` : ""}.</p>
-        <textarea rows="4" maxlength="3000" data-ch-reflection="${escapeHtml(c.id)}" placeholder="O que mudou em você? O que quer levar daqui para frente?">${escapeHtml(c.reflection)}</textarea>
-      </section>` : ""}
-    ${noteList.length ? `
-      <section class="ch-panel" style="--ch:${area.color}">
-        <h3 class="ch-h3">Diário <small>${plural(noteList.length, "anotação", "anotações")}</small></h3>
-        <ul class="ch-notes">${noteList.map((d) => `<li><button type="button" class="ch-note-day" data-ch="day" data-day="${d}">${escapeHtml(formatShortDate(d))}</button><p>${escapeHtml(c.notes[d])}</p></li>`).join("")}</ul>
-      </section>` : ""}
-    <div class="ch-footer">
-      <button type="button" class="secondary-button" data-ch="edit" data-id="${escapeHtml(c.id)}">Editar</button>
-      <button type="button" class="secondary-button" data-ch="repeat" data-id="${escapeHtml(c.id)}">${status === "finished" ? "Fazer de novo" : "Duplicar"}</button>
-      ${status === "active" ? `<button type="button" class="secondary-button" data-ch="end" data-id="${escapeHtml(c.id)}">Encerrar hoje</button>` : ""}
-      ${c.endedAt && c.endedAt < c.end && c.end >= iso ? `<button type="button" class="secondary-button" data-ch="resume" data-id="${escapeHtml(c.id)}">Retomar</button>` : ""}
-    </div>`;
-}
-
-// ---- Modal ----
-function challengeRowHtml(kind, item) {
-  const freq = CHALLENGE_FREQS.includes(item.freq) ? item.freq : "daily";
-  const days = Array.isArray(item.days) ? item.days : [];
-  const rowId = escapeHtml(item.id || makeId());
-  return `<div class="ch-form-row${kind === "habit" ? " with-freq" : ""}" data-row-id="${rowId}" data-freq="${freq}">
-    <input class="ch-row-input" maxlength="${kind === "goal" ? 120 : 80}" placeholder="${kind === "goal" ? "Ex.: correr 5 km sem parar" : "Ex.: ler 10 páginas"}" value="${escapeHtml(item.title || "")}" aria-label="${kind === "goal" ? "Meta" : "Hábito"}" />
-    <button type="button" class="icon-button ch-row-del" aria-label="Remover">×</button>
-    ${kind === "habit" ? `<div class="ch-freq-row">
-      <select class="ch-freq" aria-label="Com que frequência">
-        <option value="daily"${freq === "daily" ? " selected" : ""}>Todo dia</option>
-        <option value="weekdays"${freq === "weekdays" ? " selected" : ""}>Em dias certos</option>
-        <option value="weekly"${freq === "weekly" ? " selected" : ""}>Vezes por semana</option>
-      </select>
-      <div class="ch-freq-days">${[1, 2, 3, 4, 5, 6, 0].map((d) => `<label class="ch-daychk sm"><input type="checkbox" value="${d}" ${days.includes(d) ? "checked" : ""} /><span>${CHALLENGE_WEEKDAYS[d].slice(0, 1)}</span></label>`).join("")}</div>
-      <label class="ch-freq-times">
-        <input type="number" class="ch-times" min="1" max="7" inputmode="numeric" value="${Number(item.times) > 0 ? Number(item.times) : 3}" aria-label="Vezes por semana" /> <span>× por semana</span>
-      </label>
-    </div>` : ""}
-  </div>`;
-}
-function readChallengeRows(container) {
-  return [...container.querySelectorAll(".ch-form-row")].map((row) => {
-    const select = row.querySelector(".ch-freq");
-    const freq = select ? select.value : "daily";
-    const days = [...row.querySelectorAll(".ch-freq-days input:checked")].map((i) => Number(i.value));
-    return {
-      id: row.dataset.rowId,
-      title: row.querySelector(".ch-row-input").value.trim(),
-      ...(select ? { freq: freq === "weekdays" && !days.length ? "daily" : freq, days, times: Number(row.querySelector(".ch-times").value) || 1 } : {})
-    };
-  }).filter((r) => r.title);
-}
-function updateChallengeEndHint() {
-  const f = $("#challengeForm");
-  if (!f) return;
-  const start = f.elements.namedItem("start").value;
-  const days = Math.round(Number(f.elements.namedItem("days").value));
-  const hint = $("#challengeEndHint");
-  $$("#challengeLengths [data-len]").forEach((b) => b.classList.toggle("active", Number(b.dataset.len) === days));
-  if (!hint) return;
-  hint.textContent = start && days >= 1 && days <= CHALLENGE_MAX_DAYS ? `Termina em ${formatFullDate(challengeAddDays(start, days - 1))}` : `De 1 a ${CHALLENGE_MAX_DAYS} dias`;
-}
-function openChallengeModal(challenge, template) {
-  const f = $("#challengeForm");
-  if (!f) return;
-  challengeEditingId = challenge ? challenge.id : null;
-  const src = challenge || template || {};
-  $("#challengeModalTitle").textContent = challenge ? "Editar desafio" : "Novo desafio";
-  f.elements.namedItem("title").value = src.title || "";
-  f.elements.namedItem("area").innerHTML = CHALLENGE_AREAS.map((a) => `<option value="${a.key}"${a.key === (src.area || "geral") ? " selected" : ""}>${a.icon} ${escapeHtml(a.label)}</option>`).join("");
-  f.elements.namedItem("start").value = challenge ? challenge.start : today();
-  f.elements.namedItem("days").value = challenge ? challengeDaysBetween(challenge.start, challenge.end) + 1 : src.days || 30;
-  f.elements.namedItem("why").value = src.why || "";
-  f.elements.namedItem("reminder").value = challenge ? challenge.reminder : "";
-  const weekdays = src.weekdays || [0, 1, 2, 3, 4, 5, 6];
-  $("#challengeWeekdays").innerHTML = [1, 2, 3, 4, 5, 6, 0].map((d) => `<label class="ch-daychk"><input type="checkbox" value="${d}" ${weekdays.includes(d) ? "checked" : ""} /><span>${CHALLENGE_WEEKDAYS[d]}</span></label>`).join("");
-  $("#challengeLengths").innerHTML = CHALLENGE_LENGTHS.map((n) => `<button type="button" class="ch-len" data-len="${n}">${n} dias</button>`).join("");
-  const habits = challenge ? challenge.habits : (src.habits || []).map((h) => (typeof h === "string" ? { id: makeId(), title: h } : { id: makeId(), ...h }));
-  const goals = challenge ? challenge.goals : (src.goals || []).map((title) => ({ id: makeId(), title }));
-  $("#challengeHabits").innerHTML = (habits.length ? habits : [{ id: makeId(), title: "" }]).map((h) => challengeRowHtml("habit", h)).join("");
-  $("#challengeGoals").innerHTML = goals.map((g) => challengeRowHtml("goal", g)).join("");
-  $("#challengeDelete").classList.toggle("hidden", !challenge);
-  updateChallengeEndHint();
-  $("#challengeBackdrop").classList.remove("hidden");
-  setTimeout(() => f.elements.namedItem("title").focus(), 30);
-}
-function closeChallengeModal() {
-  $("#challengeBackdrop")?.classList.add("hidden");
-  challengeEditingId = null;
-}
-function submitChallenge(event) {
-  event.preventDefault();
-  const f = event.currentTarget;
-  const title = f.elements.namedItem("title").value.trim();
-  const start = f.elements.namedItem("start").value;
-  const days = Math.round(Number(f.elements.namedItem("days").value));
-  const habits = readChallengeRows($("#challengeHabits"));
-  const weekdays = [...$("#challengeWeekdays").querySelectorAll("input:checked")].map((i) => Number(i.value));
-  if (!title || !start) return;
-  if (!(days >= 1 && days <= CHALLENGE_MAX_DAYS)) { showToast(`A duração vai de 1 a ${CHALLENGE_MAX_DAYS} dias.`); return; }
-  if (!habits.length) { showToast("Coloque pelo menos um hábito para cumprir nos dias do desafio."); return; }
-  if (!weekdays.length) { showToast("Escolha pelo menos um dia da semana."); return; }
-  const existing = challengeState.find((c) => c.id === challengeEditingId);
-  const goals = readChallengeRows($("#challengeGoals")).map((g) => ({ ...g, done: Boolean(existing && existing.goals.find((x) => x.id === g.id)?.done) }));
-  const data = {
-    title,
-    area: f.elements.namedItem("area").value,
-    start,
-    end: challengeAddDays(start, days - 1),
-    weekdays,
-    habits,
-    goals,
-    why: f.elements.namedItem("why").value.trim(),
-    reminder: f.elements.namedItem("reminder").value
-  };
-  if (existing) {
-    Object.assign(existing, data);
-    if (existing.endedAt && existing.endedAt >= existing.end) existing.endedAt = "";
-  } else {
-    const created = { id: makeId(), createdAt: Date.now(), log: {}, notes: {}, reflection: "", endedAt: "", ...data };
-    challengeState.push(created);
-    challengeOpenId = created.id;
-  }
-  saveChallenges();
-  closeChallengeModal();
-  challengeSelectedDay = null;
-  renderChallenges();
-  showToast(existing ? "Desafio atualizado." : start > today() ? `Desafio marcado para começar em ${formatShortDate(start)}.` : "Desafio começou! Bora 💜");
-}
-function deleteChallenge() {
-  const c = challengeState.find((x) => x.id === challengeEditingId);
-  if (!c || !confirm(`Excluir o desafio "${c.title}"? As marcações e o diário dele somem junto.`)) return;
-  challengeState = challengeState.filter((x) => x.id !== c.id);
-  if (challengeOpenId === c.id) challengeOpenId = null;
-  saveChallenges();
-  closeChallengeModal();
-  renderChallenges();
-}
-
-// Lembrete diário no horário escolhido, nos dias do desafio em que ainda falta
-// algo (o de hoje sai da lista quando o dia é cumprido).
-function buildChallengePushReminders(now) {
-  const items = [];
-  challengeState.forEach((c) => {
-    if (!c.reminder) return;
-    const [hh, mm] = c.reminder.split(":").map(Number);
-    for (let i = 0; i < 7; i++) {
-      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
-      const iso = toIsoDate(day);
-      if (challengeStatus(c, iso) !== "active" || !challengeOnDay(c, iso)) continue;
-      const fireAt = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hh, mm);
-      if (fireAt.getTime() <= now.getTime()) continue;
-      const missing = challengeDueHabits(c, iso).filter((h) => !(c.log[iso] || {})[h.id]).map((h) => h.title)
-        .concat(challengeWeeklyPending(c, iso, false).map((h) => `${h.title} (${challengeWeeklyDone(c, h, iso)}/${challengeWeeklyTarget(c, h, iso)} na semana)`));
-      if (!missing.length) continue;
-      items.push({
-        taskId: `challenge-${c.id}-${iso}`,
-        title: `${challengeArea(c.area).icon} ${c.title}`,
-        body: "Falta: " + missing.slice(0, 3).join(" · ") + (missing.length > 3 ? "…" : ""),
-        fireAt
-      });
-    }
-  });
-  return items;
-}
-
-function openChallengeView(id) {
-  currentView = "challenges";
-  challengeOpenId = id || null;
-  challengeSelectedDay = null;
-  render();
-}
-
-function initChallenges() {
-  const wrap = $("#challengeSection");
-  if (!wrap) return;
-  wrap.addEventListener("click", (event) => {
-    const btn = event.target.closest("[data-ch]");
-    if (!btn) return;
-    const action = btn.dataset.ch;
-    const c = challengeState.find((x) => x.id === (btn.dataset.id || challengeOpenId));
-    if (action === "new") return openChallengeModal(null);
-    if (action === "template") return openChallengeModal(null, CHALLENGE_TEMPLATES[Number(btn.dataset.index)]);
-    if (action === "back") { challengeOpenId = null; return renderChallenges(); }
-    if (action === "open" && c) { challengeOpenId = c.id; challengeSelectedDay = null; renderChallenges(); window.scrollTo?.({ top: 0 }); return; }
-    if (!c) return;
-    if (action === "toggle") { toggleChallengeHabit(c, btn.dataset.day, btn.dataset.habit); return renderChallenges(); }
-    if (action === "day") { challengeSelectedDay = btn.dataset.day; return renderChallenges(); }
-    if (action === "edit") return openChallengeModal(c);
-    if (action === "goal") {
-      const g = c.goals.find((x) => x.id === btn.dataset.goal);
-      if (!g) return;
-      g.done = !g.done;
-      saveChallenges();
-      if (g.done) showToast("Meta alcançada! 🎉");
-      return renderChallenges();
-    }
-    if (action === "goal-del") {
-      c.goals = c.goals.filter((x) => x.id !== btn.dataset.goal);
-      saveChallenges();
-      return renderChallenges();
-    }
-    if (action === "end") {
-      if (!confirm(`Encerrar "${c.title}" hoje? O que foi marcado fica guardado e você pode escrever como foi.`)) return;
-      c.endedAt = today();
-      // Encerrar hoje conta hoje como último dia; sem nada marcado, termina ontem.
-      if (!Object.keys(c.log[c.endedAt] || {}).length && c.endedAt > c.start) c.endedAt = challengeAddDays(c.endedAt, -1);
-      saveChallenges();
-      return renderChallenges();
-    }
-    if (action === "resume") {
-      c.endedAt = "";
-      saveChallenges();
-      return renderChallenges();
-    }
-    if (action === "repeat") {
-      const length = challengeDaysBetween(c.start, c.end) + 1;
-      return openChallengeModal(null, { title: c.title, area: c.area, days: length, weekdays: c.weekdays, why: c.why, habits: c.habits.map((h) => ({ title: h.title, freq: h.freq, days: h.days, times: h.times })), goals: c.goals.map((g) => g.title) });
-    }
-  });
-  // Diário e reflexão: salvam ao sair do campo (sem redesenhar enquanto digita).
-  wrap.addEventListener("change", (event) => {
-    const el = event.target;
-    if (el.dataset.chNote) {
-      const c = challengeState.find((x) => x.id === el.dataset.chNote);
-      if (!c) return;
-      const text = el.value.trim();
-      if (text) c.notes[el.dataset.day] = text; else delete c.notes[el.dataset.day];
-      saveChallenges();
-      // Sem redesenhar: o change vem do blur, e trocar a tela aqui engoliria o
-      // toque que a pessoa acabou de dar em outro dia ou botão.
-      $$(`#challengeSection .ch-cell[data-day="${el.dataset.day}"]`).forEach((cell) => cell.classList.toggle("noted", Boolean(text)));
-      showToast("Anotação guardada.");
-    } else if (el.dataset.chReflection) {
-      const c = challengeState.find((x) => x.id === el.dataset.chReflection);
-      if (!c) return;
-      c.reflection = el.value.trim();
-      saveChallenges();
-      showToast("Reflexão guardada.");
-    }
-  });
-  wrap.addEventListener("submit", (event) => {
-    const form = event.target.closest("[data-ch-goal-form]");
-    if (!form) return;
-    event.preventDefault();
-    const c = challengeState.find((x) => x.id === form.dataset.chGoalForm);
-    const title = form.elements.namedItem("goal").value.trim();
-    if (!c || !title) return;
-    c.goals.push({ id: makeId(), title, done: false });
-    saveChallenges();
-    renderChallenges();
-    $("#challengeSection [data-ch-goal-form] input")?.focus();
-  });
-
-  const f = $("#challengeForm");
-  f?.addEventListener("submit", submitChallenge);
-  f?.addEventListener("input", (event) => { if (["start", "days"].includes(event.target.name)) updateChallengeEndHint(); });
-  $("#challengeLengths")?.addEventListener("click", (event) => {
-    const b = event.target.closest("[data-len]");
-    if (!b) return;
-    f.elements.namedItem("days").value = b.dataset.len;
-    updateChallengeEndHint();
-  });
-  const bindRows = (containerId, addId, kind) => {
-    $(addId)?.addEventListener("click", () => {
-      $(containerId).insertAdjacentHTML("beforeend", challengeRowHtml(kind, { id: makeId(), title: "" }));
-      $(containerId).lastElementChild.querySelector("input").focus();
-    });
-    $(containerId)?.addEventListener("click", (event) => {
-      const del = event.target.closest(".ch-row-del");
-      if (del) del.closest(".ch-form-row").remove();
-    });
-  };
-  $("#challengeHabits")?.addEventListener("change", (event) => {
-    const select = event.target.closest(".ch-freq");
-    if (select) select.closest(".ch-form-row").dataset.freq = select.value;
-  });
-  bindRows("#challengeHabits", "#challengeAddHabit", "habit");
-  bindRows("#challengeGoals", "#challengeAddGoal", "goal");
-  $("#challengeClose")?.addEventListener("click", closeChallengeModal);
-  $("#challengeCancel")?.addEventListener("click", closeChallengeModal);
-  $("#challengeDelete")?.addEventListener("click", deleteChallenge);
-  $("#challengeBackdrop")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) closeChallengeModal(); });
+// "Recomeçar Estudos do zero": apaga assuntos, julgados, revisões, provas,
+// editais, planos e notas (os dois documentos, 4 e 6). Os editais prontos
+// continuam no app; o backup diário guarda a cópia anterior por 30 dias.
+function resetStudies() {
+  const reminder = studiesState.reviewReminderTime;
+  studiesState = { ...defaultStudiesState(), reviewReminderTime: reminder };
+  studyLibState = defaultStudyLibState();
+  saveStudies();
+  saveStudyLib();
 }
 /* ============================= SENHAS (cofre) ============================= */
 // Criptografia de ponta a ponta. Cada senha é cifrada NESTE aparelho com uma
@@ -4331,6 +3462,12 @@ function formatShortDate(dateStr) {
   if (isNaN(d)) return dateStr;
   return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(d).replace(".", "");
 }
+function formatMinutes(total) {
+  const h = Math.floor(total / 60);
+  const m = Math.round(total % 60);
+  return h ? `${h}h${m ? String(m).padStart(2, "0") : ""}` : `${m} min`;
+}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function fileToDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -4340,20 +3477,21 @@ function fileToDataUrl(file) {
   });
 }
 /* ============================= ESTUDOS ============================= */
-let studiesTaskFilter = "all";
-let studiesSubjectFilter = null;
 let studiesSearchQuery = "";
 
-// ---- Busca nas tarefas de estudo ----
+// ---- Busca nas atividades de estudo ----
 // Ignora maiúsculas e acentos ("revisao" encontra "Revisão").
 function normalizeSearchText(text) {
   return String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 }
 function studyTaskMatches(task, query) {
+  const j = task.kind === "juris" ? jurisOf(task) : null;
   const haystack = [
     task.title,
     task.subject ? studiesSubjectName(task.subject) : "",
-    ...STUDY_STAGE_KEYS.flatMap((k) => (task.stages[k] || []).map((i) => i.text))
+    task.notes,
+    ...STUDY_STAGE_KEYS.flatMap((k) => (task.stages[k] || []).map((i) => i.text)),
+    ...(j ? [j.type, j.organ, j.thesis, j.notes, ...j.keywords] : [])
   ].map(normalizeSearchText).join("\n");
   // Todas as palavras precisam aparecer (em qualquer ordem).
   return query.split(/\s+/).filter(Boolean).every((word) => haystack.includes(word));
@@ -4384,23 +3522,40 @@ function highlightSearch(text, query) {
   return html + (open ? "</mark>" : "");
 }
 
-// ---- Excluir tarefas de estudo ----
+// ---- Excluir um assunto (e as revisões dele) ----
 function deleteStudyTask(id) {
   const task = studiesState.tasks.find((t) => t.id === id);
   if (!task) return false;
-  if (!confirm(`Excluir a tarefa de estudo "${task.title}"? Não dá para desfazer.`)) return false;
+  if (task.kind === "juris") return deleteJurisTask(task);
+  if (!confirm(`Excluir o assunto "${task.title}" e as revisões dele? Não dá para desfazer.`)) return false;
   studiesState.tasks = studiesState.tasks.filter((t) => t.id !== id);
+  if (task.reviewTopicId) studiesState.reviewTopics = studiesState.reviewTopics.filter((r) => r.id !== task.reviewTopicId);
   saveStudies();
-  renderStudies();
-  renderCalendar();
-  showToast("Tarefa de estudo excluída");
+  studyRerender();
+  showToast("Assunto excluído");
   return true;
 }
-// ==================== Estudos · Jurisprudência ====================
-const jurisFilters = { query: "", court: "", type: "", subject: "", status: "", favorites: false, training: false };
-const jurisRevealed = new Set();
-let jurisEditingId = null;
+// ==================== Estudos · Julgados ====================
+// Um julgado é uma atividade de estudo como o assunto: fica em
+// studiesState.tasks com kind "juris", tem uma etapa só (Leitura: ler e
+// escrever a tese com suas palavras) e, ao concluir, as revisões de 1, 7, 15,
+// 30 e 60 dias. Os dados do julgado (tribunal, número, tese, notas...) ficam
+// em studyLibState.jurisprudence, ligados pelo jurisId: teses longas não
+// pesam no documento de Estudos (limite de 1 MB por documento).
+//
+// A revisão do julgado é em modo cartão: aparece a referência, a pessoa tenta
+// lembrar a tese, vira o cartão e diz como foi. "Não lembrei" recomeça as
+// revisões do R1.
+const JURIS_READ_ITEM = "Ler o julgado e escrever a tese com suas palavras";
+let jurisEditingTaskId = null;
+let jurisCard = null; // { taskId, topicId, stageIndex }
 
+function jurisOf(task) {
+  return task && task.jurisId ? studyLibState.jurisprudence.find((j) => j.id === task.jurisId) || null : null;
+}
+function jurisRef(j) {
+  return [j.court, j.reference].filter(Boolean).join(" · ") || j.type || "Julgado";
+}
 function jurisSubjects() {
   const names = new Set(studiesState.subjects.map((s) => s.name));
   studyLibState.jurisprudence.forEach((j) => { if (j.subject) names.add(j.subject); });
@@ -4411,260 +3566,186 @@ function jurisCourts() {
   studyLibState.jurisprudence.forEach((j) => { if (j.court) courts.add(j.court); });
   return [...courts];
 }
-function jurisMatches(j, query) {
-  const haystack = [j.court, j.type, j.reference, j.organ, j.subject, j.thesis, j.notes, ...j.keywords].map(normalizeSearchText).join("\n");
-  return query.split(/\s+/).filter(Boolean).every((word) => haystack.includes(word));
-}
-function reviewTopicExists(id) {
-  return Boolean(id) && studiesState.reviewTopics.some((t) => t.id === id);
-}
-
-function renderJurisPanel() {
-  const panel = $("#studiesPanelJuris");
-  if (!panel) return;
-  const all = studyLibState.jurisprudence;
-  const query = normalizeSearchText(jurisFilters.query);
-  let list = all.filter((j) =>
-    (!jurisFilters.court || j.court === jurisFilters.court) &&
-    (!jurisFilters.type || j.type === jurisFilters.type) &&
-    (!jurisFilters.subject || j.subject === jurisFilters.subject) &&
-    (!jurisFilters.status || j.status === jurisFilters.status) &&
-    (!jurisFilters.favorites || j.favorite) &&
-    (!query || jurisMatches(j, query)));
-  list.sort((a, b) => Number(b.favorite) - Number(a.favorite) || (b.date || "").localeCompare(a.date || "") || b.createdAt - a.createdAt);
-  const counts = Object.fromEntries(JURIS_STATUSES.map(([key]) => [key, all.filter((j) => j.status === key).length]));
-  const option = (value, label, selected) => `<option value="${escapeHtml(value)}"${selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
-  const usedCourts = jurisCourts().filter((c) => all.some((j) => j.court === c));
-
-  // A barra de filtros só é criada uma vez, para não roubar o foco da busca.
-  if (!panel.querySelector(".juris-toolbar")) {
-    panel.innerHTML = `
-      <div class="studies-top">
-        <div class="studies-brand">
-          <span class="studies-r lg">⚖</span>
-          <div>
-            <h2>Jurisprudência</h2>
-            <p>Súmulas, temas e julgados que você precisa saber, com busca, treino e revisão espaçada.</p>
-          </div>
-        </div>
-        <div class="studies-top-actions">
-          <button type="button" class="new-month-btn" data-juris="new">＋ Julgado</button>
-        </div>
-      </div>
-      <div class="juris-stats" id="jurisStats"></div>
-      <div class="juris-toolbar">
-        <label class="studies-search" for="jurisSearchInput">
-          <svg class="studies-search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <input id="jurisSearchInput" type="search" placeholder="Buscar por número, tese, palavra-chave..." autocomplete="off" aria-label="Buscar jurisprudência" />
-        </label>
-        <div class="juris-filters" id="jurisFilterSelects"></div>
-      </div>
-      <div class="juris-list" id="jurisList"></div>`;
-    $("#jurisSearchInput").value = jurisFilters.query;
-  }
-
-  $("#jurisStats").innerHTML = `
-    <span><b>${all.length}</b> ${all.length === 1 ? "julgado" : "julgados"}</span>
-    ${JURIS_STATUSES.map(([key, label]) => `<button type="button" class="juris-stat-chip${jurisFilters.status === key ? " active" : ""}" data-juris-status-filter="${key}"><b>${counts[key]}</b> ${escapeHtml(label.toLowerCase())}</button>`).join("")}
-    <button type="button" class="juris-stat-chip${jurisFilters.favorites ? " active" : ""}" data-juris="toggle-favorites">★ favoritos</button>
-    <label class="juris-training"><input type="checkbox" data-juris="training" ${jurisFilters.training ? "checked" : ""} /> Modo treino</label>`;
-
-  $("#jurisFilterSelects").innerHTML = `
-    <select data-juris-filter="court" aria-label="Tribunal">${option("", "Todos os tribunais", !jurisFilters.court)}${usedCourts.map((c) => option(c, c, jurisFilters.court === c)).join("")}</select>
-    <select data-juris-filter="type" aria-label="Tipo">${option("", "Todos os tipos", !jurisFilters.type)}${JURIS_TYPES.filter((t) => all.some((j) => j.type === t)).map((t) => option(t, t, jurisFilters.type === t)).join("")}</select>
-    <select data-juris-filter="subject" aria-label="Matéria">${option("", "Todas as matérias", !jurisFilters.subject)}${jurisSubjects().filter((s) => all.some((j) => j.subject === s)).map((s) => option(s, s, jurisFilters.subject === s)).join("")}</select>
-    ${jurisFilters.court || jurisFilters.type || jurisFilters.subject || jurisFilters.status || jurisFilters.favorites || jurisFilters.query ? `<button type="button" class="juris-clear" data-juris="clear-filters">Limpar filtros</button>` : ""}`;
-
-  const listEl = $("#jurisList");
-  if (!all.length) {
-    listEl.innerHTML = `<div class="empty-state"><span>⚖</span><h3>Nenhum julgado cadastrado</h3><p>Cadastre súmulas, temas de repercussão geral e repetitivos para estudar e revisar.</p></div>`;
-    return;
-  }
-  if (!list.length) {
-    listEl.innerHTML = `<div class="empty-state"><span>🔍</span><h3>Nada encontrado</h3><p>Nenhum julgado com esses filtros. Limpe os filtros ou mude a busca.</p></div>`;
-    return;
-  }
-  const dateFmt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
-  listEl.innerHTML = `<p class="juris-result-count">${list.length === all.length ? "" : `${list.length} de ${all.length}`}</p>` + list.map((j) => {
-    const hidden = jurisFilters.training && !jurisRevealed.has(j.id);
-    const inReview = reviewTopicExists(j.reviewTopicId);
-    return `
-    <article class="juris-card status-${j.status}" data-juris-id="${escapeHtml(j.id)}">
-      <header class="juris-card-head">
-        <div class="juris-ident">
-          ${j.court ? `<span class="juris-court">${escapeHtml(j.court)}</span>` : ""}
-          <span class="juris-type">${escapeHtml(j.type)}</span>
-          <h3>${highlightSearch(j.reference || "Sem identificação", query)}</h3>
-        </div>
-        <button type="button" class="juris-fav${j.favorite ? " on" : ""}" data-juris="favorite" aria-pressed="${j.favorite}" aria-label="${j.favorite ? "Tirar dos favoritos" : "Marcar como favorito"}">★</button>
-      </header>
-      <p class="juris-meta">${[j.subject ? highlightSearch(j.subject, query) : "", j.organ ? escapeHtml(j.organ) : "", j.date ? escapeHtml(dateFmt.format(dateOfIsoSafe(j.date))) : ""].filter(Boolean).join(" · ")}</p>
-      ${hidden
-        ? `<button type="button" class="juris-reveal" data-juris="reveal">Mostrar a tese</button>`
-        : `<p class="juris-thesis">${highlightSearch(j.thesis, query)}</p>
-           ${jurisFilters.training ? `<div class="juris-train-actions"><span>Você sabia?</span><button type="button" class="secondary-button" data-juris="knew">Sabia ✓</button><button type="button" class="secondary-button" data-juris="didnt">Não sabia</button></div>` : ""}`}
-      ${!hidden && j.notes ? `<p class="juris-notes"><b>Minhas notas:</b> ${highlightSearch(j.notes, query)}</p>` : ""}
-      ${j.keywords.length ? `<div class="juris-tags">${j.keywords.map((k) => `<button type="button" class="juris-tag" data-juris-tag="${escapeHtml(k)}">#${highlightSearch(k, query)}</button>`).join("")}</div>` : ""}
-      <footer class="juris-card-foot">
-        <div class="juris-status" role="group" aria-label="Situação do estudo">
-          ${JURIS_STATUSES.map(([key, label]) => `<button type="button" data-juris-status="${key}" aria-pressed="${j.status === key}">${escapeHtml(label)}</button>`).join("")}
-        </div>
-        <div class="juris-actions">
-          ${j.link ? `<a href="${escapeHtml(j.link)}" target="_blank" rel="noopener">Inteiro teor</a>` : ""}
-          <button type="button" class="juris-link" data-juris="review">${inReview ? "🔁 Na revisão" : "🔁 Revisão espaçada"}</button>
-          <button type="button" class="juris-link" data-juris="edit">Editar</button>
-          <button type="button" class="study-delete-button" data-juris="delete" aria-label="Excluir julgado" title="Excluir"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        </div>
-      </footer>
-    </article>`;
-  }).join("");
-}
 function dateOfIsoSafe(iso) {
   const [y, m, d] = String(iso).split("-").map(Number);
   return new Date(y, (m || 1) - 1, d || 1);
 }
 
-function openJurisModal(item) {
-  jurisEditingId = item ? item.id : null;
+// ---- Cadastro ----
+function openJurisModal(task, preset = {}) {
   const f = $("#jurisForm");
   if (!f) return;
+  const item = jurisOf(task);
+  jurisEditingTaskId = task ? task.id : null;
   const field = (name) => f.elements.namedItem(name);
-  $("#jurisModalTitle").textContent = item ? "Editar julgado" : "Novo julgado";
+  $("#jurisModalTitle").textContent = task ? "Editar julgado" : "Novo julgado";
   $("#jurisCourtOptions").innerHTML = jurisCourts().map((c) => `<option value="${escapeHtml(c)}"></option>`).join("");
   $("#jurisSubjectOptions").innerHTML = jurisSubjects().map((s) => `<option value="${escapeHtml(s)}"></option>`).join("");
-  field("court").value = item ? item.court : (jurisFilters.court || "");
-  field("type").value = item ? item.type : (jurisFilters.type || "Súmula");
+  field("court").value = item ? item.court : "";
+  field("type").value = item ? item.type : "Súmula";
   field("reference").value = item ? item.reference : "";
   field("organ").value = item ? item.organ : "";
   field("date").value = item ? item.date : "";
-  field("subject").value = item ? item.subject : (jurisFilters.subject || "");
+  field("subject").value = item ? item.subject : (preset.subject || "");
   field("thesis").value = item ? item.thesis : "";
   field("keywords").value = item ? item.keywords.join(", ") : "";
   field("link").value = item ? item.link : "";
   field("notes").value = item ? item.notes : "";
-  field("status").value = item ? item.status : "estudar";
-  $("#jurisDeleteBtn").classList.toggle("hidden", !item);
+  fillJurisExamSelect(task, preset.examId);
+  $("#jurisDeleteBtn").classList.toggle("hidden", !task);
   $("#jurisBackdrop").classList.remove("hidden");
   setTimeout(() => field("court").focus(), 30);
 }
+function fillJurisExamSelect(task, presetExamId) {
+  const select = $("#jurisExamSelect");
+  if (!select) return;
+  const exams = studyGroupExams();
+  select.innerHTML = `<option value="">Nenhuma</option>` + exams.map((e) => `<option value="${escapeHtml(e.id)}">${escapeHtml(studyExamFullName(e))}</option>`).join("");
+  const current = task ? task.examId : presetExamId || "";
+  select.value = current && exams.some((e) => e.id === current) ? current : "";
+}
 function closeJurisModal() {
   $("#jurisBackdrop")?.classList.add("hidden");
-  jurisEditingId = null;
+  jurisEditingTaskId = null;
 }
 function submitJuris(event) {
   event.preventDefault();
   const f = event.currentTarget;
   const value = (name) => String(f.elements.namedItem(name).value || "").trim();
+  const court = value("court");
   const data = {
-    court: value("court").toUpperCase().length <= 5 ? value("court").toUpperCase() : value("court"),
+    court: court.length <= 5 ? court.toUpperCase() : court,
     type: value("type"), reference: value("reference"), organ: value("organ"), date: value("date"),
     subject: value("subject"), thesis: value("thesis"),
     keywords: value("keywords").split(/[,;\n]+/).map((k) => k.trim().replace(/^#/, "")).filter(Boolean),
-    link: value("link"), notes: value("notes"), status: value("status")
+    link: value("link"), notes: value("notes")
   };
   if (!data.reference && !data.thesis) { alert("Informe ao menos a identificação ou a tese."); return; }
-  const existing = studyLibState.jurisprudence.find((j) => j.id === jurisEditingId);
-  if (existing) Object.assign(existing, data);
-  else studyLibState.jurisprudence.unshift({ id: makeId(), favorite: false, reviewTopicId: "", createdAt: Date.now(), ...data });
+  const examId = value("examId") || "none";
+  const task = studiesState.tasks.find((t) => t.id === jurisEditingTaskId);
+  let item = jurisOf(task);
+  if (item) Object.assign(item, data);
+  else {
+    item = { id: makeId(), favorite: false, status: "estudar", reviewTopicId: "", createdAt: Date.now(), ...data };
+    studyLibState.jurisprudence.unshift(item);
+  }
+  const subjectId = data.subject ? ensureStudySubject(data.subject) : "";
+  if (task) {
+    task.title = jurisRef(item);
+    task.subject = subjectId;
+    task.examId = examId;
+    task.jurisId = item.id;
+    const topic = studyTaskReviewTopic(task);
+    if (topic) { topic.title = task.title; topic.subject = data.subject || "Jurisprudência"; }
+  } else {
+    studiesState.tasks.push({
+      id: makeId(), kind: "juris", jurisId: item.id, title: jurisRef(item), subject: subjectId, examId,
+      date: today(), done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", notes: "", questions: [], errors: [],
+      stages: { conhecimento: [{ text: JURIS_READ_ITEM, done: false }], reconhecimento: [], solidificacao: [] }
+    });
+  }
   studyLibState = normalizeStudyLib(studyLibState);
   saveStudyLib();
+  saveStudies();
   closeJurisModal();
-  renderJurisPanel();
-  showToast(existing ? "Julgado atualizado" : "Julgado cadastrado");
+  studyRerender();
+  showToast(task ? "Julgado atualizado" : "Julgado cadastrado. Marque a Leitura para começar as revisões.");
 }
-function deleteJuris(id) {
-  const item = studyLibState.jurisprudence.find((j) => j.id === id);
-  if (!item || !confirm(`Excluir "${[item.court, item.reference].filter(Boolean).join(" ") || "este julgado"}"? A revisão espaçada ligada a ele, se houver, continua.`)) return false;
-  studyLibState.jurisprudence = studyLibState.jurisprudence.filter((j) => j.id !== id);
+// Excluir o julgado tira a atividade, os dados dele e as revisões.
+function deleteJurisTask(task) {
+  if (!task || !confirm(`Excluir o julgado "${task.title}" e as revisões dele? Não dá para desfazer.`)) return false;
+  studiesState.tasks = studiesState.tasks.filter((t) => t.id !== task.id);
+  if (task.reviewTopicId) studiesState.reviewTopics = studiesState.reviewTopics.filter((r) => r.id !== task.reviewTopicId);
+  studyLibState.jurisprudence = studyLibState.jurisprudence.filter((j) => j.id !== task.jurisId);
   saveStudyLib();
-  renderJurisPanel();
+  saveStudies();
+  studyRerender();
   showToast("Julgado excluído");
   return true;
 }
-function addJurisToReview(item) {
-  if (reviewTopicExists(item.reviewTopicId)) {
-    setStudiesTab("reviews");
-    return;
+
+// ---- Revisão em modo cartão ----
+function openJurisCard(task, topic, stageIndex) {
+  const review = topic && topic.reviews[stageIndex];
+  if (!review) return;
+  const item = jurisOf(task);
+  jurisCard = { taskId: task.id, topicId: topic.id, stageIndex };
+  $("#jurisCardEyebrow").textContent = `Revisão ${review.stage} · ${studiesSubjectName(task.subject) || "Julgado"}`;
+  $("#jurisCardRef").textContent = item ? jurisRef(item) : task.title;
+  $("#jurisCardMeta").textContent = item ? [item.type, item.organ, item.date ? formatDate(item.date) : ""].filter(Boolean).join(" · ") : "";
+  $("#jurisCardThesis").textContent = (item && item.thesis) || "Sem tese cadastrada. Edite o julgado para escrever a tese.";
+  // Anotação do julgado e o que ficou marcado na última revisão difícil.
+  const flagged = topic.reviews.slice(0, stageIndex).reverse().find((r) => r.done && (r.grade === "medio" || r.grade === "mal") && r.notes);
+  const notes = [item && item.notes ? "Minhas notas: " + item.notes : "", flagged ? `Na ${flagged.stage}: ${flagged.notes}` : ""].filter(Boolean).join("\n");
+  const notesEl = $("#jurisCardNotes");
+  notesEl.textContent = notes;
+  notesEl.classList.toggle("hidden", !notes);
+  $("#jurisCardNote").value = "";
+  $$("#jurisCardBack input[name='jurisGrade']").forEach((r) => { r.checked = false; });
+  $("#jurisCardFront").classList.remove("hidden");
+  $("#jurisCardBack").classList.add("hidden");
+  $("#jurisCardBackdrop").classList.remove("hidden");
+  setTimeout(() => $("#jurisCardReveal")?.focus(), 30);
+}
+function closeJurisCard() {
+  $("#jurisCardBackdrop")?.classList.add("hidden");
+  jurisCard = null;
+}
+function revealJurisCard() {
+  $("#jurisCardFront").classList.add("hidden");
+  $("#jurisCardBack").classList.remove("hidden");
+}
+function saveJurisCard() {
+  if (!jurisCard) return;
+  const task = studiesState.tasks.find((t) => t.id === jurisCard.taskId);
+  const topic = studiesState.reviewTopics.find((t) => t.id === jurisCard.topicId);
+  const review = topic && topic.reviews[jurisCard.stageIndex];
+  if (!task || !review) return closeJurisCard();
+  const grade = $("#jurisCardBack input[name='jurisGrade']:checked")?.value || "";
+  if (!grade) { showToast("Escolha como foi: lembrei bem, mais ou menos ou não lembrei."); return; }
+  const note = $("#jurisCardNote").value.trim().slice(0, 400);
+  review.done = true;
+  review.completedAt = new Date().toISOString();
+  review.grade = grade;
+  review.notes = note;
+  if (grade === "mal") {
+    // Recomeça do R1 a partir de hoje. O que foi anotado vai para o caderno
+    // de erros do julgado (as revisões antigas somem com o novo ciclo).
+    if (note) task.errors = [...(task.errors || []), { date: today(), tag: `${review.stage} · não lembrei`, note }].slice(-50);
+    topic.studyDate = today();
+    topic.reviews = generateReviewSchedule(today(), STUDY_REVIEW_INTERVALS);
+    task.done = true;
   }
-  const studyDate = today();
-  const intervals = [1, 7, 15, 30, 60];
-  const topic = {
-    id: makeId(),
-    subject: item.subject || "Jurisprudência",
-    title: [item.court, item.reference].filter(Boolean).join(" · ") || item.thesis.slice(0, 80),
-    studyDate,
-    difficulty: "medium",
-    cycleModel: "classic",
-    customIntervals: intervals,
-    reviews: generateReviewSchedule(studyDate, intervals),
-    notes: item.thesis.slice(0, 1500),
-    createdAt: new Date().toISOString()
-  };
-  studiesState.reviewTopics.unshift(topic);
-  item.reviewTopicId = topic.id;
   saveStudies();
-  saveStudyLib();
-  renderJurisPanel();
-  showToast("Entrou na revisão espaçada: 1, 7, 15, 30 e 60 dias");
+  closeJurisCard();
+  studyRerender();
+  const next = topic.reviews.find((r) => !r.done);
+  showToast(grade === "mal"
+    ? "As revisões recomeçaram: R1 amanhã."
+    : next ? `Revisão concluída. Próxima: ${next.stage} em ${formatDate(next.dueDate)}.` : "Última revisão feita: julgado dominado! 🎉");
 }
 
 function initJurisPanel() {
-  const panel = $("#studiesPanelJuris");
-  if (!panel) return;
-  panel.addEventListener("input", (e) => {
-    if (e.target.id !== "jurisSearchInput") return;
-    jurisFilters.query = e.target.value;
-    renderJurisPanel();
-  });
-  panel.addEventListener("change", (e) => {
-    const el = e.target;
-    if (el.dataset.jurisFilter) { jurisFilters[el.dataset.jurisFilter] = el.value; renderJurisPanel(); }
-    if (el.dataset.juris === "training") { jurisFilters.training = el.checked; jurisRevealed.clear(); renderJurisPanel(); }
-  });
-  panel.addEventListener("click", (e) => {
-    const btn = e.target.closest("button");
-    if (!btn) return;
-    const card = btn.closest("[data-juris-id]");
-    const item = card ? studyLibState.jurisprudence.find((j) => j.id === card.dataset.jurisId) : null;
-    const action = btn.dataset.juris;
-    if (action === "new") return openJurisModal(null);
-    if (action === "toggle-favorites") { jurisFilters.favorites = !jurisFilters.favorites; return renderJurisPanel(); }
-    if (action === "clear-filters") {
-      Object.assign(jurisFilters, { query: "", court: "", type: "", subject: "", status: "", favorites: false });
-      const input = $("#jurisSearchInput"); if (input) input.value = "";
-      return renderJurisPanel();
-    }
-    if (btn.dataset.jurisStatusFilter) {
-      jurisFilters.status = jurisFilters.status === btn.dataset.jurisStatusFilter ? "" : btn.dataset.jurisStatusFilter;
-      return renderJurisPanel();
-    }
-    if (btn.dataset.jurisTag) {
-      jurisFilters.query = btn.dataset.jurisTag;
-      const input = $("#jurisSearchInput"); if (input) input.value = jurisFilters.query;
-      return renderJurisPanel();
-    }
-    if (!item) return;
-    if (btn.dataset.jurisStatus) { item.status = btn.dataset.jurisStatus; saveStudyLib(); return renderJurisPanel(); }
-    if (action === "favorite") { item.favorite = !item.favorite; saveStudyLib(); return renderJurisPanel(); }
-    if (action === "reveal") { jurisRevealed.add(item.id); return renderJurisPanel(); }
-    if (action === "knew" || action === "didnt") {
-      item.status = action === "knew" ? "dominado" : "revisar";
-      jurisRevealed.delete(item.id);
-      saveStudyLib();
-      renderJurisPanel();
-      return showToast(action === "knew" ? "Marcado como dominado" : "Marcado para revisar");
-    }
-    if (action === "review") return addJurisToReview(item);
-    if (action === "edit") return openJurisModal(item);
-    if (action === "delete") return deleteJuris(item.id);
-  });
+  $("#addJurisBtn")?.addEventListener("click", () => openJurisModal(null));
   $("#jurisForm")?.addEventListener("submit", submitJuris);
   $("#jurisClose")?.addEventListener("click", closeJurisModal);
   $("#jurisCancel")?.addEventListener("click", closeJurisModal);
-  $("#jurisDeleteBtn")?.addEventListener("click", () => { if (jurisEditingId && deleteJuris(jurisEditingId)) closeJurisModal(); });
+  $("#jurisDeleteBtn")?.addEventListener("click", () => {
+    const task = studiesState.tasks.find((t) => t.id === jurisEditingTaskId);
+    if (task && deleteJurisTask(task)) closeJurisModal();
+  });
   $("#jurisBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeJurisModal(); });
+  $("#jurisCardReveal")?.addEventListener("click", revealJurisCard);
+  $("#jurisCardSave")?.addEventListener("click", saveJurisCard);
+  $("#jurisCardBack")?.addEventListener("submit", (e) => { e.preventDefault(); saveJurisCard(); });
+  $("#jurisCardClose")?.addEventListener("click", closeJurisCard);
+  $("#jurisCardEdit")?.addEventListener("click", () => {
+    const task = jurisCard && studiesState.tasks.find((t) => t.id === jurisCard.taskId);
+    closeJurisCard();
+    if (task) openJurisModal(task);
+  });
+  $("#jurisCardBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeJurisCard(); });
 }
-
 // ==================== Estudos · Plano até a prova ====================
 // A partir de uma prova agendada com edital ligado, distribui os tópicos do
 // edital pelos dias de estudo que faltam (as tarefas ganham data e aparecem no
@@ -4800,7 +3881,7 @@ function studyPlanExamHtml(exam) {
       </div>
       <div class="exam-plan-bar"><span style="width:${pct}%"></span></div>
       <div class="exam-plan-actions">
-        <button type="button" class="exam-link" data-exam="plan-tasks">Ver tarefas</button>
+        <button type="button" class="exam-link" data-exam="plan-tasks">Ver assuntos do plano</button>
         ${s.behind ? `<button type="button" class="secondary-button" data-exam="plan-redo">Replanejar o que falta</button>` : `<button type="button" class="exam-link" data-exam="plan-redo">Replanejar</button>`}
         <button type="button" class="exam-link" data-exam="plan-remove">Desfazer plano</button>
       </div>
@@ -4869,7 +3950,7 @@ function handleStudyPlanExamAction(action, exam) {
   const plan = studyPlanFor(exam.id);
   if (action === "plan") return openStudyPlanModal(exam);
   if (!plan) return;
-  if (action === "plan-tasks") return setStudiesTab("tasks");
+  if (action === "plan-tasks") { actFilters.exam = exam.id; return setStudiesTab("activities"); }
   if (action === "plan-redo") {
     try {
       const r = replanStudyPlan(plan);
@@ -4974,12 +4055,28 @@ function clearExamTasks(exam) {
   return true;
 }
 
+// Atividades ligadas à prova, por fase da trilha.
+function examProgressHtml(exam) {
+  const rows = studiesState.tasks.filter((t) => studyTaskExamIds(t).includes(exam.id)).map((t) => {
+    const trail = studyTrail(t, studyTaskReviewTopic(t));
+    return studyActivityPhase(t, trail);
+  });
+  if (!rows.length) return "";
+  const count = (p) => rows.filter((x) => x === p).length;
+  const parts = [[count("start"), "a começar"], [count("stage"), "em etapas"], [count("review") + count("late"), "em revisão"], [count("mastered"), "concluídas"]].filter(([n]) => n);
+  const late = count("late");
+  return `<div class="exam-activities">
+      <span>📚 ${plural(rows.length, "atividade", "atividades")}: ${parts.map(([n, l]) => `${n} ${l}`).join(" · ")}${late ? ` · <b class="late">${plural(late, "revisão atrasada", "revisões atrasadas")}</b>` : ""}</span>
+      <button type="button" class="exam-link" data-exam="activities">Ver atividades</button>
+    </div>`;
+}
+
 function examDeleteButtonHtml(label) {
   return `<button type="button" class="study-delete-button" data-exam="delete" aria-label="${label}" title="Excluir"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
 }
 
 function renderExamsPanel() {
-  const panel = $("#studiesPanelExams");
+  const panel = $("#examsArea");
   if (!panel) return;
   const exams = studyLibState.exams;
   const upcoming = exams.filter((e) => e.status === "agendada").sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
@@ -5006,7 +4103,7 @@ function renderExamsPanel() {
         <span class="studies-r lg">✎</span>
         <div>
           <h2>Provas</h2>
-          <p>Agende provas, registre resultados de provas e simulados e veja onde estão os pontos fracos.</p>
+          <p>Agende as provas, ligue o edital, monte o plano até a data e registre simulados para ver onde estão os pontos fracos.</p>
         </div>
       </div>
       <div class="studies-top-actions">
@@ -5029,6 +4126,7 @@ function renderExamsPanel() {
               <small>${[e.board, e.date ? formatShortDateBR(e.date) + (e.time ? " às " + e.time : "") : "", e.place].filter(Boolean).map(escapeHtml).join(" · ")}</small>
               <span class="exam-when">${when}${e.editalId && editalName(e.editalId) ? ` · edital: <button type="button" class="exam-link" data-exam="open-edital">${escapeHtml(editalName(e.editalId))}</button>` : ""}</span>
               ${studyPlanExamHtml(e)}
+              ${examProgressHtml(e)}
             </div>
             <div class="exam-upcoming-actions">
               ${d !== null && d <= 0 ? `<button type="button" class="secondary-button" data-exam="register">Registrar resultado</button>` : ""}
@@ -5205,7 +4303,7 @@ function deleteExam(id) {
   return true;
 }
 function initExamsPanel() {
-  const panel = $("#studiesPanelExams");
+  const panel = $("#examsArea");
   panel?.addEventListener("click", (e) => {
     const btn = e.target.closest("button");
     if (!btn) return;
@@ -5223,7 +4321,11 @@ function initExamsPanel() {
     if (action === "open-edital") {
       setActiveEdital(exam.editalId);
       saveStudies();
-      return setStudiesTab("edital");
+      return setStudiesTab("exams", "edital");
+    }
+    if (action === "activities") {
+      actFilters.exam = exam.id;
+      return setStudiesTab("activities");
     }
   });
   const form = $("#examForm");
@@ -5258,20 +4360,21 @@ function buildExamReminders(now) {
   return items.filter((r) => r.fireAt.getTime() > now.getTime());
 }
 
-function deleteDoneStudyTasks() {
-  const done = studiesState.tasks.filter((t) => t.done && (!studiesSubjectFilter || t.subject === studiesSubjectFilter));
-  if (!done.length) return;
-  const scope = studiesSubjectFilter ? ` de ${studiesSubjectName(studiesSubjectFilter)}` : "";
-  if (!confirm(`Excluir ${done.length === 1 ? "a tarefa concluída" : `as ${done.length} tarefas concluídas`}${scope}? Não dá para desfazer.`)) return;
-  const ids = new Set(done.map((t) => t.id));
-  studiesState.tasks = studiesState.tasks.filter((t) => !ids.has(t.id));
-  saveStudies();
-  renderStudies();
-  renderCalendar();
-  showToast(done.length === 1 ? "1 tarefa excluída" : `${done.length} tarefas excluídas`);
-}
+// ==================== Estudos · Tela ====================
+// Quatro abas: Hoje (estudar), Atividades (organizar assuntos e julgados),
+// Provas (provas, progresso por matéria e editais) e Caderno (consultar teses,
+// erros e notas soltas). Os nomes antigos das abas ainda funcionam em
+// setStudiesTab (atalhos do ícone, botões antigos).
 let studiesTab = "today";
-let pomoInterval = null;
+let examsSub = "exams";
+let notebookSub = "theses";
+const actFilters = { kind: "", phase: "", exam: "" };
+const actClosedGroups = new Set();
+const STUDIES_TAB_ALIASES = {
+  tasks: ["activities"], juris: ["activities"], reviews: ["today"],
+  subjects: ["exams", "progress"], edital: ["exams", "edital"], notes: ["notebook", "notes"]
+};
+
 
 function studiesCountBadge() {
   return studiesState.tasks.filter((t) => !t.done).length;
@@ -5287,272 +4390,257 @@ function studiesSubjectName(id) {
   return s ? s.name : "";
 }
 
-function studiesTodaysTasks() {
-  const k = today();
-  return studiesState.tasks.filter((t) => t.date === k);
-}
-
+// Selects de matéria (janela do assunto e campo rápido).
 function renderStudiesSubjects() {
-  const row = $("#studiesSubjectsRow");
-  const select = $("#studiesTaskSubject");
-  if (!row) return;
-  row.innerHTML = "";
-  if (select) select.innerHTML = "";
-
-  studiesState.subjects.forEach((sub) => {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "study-subject-chip" + (studiesSubjectFilter === sub.id ? " active" : "");
-    chip.dataset.subjectId = sub.id;
-    chip.innerHTML = `<span class="studies-r sm">r</span> <span class="study-sub-name">${sub.name}</span>`;
-    chip.addEventListener("click", () => {
-      studiesSubjectFilter = studiesSubjectFilter === sub.id ? null : sub.id;
-      renderStudies();
-    });
-    const del = document.createElement("span");
-    del.className = "study-subject-del";
-    del.textContent = "×";
-    del.title = "Excluir matéria";
-    del.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (!confirm("Excluir a matéria \"" + sub.name + "\" e suas tarefas?")) return;
-      studiesState.subjects = studiesState.subjects.filter((x) => x.id !== sub.id);
-      studiesState.tasks = studiesState.tasks.map((t) => t.subject === sub.id ? { ...t, subject: "" } : t);
-      if (studiesSubjectFilter === sub.id) studiesSubjectFilter = null;
-      saveStudies();
-      renderStudies();
-    });
-    chip.appendChild(del);
-    row.appendChild(chip);
-
-    if (select) {
-      const opt = document.createElement("option");
-      opt.value = sub.id;
-      opt.textContent = sub.name;
-      select.appendChild(opt);
-    }
+  const subjects = studiesState.subjects.slice().sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const options = `<option value="">Sem matéria</option>` + subjects.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join("");
+  ["#studiesTaskSubject", "#studiesQuickSubject"].forEach((sel) => {
+    const select = $(sel);
+    if (!select) return;
+    const current = select.value;
+    select.innerHTML = options;
+    if (subjects.some((s) => s.id === current)) select.value = current;
   });
-
-  if (select && studiesState.subjects.length === 0) {
-    const opt = document.createElement("option");
-    opt.value = "";
-    opt.textContent = "Sem matéria (opcional)";
-    select.appendChild(opt);
-  }
 }
 
 function renderStudies() {
   if (currentView !== "studies") return;
   updateStudiesNavCount();
+  updateReviewTabBadge();
   $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === studiesTab));
-  $("#studiesPanelTasks").classList.toggle("hidden", studiesTab !== "tasks");
   $("#studiesPanelToday")?.classList.toggle("hidden", studiesTab !== "today");
-  if (studiesTab === "today") { renderStudiesToday(); return; }
-  $("#studiesPanelReviews").classList.toggle("hidden", studiesTab !== "reviews");
-  $("#studiesPanelPomodoro").classList.toggle("hidden", studiesTab !== "pomodoro");
-  $("#studiesPanelStats").classList.toggle("hidden", studiesTab !== "stats");
-  $("#studiesPanelNotes").classList.toggle("hidden", studiesTab !== "notes");
-  $("#studiesPanelEdital").classList.toggle("hidden", studiesTab !== "edital");
-  $("#studiesPanelJuris")?.classList.toggle("hidden", studiesTab !== "juris");
-  $("#studiesPanelSubjects")?.classList.toggle("hidden", studiesTab !== "subjects");
-  if (studiesTab === "subjects") { renderSubjectsPanel(); return; }
+  $("#studiesPanelActivities")?.classList.toggle("hidden", studiesTab !== "activities");
   $("#studiesPanelExams")?.classList.toggle("hidden", studiesTab !== "exams");
-  if (studiesTab === "juris") { renderJurisPanel(); return; }
-  if (studiesTab === "exams") { renderExamsPanel(); return; }
-  if (studiesTab === "reviews") { renderReviewTopicsTab(); return; }
-  if (studiesTab === "pomodoro") { renderPomodoro(); return; }
-  if (studiesTab === "stats") { renderStudyStats(); return; }
-  if (studiesTab === "notes") { renderStudyNotes(); return; }
-  if (studiesTab === "edital") { renderEditalPanel(); return; }
-  renderStudiesSubjects();
-  $("#studiesSubtitle").textContent = studiesSubjectFilter
-    ? "Filtrando por: " + studiesSubjectName(studiesSubjectFilter)
-    : "Planeje sua rotina com as etapas Conhecimento, Reconhecimento e Solidificação.";
+  $("#studiesPanelNotebook")?.classList.toggle("hidden", studiesTab !== "notebook");
+  if (studiesTab === "today") return renderStudiesToday();
+  if (studiesTab === "exams") return renderExamsTab();
+  if (studiesTab === "notebook") return renderNotebook();
+  renderActivities();
+}
 
-  let list = [...studiesState.tasks];
-  if (studiesSubjectFilter) list = list.filter((t) => t.subject === studiesSubjectFilter);
-  if (studiesTaskFilter === "pending") list = list.filter((t) => !t.done);
-  if (studiesTaskFilter === "done") list = list.filter((t) => t.done);
-  const beforeSearch = list.length;
+function renderExamsTab() {
+  $$("#examsSubtabs [data-exams-sub]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.examsSub === examsSub)));
+  $("#examsArea")?.classList.toggle("hidden", examsSub !== "exams");
+  $("#studiesPanelSubjects")?.classList.toggle("hidden", examsSub !== "progress");
+  $("#studiesPanelEdital")?.classList.toggle("hidden", examsSub !== "edital");
+  if (examsSub === "progress") return renderSubjectsPanel();
+  if (examsSub === "edital") return renderEditalPanel();
+  renderExamsPanel();
+}
+
+// ---- Atividades ----
+// Fase de uma atividade, para o filtro e a ordem da lista.
+function studyActivityPhase(task, trail) {
+  if (trail.kind === "stage") return studyTaskStarted(task) ? "stage" : "start";
+  if (trail.kind === "review") return trail.next && trail.next.dueDate < today() ? "late" : "review";
+  return "mastered";
+}
+const STUDY_PHASE_ORDER = { late: 0, stage: 1, start: 2, review: 3, mastered: 4 };
+
+function studyTaskMatchesFilters(task, phase) {
+  if (actFilters.kind === "juris" && task.kind !== "juris") return false;
+  if (actFilters.kind === "task" && task.kind === "juris") return false;
+  if (actFilters.phase && actFilters.phase !== phase && !(actFilters.phase === "review" && phase === "late")) return false;
+  if (actFilters.exam) {
+    const ids = studyTaskExamIds(task);
+    if (actFilters.exam === "none" ? ids.length : !ids.includes(actFilters.exam)) return false;
+  }
+  return true;
+}
+
+function renderActExamFilter() {
+  const select = $("#actExamFilter");
+  if (!select) return;
+  const exams = studyGroupExams();
+  if (actFilters.exam && actFilters.exam !== "none" && !exams.some((e) => e.id === actFilters.exam)) actFilters.exam = "";
+  select.innerHTML = `<option value="">Todas as provas</option>` + exams.map((e) => `<option value="${escapeHtml(e.id)}">${escapeHtml(studyExamLabel(e))}</option>`).join("") + `<option value="none">Sem prova</option>`;
+  select.value = actFilters.exam;
+}
+
+function renderActivities() {
+  renderStudiesSubjects();
+  renderActExamFilter();
+  $$("#actKindFilter [data-act-kind]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.actKind === actFilters.kind)));
+  const phaseSel = $("#actPhaseFilter");
+  if (phaseSel) phaseSel.value = actFilters.phase;
+
   const query = normalizeSearchText(studiesSearchQuery);
-  if (query) list = list.filter((t) => studyTaskMatches(t, query));
-  list.sort((a, b) => (a.done === b.done ? (a.createdAt || 0) - (b.createdAt || 0) : a.done ? 1 : -1));
+  const rows = studiesState.tasks.map((task) => {
+    const trail = studyTrail(task, studyTaskReviewTopic(task));
+    return { task, trail, phase: studyActivityPhase(task, trail) };
+  });
+  const filtered = rows.filter((r) => studyTaskMatchesFilters(r.task, r.phase));
+  const list = query ? filtered.filter((r) => studyTaskMatches(r.task, query)) : filtered;
+  list.sort((a, b) => STUDY_PHASE_ORDER[a.phase] - STUDY_PHASE_ORDER[b.phase] || (a.task.date || "9999").localeCompare(b.task.date || "9999") || (a.task.createdAt || 0) - (b.task.createdAt || 0));
 
   const container = $("#studiesTaskList");
   const empty = $("#studiesEmptyState");
   if (!container) return;
   container.innerHTML = "";
-  if (list.length === 0) {
-    empty.classList.remove("hidden");
-  } else {
-    empty.classList.add("hidden");
-  }
-  // Estado vazio diferente quando é a busca que não achou nada.
-  empty.querySelector("h3").textContent = query ? "Nada encontrado" : "Nenhuma tarefa de estudo";
+  empty.classList.toggle("hidden", list.length > 0);
+  const anyFilter = actFilters.kind || actFilters.phase || actFilters.exam;
+  empty.querySelector("h3").textContent = query ? "Nada encontrado" : rows.length ? "Nenhuma atividade neste filtro" : "Nenhuma atividade ainda";
   empty.querySelector("p").textContent = query
-    ? `Nenhuma tarefa com "${studiesSearchQuery.trim()}"${beforeSearch ? " neste filtro" : ""}. Confira a grafia ou limpe a busca.`
-    : "Use o campo acima para planejar sua primeira matéria com etapas.";
+    ? `Nada com "${studiesSearchQuery.trim()}"${anyFilter ? " neste filtro" : ""}. Confira a grafia ou limpe a busca.`
+    : rows.length ? "Mude os filtros acima para ver as outras atividades."
+    : "Crie um assunto pelo campo acima, cadastre um julgado ou adicione os temas de um edital (Provas › Editais).";
   const countEl = $("#studiesSearchCount");
   if (countEl) countEl.textContent = query ? (list.length === 1 ? "1 resultado" : `${list.length} resultados`) : "";
   $("#studiesSearchClear")?.classList.toggle("hidden", !studiesSearchQuery);
-  const doneCount = studiesState.tasks.filter((t) => t.done && (!studiesSubjectFilter || t.subject === studiesSubjectFilter)).length;
-  const bulkBtn = $("#studiesDeleteDoneBtn");
-  if (bulkBtn) {
-    bulkBtn.classList.toggle("hidden", studiesTaskFilter !== "done" || doneCount === 0 || Boolean(query));
-    bulkBtn.textContent = doneCount === 1 ? "Excluir a concluída" : `Excluir as ${doneCount} concluídas`;
-  }
-  $("#studiesListTitle").textContent = studiesSubjectFilter
-    ? "Tarefas de " + studiesSubjectName(studiesSubjectFilter)
-    : studiesTaskFilter === "done" ? "Tarefas concluídas" : "Tarefas de estudo";
 
   const tagIndex = editalTagIndex();
-  const holders = prepareStudiesGroups(container, list);
-  list.forEach((t) => {
-    const holder = holders && holders.get(t.id);
-    const item = document.createElement("div");
-    item.className = "task-item study-task" + (t.done ? " done" : "");
-    item.dataset.studytaskid = t.id;
+  const holders = prepareStudiesGroups(container, list.map((r) => r.task)) || prepareSubjectGroups(container, list);
+  list.forEach((row) => {
+    const holder = holders.get(row.task.id);
+    holder.box.appendChild(studyActivityCard(row, query, tagIndex, holder));
+  });
+}
 
-    const totalItems = STUDY_STAGE_KEYS.reduce((acc, k) => acc + (t.stages[k] || []).length, 0);
-    const doneItems = STUDY_STAGE_KEYS.reduce((acc, k) => acc + (t.stages[k] || []).filter((i) => i.done).length, 0);
-    const allDone = totalItems > 0 && doneItems === totalItems;
+// Grupos por matéria (o "por prova" fica em 16-estudos-por-prova.js).
+function prepareSubjectGroups(container, list) {
+  const groups = new Map();
+  list.forEach((row) => {
+    const name = studiesSubjectName(row.task.subject) || "Sem matéria";
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(row);
+  });
+  const names = [...groups.keys()].sort((a, b) => (a === "Sem matéria") - (b === "Sem matéria") || a.localeCompare(b, "pt-BR"));
+  const holders = new Map();
+  names.forEach((name) => {
+    const rows = groups.get(name);
+    const late = rows.filter((r) => r.phase === "late").length;
+    const mastered = rows.filter((r) => r.phase === "mastered").length;
+    const section = document.createElement("details");
+    section.className = "st-exam-group act-group";
+    section.open = !actClosedGroups.has(name);
+    section.innerHTML = `<summary class="st-exam-head">
+        <span class="st-exam-title"><b>${escapeHtml(name)}</b><small>${[plural(rows.length, "atividade", "atividades"), late ? plural(late, "revisão atrasada", "revisões atrasadas") : "", mastered ? `${mastered} ${mastered === 1 ? "concluída" : "concluídas"}` : ""].filter(Boolean).join(" · ")}</small></span>
+        <span class="st-exam-progress" aria-hidden="true"><i style="width:${Math.round((mastered / rows.length) * 100)}%"></i></span>
+      </summary><div class="st-exam-list"></div>`;
+    section.addEventListener("toggle", () => { if (section.open) actClosedGroups.delete(name); else actClosedGroups.add(name); });
+    container.appendChild(section);
+    const box = section.querySelector(".st-exam-list");
+    rows.forEach((r) => holders.set(r.task.id, { box, also: [], bySubject: true }));
+  });
+  return holders;
+}
 
-    const top = document.createElement("div");
-    top.className = "study-task-top";
-    const check = document.createElement("button");
-    check.className = "check-button";
-    check.setAttribute("aria-label", t.done ? "Reabrir tarefa de estudo" : "Concluir tarefa de estudo");
-    check.innerHTML = t.done ? "✓" : "";
-    check.addEventListener("click", () => onStudyTaskCheck(t));
-    const titleWrap = document.createElement("div");
-    titleWrap.className = "study-task-title-wrap";
-    const title = document.createElement("h4");
-    title.className = "task-name";
-    title.innerHTML = highlightSearch(t.title, query);
-    titleWrap.appendChild(title);
-    if (t.subject) {
-      const subB = document.createElement("span");
-      subB.className = "study-subject-badge";
-      subB.innerHTML = "r " + highlightSearch(studiesSubjectName(t.subject), query);
-      titleWrap.appendChild(subB);
-    }
-    if (t.date) {
-      const dateB = document.createElement("span");
-      dateB.className = "study-date-badge";
-      dateB.textContent = "📅 " + formatDate(t.date);
-      titleWrap.appendChild(dateB);
-    }
+const STUDY_TRASH_SVG = `<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+function studyActivityCard({ task: t, trail, phase }, query, tagIndex, holder) {
+  const juris = t.kind === "juris";
+  const item = document.createElement("div");
+  item.className = "task-item study-task act-card" + (juris ? " is-juris" : "") + (phase === "mastered" ? " done" : "");
+  item.dataset.studytaskid = t.id;
+  const j = juris ? jurisOf(t) : null;
+  const badges = [
+    juris ? `<span class="act-kind juris">⚖️ Julgado</span>` : `<span class="act-kind">📘 Assunto</span>`,
+
+    t.date && trail.kind === "stage" ? `<span class="study-date-badge">📅 ${escapeHtml(formatDate(t.date))}</span>` : "",
     // Dividido por prova, o selo da prova do grupo sobra: fica só "também em".
-    titleWrap.insertAdjacentHTML("beforeend", (holder ? studyAlsoExamsHtml(holder.also) : editalTagsHtml(tagIndex, t.title)) + studyAccuracyChip(t));
-    const more = document.createElement("button");
-    more.className = "more-button";
-    more.textContent = "⋯";
-    more.setAttribute("aria-label", "Editar tarefa de estudo");
-    more.addEventListener("click", () => openStudiesModal(t));
-    const del = document.createElement("button");
-    del.className = "study-delete-button";
-    del.title = "Excluir tarefa";
-    del.setAttribute("aria-label", `Excluir "${t.title}"`);
-    del.innerHTML = `<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-    del.addEventListener("click", () => deleteStudyTask(t.id));
-    top.appendChild(check);
-    top.appendChild(titleWrap);
-    top.appendChild(del);
-    top.appendChild(more);
-    item.appendChild(top);
-    const trail = studyTrail(t, studyTaskReviewTopic(t));
-    item.insertAdjacentHTML("beforeend", studyTrailHtml(trail));
-    if (!t.done && trail.kind === "stage" && trail.stageIndex === 2) {
-      const q = document.createElement("button");
-      q.type = "button";
-      q.className = "study-send-review study-add-questions";
-      q.textContent = "＋ Registrar questões";
-      q.addEventListener("click", () => openStudyQuestionsModal(t));
-      item.appendChild(q);
-    }
-    if (trail.kind === "ready" && t.done) {
-      const send = document.createElement("button");
-      send.type = "button";
-      send.className = "study-send-review";
-      send.textContent = "🔁 Mandar para as revisões";
-      send.addEventListener("click", () => sendDoneTaskToReview(t));
-      item.appendChild(send);
-    }
-
-    const stagesWrap = document.createElement("div");
-    stagesWrap.className = "study-stages-view";
-    STUDY_STAGE_KEYS.forEach((k) => {
-      const items = t.stages[k] || [];
-      if (!items.length) return;
+    holder.bySubject ? editalTagsHtml(tagIndex, t.title) : studyAlsoExamsHtml(holder.also),
+    studyAccuracyChip(t),
+    t.notes ? `<span class="act-note-flag" title="Tem anotações">📝</span>` : ""
+  ].join("");
+  const due = trail.kind === "review" && trail.next && trail.next.dueDate <= today();
+  item.innerHTML = `
+    <div class="study-task-top">
+      <button type="button" class="check-button" data-act="check" aria-label="${t.done ? "Reabrir" : "Concluir"} ${escapeHtml(t.title)}">${t.done ? "✓" : ""}</button>
+      <div class="study-task-title-wrap">
+        <h4 class="task-name">${highlightSearch(t.title, query)}</h4>
+        <div class="act-badges">${badges}</div>
+      </div>
+      <button type="button" class="study-delete-button" data-act="delete" aria-label="Excluir ${escapeHtml(t.title)}" title="Excluir">${STUDY_TRASH_SVG}</button>
+      <button type="button" class="more-button" data-act="edit" aria-label="Abrir ${escapeHtml(t.title)}">⋯</button>
+    </div>
+    ${j && j.thesis ? `<p class="act-thesis">${highlightSearch(j.thesis, query)}</p>` : ""}
+    ${studyTrailHtml(trail)}`;
+  // Itens da etapa em que a atividade está (as outras etapas ficam na janela).
+  if (trail.kind === "stage") {
+    const key = studyTaskStageKeys(t)[trail.stageIndex] || "conhecimento";
+    const items = t.stages[key] || [];
+    if (items.length) {
       const block = document.createElement("div");
-      block.className = "study-stage-view-block";
-      block.dataset.stage = k;
-      const head = document.createElement("div");
-      head.className = "study-stage-view-head";
-      const lbl = document.createElement("span");
-      lbl.className = "study-stage-view-label";
-      lbl.innerHTML = studyStageIcon(k) + " " + studyStageTitle(k) + " <small>(" + studyStageProgress(t, k) + ")</small>";
-      const done = document.createElement("span");
-      done.className = "study-stage-view-done";
-      done.textContent = doneItems === totalItems && totalItems > 0 && items.every((i) => i.done) ? "✓" : "";
-      head.appendChild(lbl);
-      head.appendChild(done);
-      block.appendChild(head);
-      items.forEach((it, idx) => {
+      block.className = "study-stages-view act-stage";
+      block.innerHTML = juris ? "" : `<div class="study-stage-view-head"><span class="study-stage-view-label">${studyStageIcon(key)} ${studyStageTitle(key)} <small>(${studyStageProgress(t, key)})</small></span></div>`;
+      items.forEach((it) => {
         const row = document.createElement("label");
         row.className = "study-stage-item-row";
         const cb = document.createElement("input");
         cb.type = "checkbox";
         cb.checked = it.done;
-        cb.addEventListener("change", () => {
-          it.done = cb.checked;
-          onStudyStageItemChanged(t);
-        });
+        cb.addEventListener("change", () => { it.done = cb.checked; onStudyStageItemChanged(t); });
         const txt = document.createElement("span");
         txt.innerHTML = highlightSearch(it.text, query);
         txt.classList.toggle("struck", it.done);
-        row.appendChild(cb);
-        row.appendChild(txt);
+        row.append(cb, txt);
         block.appendChild(row);
       });
-      stagesWrap.appendChild(block);
-    });
-    item.appendChild(stagesWrap);
-
-    if (allDone && !t.done) {
-      const autoNote = document.createElement("div");
-      autoNote.className = "study-all-done";
-      autoNote.textContent = "Todas as etapas concluídas ✓";
-      item.appendChild(autoNote);
+      item.appendChild(block);
     }
-
-    (holder ? holder.box : container).appendChild(item);
+  }
+  const actions = [];
+  if (due) actions.push(`<button type="button" class="study-send-review primary" data-act="review">🔁 Revisar ${escapeHtml(trail.next.stage)}${juris ? " (cartão)" : ""}</button>`);
+  if (!juris && trail.kind === "stage" && trail.stageIndex === 2) actions.push(`<button type="button" class="study-send-review study-add-questions" data-act="questions">＋ Registrar questões</button>`);
+  if (trail.kind === "ready") actions.push(`<button type="button" class="study-send-review" data-act="send-review">🔁 Agendar revisões</button>`);
+  if (actions.length) item.insertAdjacentHTML("beforeend", `<div class="act-actions">${actions.join("")}</div>`);
+  item.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-act]");
+    if (!btn) return;
+    const a = btn.dataset.act;
+    if (a === "check") return onStudyTaskCheck(t);
+    if (a === "edit") return juris ? openJurisModal(t) : openStudiesModal(t);
+    if (a === "delete") return juris ? deleteJurisTask(t) : deleteStudyTask(t.id);
+    if (a === "review") {
+      const topic = studyTaskReviewTopic(t);
+      return topic && openCompleteReviewModal(topic.id, topic.reviews.indexOf(trail.next));
+    }
+    if (a === "questions") return openStudyQuestionsModal(t);
+    if (a === "send-review") return sendDoneTaskToReview(t);
   });
+  return item;
 }
 
+// ---- Janela do assunto ----
 function openStudiesModal(task) {
+  if (task && task.kind === "juris") return openJurisModal(task);
   const backdrop = $("#studiesModalBackdrop");
   if (!backdrop) return;
-  $("#studiesModalTitle").textContent = task ? "Editar tarefa de estudo" : "Nova tarefa de estudo";
+  $("#studiesModalTitle").textContent = task ? "Editar assunto" : "Novo assunto";
   $("#studiesTaskId").value = task ? task.id : "";
   $("#studiesTaskTitle").value = task ? task.title : "";
   $("#studiesTaskDate").value = task ? task.date || "" : "";
+  $("#studiesTaskNotes").value = task ? task.notes || "" : "";
   fillStudiesExamSelect(task);
   $("#deleteStudiesTaskBtn")?.classList.toggle("hidden", !task);
   renderStudiesSubjects();
   const subSelect = $("#studiesTaskSubject");
-  if (subSelect && task && task.subject) subSelect.value = task.subject;
+  if (subSelect) subSelect.value = task && task.subject ? task.subject : "";
+  // Trilha e histórico (revisões feitas, questões) de um assunto que já existe.
+  const extra = $("#studiesTaskExtra");
+  if (extra) extra.innerHTML = task ? studyTaskHistoryHtml(task) : "";
 
   document.querySelectorAll(".studies-stage-block").forEach((block) => {
     const stage = block.dataset.stage;
     const container = block.querySelector(".studies-stage-items");
     container.innerHTML = "";
-    const items = task ? (task.stages[stage] || []) : [];
+    const items = task ? (task.stages[stage] || []) : defaultStudyStages()[stage];
     items.forEach((it) => appendStudyStageItem(container, it.text, it.done, studyPieceWhen(it)));
     if (container.children.length === 0) appendStudyStageItem(container, "", false);
   });
 
   backdrop.classList.remove("hidden");
+}
+
+function studyTaskHistoryHtml(task) {
+  const topic = studyTaskReviewTopic(task);
+  const parts = [studyTrailHtml(studyTrail(task, topic))];
+  const grades = { bem: "bem", medio: "mais ou menos", mal: "fui mal" };
+  const done = topic ? topic.reviews.filter((r) => r.done) : [];
+  if (done.length) parts.push(`<p class="study-modal-hist"><b>Revisões:</b> ${done.map((r) => `${escapeHtml(r.stage)} ${escapeHtml(formatShortDate(String(r.completedAt || "").slice(0, 10) || r.dueDate))}${r.grade ? " · " + grades[r.grade] : ""}`).join(" — ")}</p>`);
+  const acc = studyAccuracy([task]);
+  if (acc.total) parts.push(`<p class="study-modal-hist"><b>Questões:</b> ${acc.correct} de ${acc.total} (${acc.pct}%)</p>`);
+  return parts.join("");
 }
 
 function appendStudyStageItem(container, text, done, when) {
@@ -5591,34 +4679,22 @@ function submitStudiesTask(e) {
   const subject = $("#studiesTaskSubject").value || "";
   const date = $("#studiesTaskDate").value || "";
   const examId = $("#studiesTaskExam") ? $("#studiesTaskExam").value : "";
+  const notes = $("#studiesTaskNotes").value.trim().slice(0, 3000);
   const stages = collectStudiesModalData();
-  const hasAnyItems = STUDY_STAGE_KEYS.some((k) => stages[k].length > 0);
-
-  if (id) {
-    const t = studiesState.tasks.find((x) => x.id === id);
-    if (t) {
-      t.title = title;
-      t.subject = subject;
-      t.date = date;
-      t.examId = examId;
-      t.stages = stages;
-    }
+  let task = id && studiesState.tasks.find((x) => x.id === id);
+  if (task) {
+    Object.assign(task, { title, subject, date, examId, notes, stages });
   } else {
-    studiesState.tasks.push({
-      id: makeId(),
-      title,
-      subject,
-      date,
-      examId,
-      done: false,
-      createdAt: Date.now(),
-      stages
-    });
+    task = { id: makeId(), title, subject, date, examId, notes, done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", questions: [], stages };
+    studiesState.tasks.push(task);
   }
+  const topic = studyTaskReviewTopic(task);
+  if (topic) { topic.title = title; topic.subject = studiesSubjectName(subject) || "Geral"; }
   closeStudiesModal();
+  // Etapas todas marcadas na janela: conclui e agenda as revisões.
+  if (!task.done && !topic && studyTaskAllStagesDone(task)) return onStudyStageItemChanged(task);
   saveStudies();
-  renderStudies();
-  renderCalendar();
+  studyRerender();
 }
 
 function closeStudiesModal() {
@@ -5629,10 +4705,11 @@ function closeStudiesModal() {
 function addStudiesSubject() {
   const name = prompt("Nome da nova matéria:");
   if (!name || !name.trim()) return;
-  studiesState.subjects.push({ id: makeId(), name: name.trim(), color: "amber" });
+  const id = ensureStudySubject(name.trim());
   saveStudies();
   renderStudies();
-  renderStudiesSubjects();
+  const quick = $("#studiesQuickSubject");
+  if (quick) quick.value = id;
 }
 
 function addQuickStudyTask() {
@@ -5642,240 +4719,138 @@ function addQuickStudyTask() {
   studiesState.tasks.push({
     id: makeId(),
     title,
-    subject: studiesSubjectFilter || "",
+    subject: ($("#studiesQuickSubject") && $("#studiesQuickSubject").value) || "",
+    examId: actFilters.exam && actFilters.exam !== "none" ? actFilters.exam : "",
     date: "",
     done: false,
     createdAt: Date.now(),
+    planId: "", reviewTopicId: "", notes: "", questions: [],
     stages: defaultStudyStages()
   });
   input.value = "";
   saveStudies();
   renderStudies();
   renderCalendar();
+  showToast(`"${title}" criado com as 3 etapas. Toque em ⋯ para ajustar os itens ou marcar um dia.`);
 }
 
-function setStudiesTab(tab) {
-  studiesTab = tab;
-  if (tab === "pomodoro" && !studiesState.pomodoro.remaining) {
-    studiesState.pomodoro.remaining = studiesState.pomodoro.mode === "short" ? 5 * 60 : 25 * 60;
-  }
-  saveStudies();
+function setStudiesTab(tab, sub) {
+  const alias = STUDIES_TAB_ALIASES[tab];
+  if (alias) { tab = alias[0]; sub = sub || alias[1]; }
+  studiesTab = ["today", "activities", "exams", "notebook"].includes(tab) ? tab : "today";
+  if (sub && studiesTab === "exams") examsSub = sub;
+  if (sub && studiesTab === "notebook") notebookSub = sub;
   renderStudies();
 }
 
-function pomoLiveTotal() {
-  const max = studiesState.pomodoro.mode === "short" ? 5 * 60 : 25 * 60;
-  return studiesState.pomodoro.remaining || max;
-}
-
-function renderPomodoro() {
-  updatePomoButtons();
-  updatePomoDisplay();
-}
-
-function pomoModeMax() {
-  return studiesState.pomodoro.mode === "short" ? 5 * 60 : 25 * 60;
-}
-
-function updatePomoButtons() {
-  $$("#studiesPanelPomodoro .pomo-mode").forEach((b) => {
-    b.classList.toggle("active", b.dataset.pomoMode === studiesState.pomodoro.mode);
+function initStudiesScreen() {
+  $("#studiesTabs")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-studies-tab]");
+    if (btn) setStudiesTab(btn.dataset.studiesTab);
   });
-  const btn = $("#pomoToggleBtn");
-  if (btn) {
-    if (studiesState.pomodoro.running) {
-      btn.innerHTML = "Pausar";
-    } else {
-      btn.innerHTML = studiesState.pomodoro.remaining > 0 && studiesState.pomodoro.remaining < pomoModeMax() ? "Retomar" : "Iniciar Ciclo";
+  $("#examsSubtabs")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-exams-sub]");
+    if (btn) { examsSub = btn.dataset.examsSub; renderExamsTab(); }
+  });
+  $("#actKindFilter")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-act-kind]");
+    if (btn) { actFilters.kind = btn.dataset.actKind; renderActivities(); }
+  });
+  $("#actPhaseFilter")?.addEventListener("change", (e) => { actFilters.phase = e.target.value; renderActivities(); });
+  $("#actExamFilter")?.addEventListener("change", (e) => { actFilters.exam = e.target.value; renderActivities(); });
+  $("#addStudyTaskBtn")?.addEventListener("click", () => openStudiesModal(null));
+  $("#addStudiesSubjectBtn")?.addEventListener("click", addStudiesSubject);
+  $("#studiesQuickAddBtn")?.addEventListener("click", addQuickStudyTask);
+  $("#studiesQuickInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") addQuickStudyTask(); });
+  $("#closeStudiesModalBtn")?.addEventListener("click", closeStudiesModal);
+  $("#cancelStudiesModalBtn")?.addEventListener("click", closeStudiesModal);
+  $("#studiesModalBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudiesModal(); });
+  $("#studiesTaskForm")?.addEventListener("submit", submitStudiesTask);
+  $$(".add-study-item").forEach((btn) => {
+    btn.addEventListener("click", () => appendStudyStageItem(btn.closest(".studies-stage-block").querySelector(".studies-stage-items"), "", false));
+  });
+  $("#deleteStudiesTaskBtn")?.addEventListener("click", () => {
+    const id = $("#studiesTaskId").value;
+    if (id && deleteStudyTask(id)) closeStudiesModal();
+  });
+  $("#studiesSearchInput")?.addEventListener("input", (event) => {
+    studiesSearchQuery = event.target.value;
+    renderActivities();
+  });
+  $("#studiesSearchInput")?.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && studiesSearchQuery) {
+      event.preventDefault();
+      event.target.value = "";
+      studiesSearchQuery = "";
+      renderActivities();
     }
-  }
-  $("#pomoStatusLabel").textContent = studiesState.pomodoro.running
-    ? (studiesState.pomodoro.mode === "short" ? "Pausa curta em andamento…" : "Foco total ativado")
-    : "Pronto para iniciar";
-}
-
-function setPomoMode(mode) {
-  stopPomo();
-  studiesState.pomodoro.mode = mode;
-  studiesState.pomodoro.remaining = mode === "short" ? 5 * 60 : 25 * 60;
-  saveStudies();
-  renderStudies();
-}
-
-function stopPomo() {
-  if (pomoInterval) { clearInterval(pomoInterval); pomoInterval = null; }
-  studiesState.pomodoro.running = false;
-}
-
-function togglePomo() {
-  if (studiesState.pomodoro.running) {
-    stopPomo();
-  } else {
-    if (!studiesState.pomodoro.remaining) {
-      studiesState.pomodoro.remaining = pomoModeMax();
-    }
-    studiesState.pomodoro.running = true;
-    pomoInterval = setInterval(() => {
-      studiesState.pomodoro.remaining = (studiesState.pomodoro.remaining || 0) - 1;
-      if (studiesState.pomodoro.remaining <= 0) {
-        const wasShort = studiesState.pomodoro.mode === "short";
-        stopPomo();
-        if (!wasShort) logPomodoroSession(25);
-        studiesState.pomodoro.mode = wasShort ? "work" : "short";
-        studiesState.pomodoro.remaining = pomoModeMax();
-        saveStudies();
-        if (!wasShort && "Notification" in window && Notification.permission === "granted") {
-          new Notification("Ritmo Pomodoro", { body: "Ciclo de foco concluído! Pausa de 5 min." });
-        }
-        if (studiesTab === "stats") renderStudyStats();
-      }
-      updatePomoDisplay();
-    }, 1000);
-  }
-  saveStudies();
-  renderStudies();
-}
-
-function resetPomo() {
-  stopPomo();
-  studiesState.pomodoro.remaining = pomoModeMax();
-  saveStudies();
-  renderStudies();
-}
-
-function updatePomoDisplay() {
-  const ring = $("#pomoRing");
-  const total = pomoModeMax();
-  const rem = Math.max(0, studiesState.pomodoro.remaining || 0);
-  if (ring) {
-    const frac = total > 0 ? rem / total : 0;
-    ring.style.background = `conic-gradient(#f59e0b 0% ${frac * 100}%, #f1e6c8 ${frac * 100}% 100%)`;
-  }
-  const el = $("#pomoTimerDisplay");
-  if (el) {
-    const m = Math.floor(rem / 60);
-    const s = rem % 60;
-    el.textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
-  }
-}
-
-function logPomodoroSession(minutes) {
-  studiesState.pomodoroLog.push({ date: todayKey(), minutes });
-}
-
-// ==================== Estudos · Estatísticas ====================
-function last7Days() {
-  const days = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const dd = String(d.getDate()).padStart(2, "0");
-    days.push(d.getFullYear() + "-" + mm + "-" + dd);
-  }
-  return days;
-}
-
-function pomodorosOn(dateKey) {
-  return studiesState.pomodoroLog.filter((p) => p.date === dateKey);
-}
-
-function studyStreak() {
-  let streak = 0;
-  const d = new Date();
-  for (;;) {
-    const mm = String(d.getMonth() + 1).padStart(2, "0");
-    const dd = String(d.getDate()).padStart(2, "0");
-    const key = d.getFullYear() + "-" + mm + "-" + dd;
-    if (pomodorosOn(key).length > 0) {
-      streak++;
-      d.setDate(d.getDate() - 1);
-    } else {
-      break;
-    }
-  }
-  return streak;
-}
-
-function studySubjectStats() {
-  return studiesState.subjects.map((sub) => {
-    const tasks = studiesState.tasks.filter((t) => t.subject === sub.id);
-    const done = tasks.filter((t) => t.done).length;
-    let stageItems = 0, stageDone = 0;
-    tasks.forEach((t) => {
-      STUDY_STAGE_KEYS.forEach((k) => {
-        const items = t.stages[k] || [];
-        stageItems += items.length;
-        stageDone += items.filter((i) => i.done).length;
-      });
-    });
-    return {
-      id: sub.id, name: sub.name,
-      tasksDone: done, tasksTotal: tasks.length,
-      pct: stageItems > 0 ? Math.round((stageDone / stageItems) * 100) : 0
-    };
+  });
+  $("#studiesSearchClear")?.addEventListener("click", () => {
+    const input = $("#studiesSearchInput");
+    if (input) { input.value = ""; input.focus(); }
+    studiesSearchQuery = "";
+    renderActivities();
   });
 }
+// ==================== Estudos · Caderno ====================
+// Aba para consultar, sem mexer na trilha: as teses dos julgados (como um
+// vade-mécum pessoal), o caderno de erros (questões, revisões "mais ou menos"
+// / "fui mal" e julgados esquecidos) e as anotações soltas, que não são de
+// nenhuma atividade. A anotação de um assunto fica na janela dele.
+let notebookQuery = "";
 
-function renderStudyStats() {
-  const today = pomodorosOn(todayKey());
-  const week = last7Days().flatMap((d) => pomodorosOn(d));
-  const todayMin = today.reduce((s, p) => s + p.minutes, 0);
-  const weekMin = week.reduce((s, p) => s + p.minutes, 0);
-
-  const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
-  setText("statPomosToday", String(today.length));
-  setText("statMinutesToday", todayMin + " min focados hoje");
-  setText("statPomosWeek", String(week.length));
-  setText("statMinutesWeek", weekMin + " min focados na semana");
-  setText("statStreak", String(studyStreak()));
-  setText("statStreakLabel", studyStreak() === 1 ? "dia seguido" : "dias seguidos");
-
-  const allTasks = studiesState.tasks;
-  const doneTasks = allTasks.filter((t) => t.done).length;
-  setText("statTasksDone", doneTasks + "/" + allTasks.length + " tarefas concluídas");
-
-  const chart = document.getElementById("statWeekChart");
-  if (chart) {
-    chart.innerHTML = "";
-    const days = last7Days();
-    const maxCount = Math.max(1, ...days.map((d) => pomodorosOn(d).length));
-    days.forEach((d) => {
-      const count = pomodorosOn(d).length;
-      const col = document.createElement("div");
-      col.className = "stat-bar-col";
-      const bar = document.createElement("div");
-      bar.className = "stat-bar";
-      bar.style.height = (count > 0 ? Math.max(8, (count / maxCount) * 60) : 2) + "px";
-      const label = document.createElement("span");
-      label.textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "narrow" }).format(new Date(d + "T12:00:00"));
-      col.appendChild(bar);
-      col.appendChild(label);
-      chart.appendChild(col);
-    });
+function renderNotebook() {
+  $$("#notebookSubtabs [data-nb-sub]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.nbSub === notebookSub)));
+  const search = $("#nbSearchInput");
+  if (search && document.activeElement !== search) search.value = notebookQuery;
+  if (search) search.placeholder = notebookSub === "theses" ? "Buscar por tribunal, número, tese ou palavra-chave" : notebookSub === "errors" ? "Buscar nos erros" : "Buscar nas notas";
+  $("#nbNotesArea")?.classList.toggle("hidden", notebookSub !== "notes");
+  const content = $("#nbContent");
+  if (!content) return;
+  const query = normalizeSearchText(notebookQuery);
+  const matches = (parts) => !query || query.split(/\s+/).filter(Boolean).every((w) => parts.map(normalizeSearchText).join("\n").includes(w));
+  if (notebookSub === "notes") { content.innerHTML = ""; return renderStudyNotes(matches); }
+  if (notebookSub === "errors") {
+    const errors = studyErrorNotes("").filter((n) => matches([n.title, n.subject, n.tag, n.note]));
+    content.innerHTML = query && !errors.length ? `<p class="study-errors-empty">Nenhum erro com "${escapeHtml(notebookQuery.trim())}".</p>` : studyErrorNotesHtml(errors);
+    return;
   }
-
-  const subjectsWrap = document.getElementById("statSubjects");
-  if (subjectsWrap) {
-    subjectsWrap.innerHTML = "";
-    const stats = studySubjectStats();
-    if (!stats.length) {
-      subjectsWrap.innerHTML = "<p class='food-empty'>Adicione matérias na aba Tarefas para ver o progresso por matéria.</p>";
-    } else {
-      stats.forEach((s) => {
-        const row = document.createElement("div");
-        row.className = "stat-subject-row";
-        row.innerHTML =
-          "<span class='stat-subject-name'>" + escapeHtml(s.name) + "</span>" +
-          "<div class='track'><div class='fill' style='width:" + s.pct + "%;background:#d97706;'></div></div>" +
-          "<span class='stat-subject-val'>" + s.tasksDone + "/" + s.tasksTotal + "</span>";
-        subjectsWrap.appendChild(row);
-      });
-    }
+  // Teses
+  const items = studiesState.tasks.filter((t) => t.kind === "juris").map((task) => ({ task, j: jurisOf(task) })).filter((x) => x.j)
+    .filter(({ task, j }) => matches([task.title, studiesSubjectName(task.subject), j.type, j.organ, j.thesis, j.notes, ...j.keywords]));
+  if (!items.length) {
+    content.innerHTML = query
+      ? `<div class="empty-state"><span>🔍</span><h3>Nada encontrado</h3><p>Nenhum julgado com "${escapeHtml(notebookQuery.trim())}".</p></div>`
+      : `<div class="empty-state"><span>⚖️</span><h3>Nenhum julgado ainda</h3><p>Cadastre julgados em Atividades (⚖️ ＋ Julgado). As teses aparecem aqui para consulta.</p></div>`;
+    return;
   }
+  const groups = new Map();
+  items.forEach((x) => {
+    const name = studiesSubjectName(x.task.subject) || "Sem matéria";
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(x);
+  });
+  content.innerHTML = [...groups.keys()].sort((a, b) => a.localeCompare(b, "pt-BR")).map((name) => `
+    <section class="nb-group">
+      <h3 class="nb-group-title">${escapeHtml(name)} <span>${groups.get(name).length}</span></h3>
+      ${groups.get(name).map(({ task, j }) => {
+        const trail = studyTrail(task, studyTaskReviewTopic(task));
+        return `<article class="nb-thesis" data-nb-task="${escapeHtml(task.id)}">
+          <header><b>${highlightSearch(task.title, query)}</b><small>${escapeHtml([j.type, j.organ, j.date ? formatDate(j.date) : ""].filter(Boolean).join(" · "))}</small></header>
+          <p>${j.thesis ? highlightSearch(j.thesis, query) : "<em>Sem tese cadastrada.</em>"}</p>
+          ${j.notes ? `<p class="nb-thesis-notes"><b>Minhas notas:</b> ${highlightSearch(j.notes, query)}</p>` : ""}
+          <footer>
+            ${j.keywords.map((k) => `<span class="juris-tag">#${highlightSearch(k, query)}</span>`).join("")}
+            <span class="nb-thesis-trail">${escapeHtml(studyTrailLabel(trail))}</span>
+            ${j.link ? `<a href="${escapeHtml(j.link)}" target="_blank" rel="noopener">Inteiro teor</a>` : ""}
+            <button type="button" class="juris-link" data-nb-edit>Editar</button>
+          </footer>
+        </article>`;
+      }).join("")}
+    </section>`).join("");
 }
 
-// ==================== Estudos · Notas ====================
+// ---- Notas soltas ----
 function renderStudyNotesSubjectSelect() {
   const select = document.getElementById("noteSubjectSelect");
   if (!select) return;
@@ -5884,14 +4859,17 @@ function renderStudyNotesSubjectSelect() {
   if ([...select.options].some((o) => o.value === current)) select.value = current;
 }
 
-function renderStudyNotes() {
+function renderStudyNotes(matches = () => true) {
   renderStudyNotesSubjectSelect();
   const list = document.getElementById("notesList");
   if (!list) return;
   list.innerHTML = "";
-  const notes = studiesState.notes.slice().sort((a, b) => b.updatedAt - a.updatedAt);
+  const notes = studiesState.notes.slice().sort((a, b) => b.updatedAt - a.updatedAt)
+    .filter((n) => matches([n.text, n.subject ? studiesSubjectName(n.subject) : "Geral"]));
   if (!notes.length) {
-    list.innerHTML = "<p class='food-empty'>Nenhuma anotação ainda. Escreva acima e clique em Salvar.</p>";
+    list.innerHTML = studiesState.notes.length
+      ? "<p class='food-empty'>Nenhuma anotação com essa busca.</p>"
+      : "<p class='food-empty'>Nenhuma anotação ainda. Escreva acima e clique em Salvar.</p>";
     return;
   }
   notes.forEach((n) => {
@@ -5930,7 +4908,7 @@ function saveStudyNote() {
   studiesState.notes.push({ id: makeId(), subject: (subjectEl && subjectEl.value) || "", text, updatedAt: Date.now() });
   if (textEl) textEl.value = "";
   saveStudies();
-  renderStudyNotes();
+  renderNotebook();
   showToast("Anotação salva.");
 }
 
@@ -5938,94 +4916,31 @@ function deleteStudyNote(id) {
   if (!confirm("Remover esta anotação?")) return;
   studiesState.notes = studiesState.notes.filter((n) => n.id !== id);
   saveStudies();
-  renderStudyNotes();
+  renderNotebook();
 }
 
+function initNotebook() {
+  $("#noteSaveBtn")?.addEventListener("click", saveStudyNote);
+  $("#notebookSubtabs")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-nb-sub]");
+    if (btn) { notebookSub = btn.dataset.nbSub; notebookQuery = ""; renderNotebook(); }
+  });
+  $("#nbSearchInput")?.addEventListener("input", (e) => { notebookQuery = e.target.value; renderNotebook(); });
+  $("#nbContent")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-nb-edit]");
+    const card = btn && btn.closest("[data-nb-task]");
+    const task = card && studiesState.tasks.find((t) => t.id === card.dataset.nbTask);
+    if (task) openJurisModal(task);
+  });
+}
 // ==================== Estudos · Editais prontos ====================
-// Conteúdo programático dos editais que a usuária mandou (TCE-SP 2026,
-// Transpetro 2026 e o PSS 2025 da ANPD), já separado por matéria e com a
-// prioridade de cada tema. Entram como um edital salvo comum (aba Edital) e,
+// Conteúdo programático dos editais que a usuária mandou (Transpetro 2026 e o
+// PSS 2025 da ANPD; o do TCE-SP saiu em out/2026), já separado por matéria e
+// com a prioridade de cada tema. Entram como um edital salvo comum (Provas ›
+// Editais) e,
 // quando há data, como prova agendada ligada a ele. A prioridade é uma
 // estimativa pelo peso no edital e pelo histórico da banca.
 const EDITAL_PACKS = [
-  {
-    id: "pack-tcesp-2026-direito",
-    short: "TCE-SP",
-    examName: "TCE-SP 2026 · Auditor de Controle Externo (Direito)",
-    banca: "VUNESP",
-    localSubject: "Leis estaduais de SP",
-    exam: { name: "TCE-SP · Auditor de Controle Externo (Direito)", board: "VUNESP", date: "2026-10-11", time: "08:00", place: "São Paulo" },
-    summary: "Prova em 11/10/2026. Manhã: 80 questões (20 de conhecimentos gerais e 60 específicas). Tarde: prova escrita com 2 estudos de caso, 4 horas. Todas as leis e a jurisprudência com as atualizações até a publicação do edital.",
-    topics: [
-      ["Língua Portuguesa", "Interpretação de texto, sinônimos e sentido das palavras", "alta", "Maior bloco dos conhecimentos gerais."],
-      ["Língua Portuguesa", "Concordância, regência e crase", "alta", "Cobrança constante da VUNESP."],
-      ["Língua Portuguesa", "Pontuação, colocação pronominal e classes de palavras", "media", ""],
-      ["Raciocínio Lógico", "Proposições, conectivos, quantificadores e negação", "media", ""],
-      ["Raciocínio Lógico", "Argumentação e sequências numéricas ou figurais", "baixa", ""],
-      ["Ética Pública e Integridade", "Lei 12.813/2013: conflito de interesses e ética no serviço público", "media", ""],
-      ["Ética Pública e Integridade", "Integridade e compliance: UNCAC e princípios da OCDE nas contratações", "baixa", ""],
-      // Leis locais (estaduais de SP e normas do próprio TCE-SP), uma por assunto.
-      ["Leis estaduais de SP", "LC estadual 709/1993: Lei Orgânica do TCE-SP", "alta", "Base do trabalho do auditor e do estudo de caso.",
-        { k: ["Ler a LC 709/1993: competências, jurisdição e organização do Tribunal", "Ler a parte de julgamento de contas, sanções e recursos"], r: ["Mapa: tipos de processo, prazos e recursos"], s: ["Questões VUNESP sobre a Lei Orgânica do TCE-SP"] }],
-      ["Leis estaduais de SP", "Regimento Interno do TCE-SP", "media", "",
-        { k: ["Ler o Regimento Interno: composição, Tribunal Pleno, Câmaras e tramitação"], r: ["Resumo: o que é do Pleno e o que é das Câmaras"], s: ["Questões sobre o Regimento Interno"] }],
-      ["Leis estaduais de SP", "Instruções nº 1/2024 do TCE-SP", "media", "",
-        { k: ["Ler as Instruções nº 1/2024 do TCE-SP"], r: ["Tabela: o que cada órgão envia ao Tribunal e em que prazo"], s: ["Questões sobre as Instruções"] }],
-      ["Leis estaduais de SP", "Lei estadual 10.261/1968: deveres, proibições e responsabilidades do servidor", "media", "Estatuto dos servidores públicos civis de SP.",
-        { k: ["Ler os capítulos de deveres, proibições e responsabilidades da Lei 10.261/1968"], r: ["Lista: deveres × proibições × penalidades"], s: ["Questões sobre o Estatuto dos servidores de SP"] }],
-      ["Leis estaduais de SP", "Decreto estadual 69.328/2025: Código de Ética da Administração de SP", "media", "",
-        { k: ["Ler o Decreto 69.328/2025 (Código de Ética da Administração direta e autárquica)"], r: ["Resumo: deveres, vedações e comissões de ética"], s: ["Questões de ética pública"] }],
-      ["Leis estaduais de SP", "Código de Ética do TCE-SP", "media", "",
-        { k: ["Ler o Código de Ética do TCE-SP"], r: ["Comparar com o Código de Ética estadual: o que muda"], s: ["Questões de ética no TCE-SP"] }],
-      ["Leis estaduais de SP", "Decreto estadual 67.683/2023: Plano Estadual de Promoção de Integridade", "baixa", "",
-        { k: ["Ler o Decreto 67.683/2023"], r: ["Resumo: eixos e instrumentos do Plano de Integridade"], s: ["Questões de integridade e compliance"] }],
-      ["Leis estaduais de SP", "Lei estadual 10.177/1998: processo administrativo em SP", "media", "Cobrada junto com a Lei federal 9.784/1999.",
-        { k: ["Ler a Lei 10.177/1998 (processo administrativo estadual)"], r: ["Quadro comparativo: Lei 10.177/1998 × Lei 9.784/1999 (prazos, recursos, anulação)"], s: ["Questões de processo administrativo"] }],
-      ["Leis estaduais de SP", "Constituição de SP: controle de constitucionalidade estadual e controle externo", "media", "",
-        { k: ["Ler na Constituição de SP a fiscalização contábil e financeira e a ação direta no TJ-SP"], r: ["Resumo: legitimados, parâmetro e objeto da ADI estadual"], s: ["Questões de controle estadual e de controle externo em SP"] }],
-      ["Direito Constitucional", "Sistemas de controle: arts. 70 a 75 da CF", "alta", ""],
-      ["Direito Constitucional", "Controle de constitucionalidade: difuso e concentrado", "alta", ""],
-      ["Direito Constitucional", "Fiscalização pelo Legislativo e Tribunais de Contas; MP de Contas", "alta", ""],
-      ["Direito Constitucional", "Organização do Estado, repartição de competências e intervenção", "alta", ""],
-      ["Direito Constitucional", "Administração Pública na CF: princípios, servidores, remuneração e previdência", "alta", ""],
-      ["Direito Constitucional", "Processo legislativo e espécies normativas", "media", ""],
-      ["Direito Constitucional", "Direitos fundamentais, remédios constitucionais e direitos políticos", "media", ""],
-      ["Direito Constitucional", "Poder Executivo, Poder Judiciário, ordem social e ordem econômica", "baixa", ""],
-      ["Direito Administrativo", "Licitações e contratos (Lei 14.133/2021) e controle prévio pelos Tribunais de Contas", "alta", "Tema central da fiscalização e do estudo de caso."],
-      ["Direito Administrativo", "Terceiro setor: OS, OSCIP, MROSC, convênios e contratos de gestão", "alta", "Repasses ao terceiro setor são foco do TCE-SP."],
-      ["Direito Administrativo", "Controle da Administração e responsabilidade civil do Estado", "alta", ""],
-      ["Direito Administrativo", "Atos administrativos: elementos, vícios, convalidação, revogação e invalidação", "media", ""],
-      ["Direito Administrativo", "Organização administrativa, estatais (Lei 13.303/2016) e consórcios públicos", "media", ""],
-      ["Direito Administrativo", "Servidores públicos: concurso, estabilidade, regime disciplinar, PAD e aposentadoria", "media", ""],
-      ["Direito Administrativo", "Concessões, permissões e PPPs (Leis 8.987/1995 e 11.079/2004)", "media", ""],
-      ["Direito Administrativo", "Processo administrativo federal: Lei 9.784/1999", "media", ""],
-      ["Direito Administrativo", "Lei Anticorrupção (12.846/2013) e responsabilidade de prefeitos (DL 201/1967)", "media", ""],
-      ["Direito Administrativo", "LINDB, LAI e LGPD na Administração", "media", ""],
-      ["Direito Administrativo", "Poderes administrativos, poder de polícia e sanções", "media", ""],
-      ["Direito Administrativo", "Intervenção na propriedade, desapropriação e bens públicos", "baixa", ""],
-      ["Direito Administrativo", "Serviços públicos: usuário (Lei 13.460/2017), SUS, educação e saneamento", "baixa", ""],
-      ["Direito Financeiro", "LRF: despesa com pessoal, limites, metas fiscais e fim de mandato", "alta", ""],
-      ["Direito Financeiro", "Lei 4.320/1964: receita, despesa, estágios, restos a pagar e créditos adicionais", "alta", ""],
-      ["Direito Financeiro", "Orçamento: PPA, LDO, LOA, princípios e emendas parlamentares impositivas", "alta", ""],
-      ["Direito Financeiro", "Controle interno e externo da execução orçamentária", "alta", ""],
-      ["Direito Financeiro", "Precatórios: art. 100 da CF e arts. 33 e 97 do ADCT", "media", ""],
-      ["Direito Financeiro", "Operações de crédito, dívida pública e transferências voluntárias", "media", ""],
-      ["Direito Tributário", "Limitações ao poder de tributar e imunidades", "alta", ""],
-      ["Direito Tributário", "Crédito tributário: lançamento, suspensão, extinção e exclusão", "alta", ""],
-      ["Direito Tributário", "Obrigação e responsabilidade tributária", "media", ""],
-      ["Direito Tributário", "Competência, espécies tributárias e repartição de receitas", "media", ""],
-      ["Direito Tributário", "Administração tributária, dívida ativa e certidões", "baixa", ""],
-      ["Direito Penal", "Crimes contra a Administração Pública (CP, arts. 312 a 337-A)", "alta", ""],
-      ["Direito Penal", "Crimes contra as finanças públicas (CP, arts. 359-A a 359-H) e Lei 10.028", "alta", ""],
-      ["Direito Civil e Empresarial", "Negócio jurídico, invalidade, prescrição e decadência", "media", ""],
-      ["Direito Civil e Empresarial", "Contratos no Código Civil e boa-fé objetiva", "media", ""],
-      ["Direito Civil e Empresarial", "Responsabilidade civil e teorias do dano", "media", ""],
-      ["Direito Civil e Empresarial", "LC 95/1998: elaboração e redação das leis", "media", ""],
-      ["Direito Civil e Empresarial", "Posse, propriedade, parcelamento do solo, Reurb e condomínios", "baixa", ""],
-      ["Direito Civil e Empresarial", "Recuperação judicial, falência e LC 123/2006", "baixa", ""],
-      ["Estudo de Caso", "Estudo de caso: estrutura da resposta e treino com casos de fiscalização", "alta", "Prova escrita eliminatória à tarde."]
-    ]
-  },
   {
     id: "pack-transpetro-2026-advocacia",
     short: "Transpetro",
@@ -6144,29 +5059,6 @@ function editalTopicStages(title) {
   return defaultStudyStages();
 }
 
-// Atalho: só as leis locais do edital viram tarefas, sem escolher uma a uma.
-function addEditalPackLocalLaws(packId) {
-  const pack = EDITAL_PACKS.find((p) => p.id === packId && p.localSubject);
-  if (!pack) return 0;
-  const edital = addEditalPack(packId);
-  let added = 0;
-  edital.topics.forEach((t) => {
-    if (t.subject !== pack.localSubject) return;
-    if (!studyTopicExists(t.subject, t.title)) {
-      studiesState.tasks.push({
-        id: makeId(), title: t.title, subject: ensureStudySubject(t.subject), date: "", done: false,
-        createdAt: Date.now(), planId: "", reviewTopicId: "", questions: [], stages: editalTopicStages(t.title)
-      });
-      added++;
-    }
-    t.added = true;
-  });
-  setActiveEdital(pack.id);
-  editalSelectedTopics.clear();
-  saveStudies();
-  return added;
-}
-
 function editalPackAdded(pack) {
   return studiesState.editalHistory.some((h) => h.id === pack.id);
 }
@@ -6219,20 +5111,11 @@ function renderEditalPacks() {
         "<div><strong>" + escapeHtml(pack.examName) + "</strong>" +
         "<small>" + escapeHtml([pack.banca, when, pack.topics.length + " temas", high + " de prioridade alta"].join(" · ")) + "</small></div>" +
         "<div class='edital-pack-actions'>" +
-        (pack.localSubject ? "<button type='button' class='secondary-button' data-edital-pack-local='" + pack.id + "'>⚖️ Só as leis de SP como tarefas</button>" : "") +
         "<button type='button' class='" + (added ? "secondary-button" : "primary-button") + "' data-edital-pack='" + pack.id + "'>" + (added ? "Abrir" : "＋ Adicionar") + "</button>" +
         "</div>" +
         "</div>";
     }).join("") +
     "</div>";
-  wrap.querySelectorAll("[data-edital-pack-local]").forEach((btn) => btn.addEventListener("click", () => {
-    const added = addEditalPackLocalLaws(btn.dataset.editalPackLocal);
-    renderEditalPanel();
-    renderCalendar();
-    showToast(added
-      ? `${added} ${added === 1 ? "lei virou tarefa" : "leis viraram tarefas"} em "Leis estaduais de SP", com as 3 etapas.`
-      : "As leis de SP já estavam nas suas tarefas.");
-  }));
   wrap.querySelectorAll("[data-edital-pack]").forEach((btn) => btn.addEventListener("click", () => {
     const wasAdded = editalPackAdded(EDITAL_PACKS.find((p) => p.id === btn.dataset.editalPack));
     const active = addEditalPack(btn.dataset.editalPack);
@@ -6519,24 +5402,25 @@ function addSelectedEditalTopics() {
     const subjectId = ensureStudySubject(t.subject);
     studiesState.tasks.push({
       id: makeId(), title: t.title, subject: subjectId, date: "", done: false,
-      createdAt: Date.now(),
+      createdAt: Date.now(), planId: "", reviewTopicId: "", notes: "", questions: [],
       stages: editalTopicStages(t.title)
     });
     added++;
   });
   const addedCount = added;
-  setActiveEdital(analysis.id); // atualiza o espelho com os tópicos marcados como tarefa
+  setActiveEdital(analysis.id); // atualiza o espelho com os tópicos marcados como assunto
   editalSelectedTopics.clear();
-  studiesSubjectFilter = null;
-  setStudiesTab("tasks");
-  showToast(addedCount + " tópico(s) viraram tarefas. Abra cada uma para escolher o dia.");
+  saveStudies();
+  setStudiesTab("activities");
+  showToast(addedCount + (addedCount === 1 ? " tema virou assunto" : " temas viraram assuntos") + " com as 3 etapas. Para espalhar pelos dias até a prova, use \"Montar plano\" em Provas.");
 }
 
 // ==================== Estudos · Hoje ====================
 // Primeira aba dos Estudos: o que fazer agora, no método de sempre (etapas e
 // revisões). Mostra a contagem das provas, a fila de revisões, os assuntos em
-// andamento com o próximo item, os próximos temas da prova mais próxima, a
-// reta final (temas fracos perto da prova) e o caderno de erros.
+// andamento com o próximo item, os próximos temas da prova mais próxima e a
+// reta final (temas fracos perto da prova). Revisão de julgado abre o cartão.
+// No rodapé: horário do aviso das revisões e "Recomeçar Estudos do zero".
 const STUDY_FINAL_STRETCH_DAYS = 21;
 
 function studyUpcomingExams() {
@@ -6608,11 +5492,15 @@ function renderStudiesToday() {
   // 1. Revisões
   const reviews = reviewEntries((r) => !r.done && r.dueDate <= now);
   const reviewsHtml = reviews.length
-    ? `<ul class="hj-list">${reviews.slice(0, 8).map(({ topic, review, stageIndex }) => `
-        <li class="${review.dueDate < now ? "late" : ""}">
-          <div><b>${escapeHtml(topic.title)}</b><small>${escapeHtml(topic.subject)} · ${escapeHtml(review.stage)} · ${review.dueDate < now ? "atrasada desde " + escapeHtml(formatDate(review.dueDate)) : "hoje"}</small></div>
-          <button type="button" class="hj-btn primary" data-hj-review="${escapeHtml(topic.id)}|${stageIndex}">Revisar</button>
-        </li>`).join("")}</ul>${reviews.length > 8 ? `<p class="hj-more">e mais ${reviews.length - 8} na aba Revisões.</p>` : ""}`
+    ? `<ul class="hj-list">${reviews.slice(0, 12).map(({ topic, review, stageIndex }) => {
+        const owner = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
+        const juris = owner && owner.kind === "juris";
+        return `
+        <li class="${review.dueDate < now ? "late" : ""}${juris ? " is-juris" : ""}">
+          <div><b>${juris ? "⚖️ " : ""}${escapeHtml(topic.title)}</b><small>${escapeHtml(topic.subject)} · ${escapeHtml(review.stage)} · ${review.dueDate < now ? "atrasada desde " + escapeHtml(formatDate(review.dueDate)) : "hoje"}</small></div>
+          <button type="button" class="hj-btn primary" data-hj-review="${escapeHtml(topic.id)}|${stageIndex}">${juris ? "Abrir cartão" : "Revisar"}</button>
+        </li>`;
+      }).join("")}</ul>${reviews.length > 12 ? `<p class="hj-more">e mais ${reviews.length - 12}. Filtre "Revisão atrasada" em Atividades para ver todas.</p>` : ""}`
     : `<p class="hj-empty">Nenhuma revisão para hoje. 🎉</p>`;
 
   // 2. Continuar
@@ -6635,8 +5523,8 @@ function renderStudiesToday() {
             <button type="button" class="hj-btn" data-hj-open="${escapeHtml(t.id)}">Abrir</button>
           </div>
         </li>`;
-      }).join("")}</ul>${doing.length > 6 ? `<p class="hj-more">e mais ${doing.length - 6} na aba Tarefas.</p>` : ""}`
-    : `<p class="hj-empty">Nenhum assunto em andamento. Escolha um dos próximos temas abaixo ou crie um em Tarefas.</p>`;
+      }).join("")}</ul>${doing.length > 6 ? `<p class="hj-more">e mais ${doing.length - 6} em Atividades.</p>` : ""}`
+    : `<p class="hj-empty">Nada em andamento. Escolha um dos próximos temas abaixo ou crie um assunto ou julgado em Atividades.</p>`;
 
   // 3. Próximos temas e 4. Reta final (prova mais próxima com edital)
   let nextHtml = "", finalHtml = "";
@@ -6679,19 +5567,22 @@ function renderStudiesToday() {
     nextHtml = `
       <section class="hj-card">
         <div class="hj-card-head"><h3>Prova à vista?</h3><span>Os temas do edital viram assuntos com as 3 etapas</span></div>
-        <p class="hj-empty">Adicione um edital pronto (TCE-SP, Transpetro, ANPD) ou analise o seu na aba Edital.</p>
+        <p class="hj-empty">Adicione um edital pronto (Transpetro, ANPD) ou analise o seu em Provas › Editais.</p>
         <button type="button" class="hj-btn primary" data-hj-tab="edital">Abrir editais</button>
       </section>`;
   }
 
-  // 5. Caderno de erros
-  const errors = studyErrorNotes("");
-  const errorsHtml = `
-    <section class="hj-card">
-      <div class="hj-card-head"><h3>Caderno de erros</h3><span>${errors.length ? errors.length + (errors.length === 1 ? " anotação" : " anotações") : ""}</span></div>
-      ${studyErrorNotesHtml(errors, 3)}
-      ${errors.length > 3 ? `<button type="button" class="hj-btn" data-hj-tab="subjects">Ver por matéria</button>` : ""}
-    </section>`;
+  // Rodapé: aviso das revisões e recomeço.
+  const reminder = studiesState.reviewReminderTime;
+  const footerHtml = `
+    <div class="hj-footer">
+      <label class="hj-reminder">🔔 Avisar as revisões do dia às
+        <input type="time" id="reviewReminderTime" value="${escapeHtml(reminder)}" />
+        ${reminder ? `<button type="button" class="hj-btn" data-hj-reminder-off>Desligar</button>` : ""}
+        <small>${!reminder ? "Aviso desligado." : isPushEnabledHere() ? "Chega por notificação nos dias com revisão, mesmo com o app fechado." : "Para receber com o app fechado, ative \"Lembretes no aparelho\" no menu."}</small>
+      </label>
+      <button type="button" class="hj-reset" data-hj-reset>Recomeçar Estudos do zero…</button>
+    </div>`;
 
   panel.innerHTML = `
     <div class="studies-top">
@@ -6715,8 +5606,19 @@ function renderStudiesToday() {
       </section>
       ${finalHtml}
       ${nextHtml}
-      ${errorsHtml}
-    </div>`;
+    </div>
+    ${footerHtml}`;
+}
+
+// Apaga tudo de Estudos depois de confirmar duas vezes (a segunda pede para
+// digitar RECOMEÇAR, porque não dá para desfazer pelo app).
+function confirmResetStudies() {
+  const total = studiesState.tasks.length + studyLibState.exams.length + studiesState.notes.length + studiesState.editalHistory.length;
+  if (!confirm(`Apagar tudo de Estudos? Saem ${plural(studiesState.tasks.length, "atividade", "atividades")} (assuntos e julgados, com as revisões), ${plural(studyLibState.exams.length, "prova", "provas")}, editais salvos, planos e ${plural(studiesState.notes.length, "nota", "notas")}. Os editais prontos continuam disponíveis. O backup diário de hoje guarda a versão atual por 30 dias.`)) return;
+  if (total && (prompt("Para confirmar, digite RECOMEÇAR") || "").trim().toUpperCase() !== "RECOMEÇAR") { showToast("Nada foi apagado."); return; }
+  resetStudies();
+  studyRerender();
+  showToast("Estudos zerado. Bom recomeço! 📚");
 }
 
 // "Começar" um tema do edital: vira assunto (se ainda não for) com data de hoje.
@@ -6726,7 +5628,7 @@ function startEditalTopic(editalId, index) {
   if (!topic) return;
   let task = studyTaskByTitle(topic.title);
   if (!task) {
-    task = { id: makeId(), title: topic.title, subject: ensureStudySubject(topic.subject), date: today(), done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", questions: [], stages: editalTopicStages(topic.title) };
+    task = { id: makeId(), title: topic.title, subject: ensureStudySubject(topic.subject), date: today(), done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", notes: "", questions: [], stages: editalTopicStages(topic.title) };
     studiesState.tasks.push(task);
   } else {
     task.date = today();
@@ -6743,6 +5645,12 @@ function initStudiesToday() {
   const panel = $("#studiesPanelToday");
   if (!panel) return;
   panel.addEventListener("change", (e) => {
+    if (e.target.id === "reviewReminderTime") {
+      studiesState.reviewReminderTime = e.target.value || "";
+      saveStudies();
+      renderStudiesToday();
+      return showToast(studiesState.reviewReminderTime ? `Aviso das revisões às ${studiesState.reviewReminderTime}` : "Aviso das revisões desligado");
+    }
     const cb = e.target.closest("[data-hj-item]");
     if (!cb) return;
     const [taskId, stage, idx] = cb.dataset.hjItem.split("|");
@@ -6780,15 +5688,22 @@ function initStudiesToday() {
       return showToast(`${next.stage} de "${topic.title}" antecipada para hoje.`);
     }
     if (d.hjTab) return setStudiesTab(d.hjTab);
+    if (d.hjReset !== undefined) return confirmResetStudies();
+    if (d.hjReminderOff !== undefined) {
+      studiesState.reviewReminderTime = "";
+      saveStudies();
+      renderStudiesToday();
+      return showToast("Aviso das revisões desligado");
+    }
   });
 }
-// ==================== Estudos · Matérias ====================
-// Painel por matéria: quantos assuntos estão em cada parada da trilha
-// (Conhecimento, Reconhecimento, Solidificação, em revisão, dominado), revisões
-// atrasadas, como foram as revisões e julgados. Tocar numa matéria mostra os
-// assuntos em colunas. Só lê os dados de Tarefas, Revisões e Jurisprudência.
+// ==================== Estudos · Progresso por matéria ====================
+// Em Provas › Progresso por matéria: quantas atividades estão em cada parada
+// da trilha (Conhecimento ou Leitura, Reconhecimento, Solidificação, em
+// revisão, dominado), revisões atrasadas, como foram as revisões, acerto nas
+// questões e julgados. Tocar numa matéria mostra as atividades em colunas.
 const SUBJECT_COLUMNS = [
-  ["k", "Conhecimento"],
+  ["k", "Conhecimento / Leitura"],
   ["r", "Reconhecimento"],
   ["s", "Solidificação"],
   ["v", "Em revisão"],
@@ -6875,15 +5790,7 @@ function renderSubjectsPanel() {
   const chip = (id, label) => `<button type="button" class="subj-filter${subjectsPanelEdital === id ? " active" : ""}" data-subj-edital="${escapeHtml(id)}">${escapeHtml(label)}</button>`;
   const legend = `<div class="subj-legend">${SUBJECT_COLUMNS.map(([k, label]) => `<span class="lg-${k}">${label}</span>`).join("")}</div>`;
   const head = `
-    <div class="studies-top">
-      <div class="studies-brand">
-        <span class="studies-r lg">r</span>
-        <div>
-          <h2>Matérias</h2>
-          <p>Onde cada assunto está na trilha: etapas, revisões e dominados.</p>
-        </div>
-      </div>
-    </div>
+    <p class="subj-intro">Onde cada assunto e julgado está na trilha: etapas, revisões e dominados.${editais.length ? " Filtre pelo edital de uma prova:" : ""}</p>
     ${editais.length ? `<div class="subj-filters" role="group" aria-label="Filtrar por edital">${chip("", "Todas")}${editais.map((h) => chip(h.id, (h.short ? "🔥 " + h.short : editalDisplayName(h)))).join("")}</div>` : ""}`;
 
   const open = subjectsPanelOpen && groups.find((g) => g.name === subjectsPanelOpen);
@@ -6891,7 +5798,7 @@ function renderSubjectsPanel() {
   subjectsPanelOpen = "";
 
   if (!all.some((g) => g.items.length)) {
-    panel.innerHTML = head + `<div class="empty-state"><span>🗂️</span><h3>Nenhum assunto ainda</h3><p>Crie tarefas de estudo (ou adicione os temas de um edital) e elas aparecem aqui, separadas por matéria.</p></div>`;
+    panel.innerHTML = head + `<div class="empty-state"><span>🗂️</span><h3>Nenhuma atividade ainda</h3><p>Crie assuntos e julgados em Atividades (ou adicione os temas de um edital) e eles aparecem aqui, separados por matéria.</p></div>`;
     return;
   }
   const coverage = edital
@@ -6955,10 +5862,8 @@ function openSubjectItem(item) {
   if (item.col >= 3 && item.topic) {
     const idx = item.topic.reviews.findIndex((r) => !r.done);
     if (idx >= 0 && item.topic.reviews[idx].dueDate <= today()) return openCompleteReviewModal(item.topic.id, idx);
-    if (!item.task) return openReviewTopicModal(item.topic);
   }
-  if (item.task) return openStudiesModal(item.task);
-  if (item.topic) openReviewTopicModal(item.topic);
+  if (item.task) openStudiesModal(item.task);
 }
 
 function initSubjectsPanel() {
@@ -6973,7 +5878,7 @@ function initSubjectsPanel() {
     if (el.dataset.subjOpenEdital) {
       setActiveEdital(el.dataset.subjOpenEdital);
       saveStudies();
-      return setStudiesTab("edital");
+      return setStudiesTab("exams", "edital");
     }
     if (el.dataset.subjItem !== undefined) {
       const { groups } = subjectEditalFilter(studySubjectGroups());
@@ -7182,6 +6087,7 @@ function studyErrorNotes(subjectName) {
     (t.questions || []).forEach((q) => {
       if (q.note) out.push({ date: q.date, title: t.title, subject: studiesSubjectName(t.subject), tag: `questões ${q.correct}/${q.total}`, note: q.note });
     });
+    (t.errors || []).forEach((e) => out.push({ date: e.date, title: t.title, subject: studiesSubjectName(t.subject), tag: e.tag, note: e.note }));
   });
   studiesState.reviewTopics.forEach((topic) => {
     if (key && normalizeSearchText(topic.subject) !== key) return;
@@ -7194,7 +6100,7 @@ function studyErrorNotes(subjectName) {
   return out.sort((a, b) => b.date.localeCompare(a.date));
 }
 function studyErrorNotesHtml(notes, limit) {
-  if (!notes.length) return `<p class="study-errors-empty">Nada anotado ainda. O que você escrever em "O que você errou?" nas questões e nas revisões "mais ou menos" ou "fui mal" aparece aqui.</p>`;
+  if (!notes.length) return `<p class="study-errors-empty">Nada anotado ainda. O que você escrever em "O que você errou?" nas questões, nas revisões "mais ou menos" ou "fui mal" e nos julgados que não lembrou aparece aqui.</p>`;
   return `<ul class="study-errors">${notes.slice(0, limit || notes.length).map((n) => `
     <li><div class="study-errors-head"><b>${escapeHtml(n.title)}</b><span>${escapeHtml(n.tag)} · ${escapeHtml(formatDate(n.date))}</span></div><p>${escapeHtml(n.note)}</p></li>`).join("")}</ul>`;
 }
@@ -7206,8 +6112,11 @@ function initStudyQuestions() {
   $("#studyQuestionsBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudyQuestionsModal(); });
 }
 // ==================== Estudos · Revisão Espaçada ====================
-let reviewActiveFilter = "today";
-let currentEditingReviewTopicId = null;
+// As revisões (R1, R7, R15, R30, R60) ficam em studiesState.reviewTopics,
+// ligadas a cada assunto ou julgado pelo reviewTopicId. Não há mais tópico
+// avulso nem aba própria: as revisões aparecem em Hoje, no Calendário, nos
+// blocos da rotina e dentro da atividade. Revisão de julgado abre o cartão
+// (10-estudos-jurisprudencia.js); a de assunto, a janela "Como foi?".
 let currentCompleteReviewTopicId = null;
 let currentCompleteReviewStageIndex = null;
 
@@ -7258,217 +6167,11 @@ function updateReviewTabBadge() {
   badge.classList.toggle("hidden", pending === 0);
 }
 
-function renderReviewTopicsTab() {
-  updateReviewTabBadge();
-  const stats = getReviewStats();
-
-  const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
-  setText("reviewStatToday", stats.todayCount);
-  setText("reviewStatTodaySub", stats.todayCount === 0 ? "Nenhuma pendente" : (stats.todayCount === 1 ? "1 revisão hoje" : stats.todayCount + " revisões hoje"));
-  setText("reviewStatOverdue", stats.overdueCount);
-  setText("reviewStatOverdueSub", stats.overdueCount === 0 ? "Tudo em dia 🎉" : (stats.overdueCount === 1 ? "1 revisão atrasada" : stats.overdueCount + " atrasadas"));
-  setText("reviewStatWeek", stats.weekCount);
-  setText("reviewStatTopics", stats.totalTopics + " tópicos cadastrados");
-  const reminderInput = document.getElementById("reviewReminderTime");
-  if (reminderInput && document.activeElement !== reminderInput) reminderInput.value = studiesState.reviewReminderTime;
-  setText("reviewReminderHint", !studiesState.reviewReminderTime
-    ? "Aviso desligado."
-    : isPushEnabledHere()
-      ? "Chega por notificação nos dias com revisão, mesmo com o app fechado."
-      : "Para receber com o app fechado, ative \"Lembretes no aparelho\" no menu.");
-
-  $$("#reviewFilterWrap .filter").forEach((btn) => btn.classList.toggle("active", btn.dataset.reviewFilter === reviewActiveFilter));
-
-  const contentArea = $("#reviewContentArea");
-  if (!contentArea) return;
-  contentArea.innerHTML = "";
-  const todayStr = today();
-
-  if (reviewActiveFilter === "all" || reviewActiveFilter === "completed") {
-    let topicsList = studiesState.reviewTopics.slice();
-    if (reviewActiveFilter === "completed") {
-      topicsList = topicsList.filter((t) => t.reviews.length > 0 && t.reviews.every((r) => r.done));
-    }
-    if (!topicsList.length) {
-      contentArea.innerHTML = "<div class='empty-state'><span>📚</span><h3>Nenhum tópico aqui</h3><p>Cadastre um tópico de estudo para começar o ciclo de revisão espaçada.</p></div>";
-      return;
-    }
-    topicsList.forEach((topic) => {
-      const doneCount = topic.reviews.filter((r) => r.done).length;
-      const card = document.createElement("div");
-      card.className = "review-action-card";
-      card.innerHTML =
-        "<div class='review-action-left'>" +
-        "<span class='review-stage-tag'>" + doneCount + "/" + topic.reviews.length + "</span>" +
-        "<div class='review-info-main'>" +
-        "<span class='review-subject-pill'>" + escapeHtml(topic.subject) + "</span>" +
-        "<h4 class='review-topic-title'>" + escapeHtml(topic.title) + "</h4>" +
-        "<div class='review-meta-line'><span>📅 Estudado em " + formatDate(topic.studyDate) + "</span></div>" +
-        "</div></div>" +
-        "<div class='review-action-right'>" +
-        "<button type='button' class='secondary-button edit-review-topic-btn'>Editar</button>" +
-        "<button type='button' class='secondary-button delete-review-topic-btn'>Excluir</button>" +
-        "</div>";
-      card.querySelector(".edit-review-topic-btn").addEventListener("click", () => openReviewTopicModal(topic));
-      card.querySelector(".delete-review-topic-btn").addEventListener("click", () => deleteReviewTopic(topic.id));
-      contentArea.appendChild(card);
-    });
-    return;
-  }
-
-  const list = [];
-  studiesState.reviewTopics.forEach((topic) => {
-    topic.reviews.forEach((review, stageIndex) => {
-      if (review.done) return;
-      if (reviewActiveFilter === "today" && review.dueDate === todayStr) {
-        list.push({ topic, review, stageIndex, isOverdue: false });
-      } else if (reviewActiveFilter === "overdue" && review.dueDate < todayStr) {
-        list.push({ topic, review, stageIndex, isOverdue: true });
-      } else if (reviewActiveFilter === "week" && review.dueDate >= todayStr && review.dueDate <= inDays(7)) {
-        list.push({ topic, review, stageIndex, isOverdue: false });
-      }
-    });
-  });
-  list.sort((a, b) => a.review.dueDate.localeCompare(b.review.dueDate));
-
-  if (!list.length) {
-    const emptyMsg = reviewActiveFilter === "today" ? "🎉 Nenhuma revisão agendada para hoje!"
-      : reviewActiveFilter === "overdue" ? "✨ Nenhuma revisão atrasada. Tudo em dia!"
-      : "📅 Nenhuma revisão prevista para os próximos 7 dias.";
-    contentArea.innerHTML = "<div class='empty-state'><span>📚</span><h3>" + emptyMsg + "</h3><p>Cadastre tópicos de estudo para acompanhar seu ciclo de repetição espaçada.</p></div>";
-    return;
-  }
-
-  list.forEach(({ topic, review, stageIndex, isOverdue }) => {
-    // "Mais ou menos"/"Fui mal" com anotação: a anotação volta na próxima.
-    const flagged = topic.reviews.slice(0, stageIndex).reverse().find((r) => r.done && (r.grade === "medio" || r.grade === "mal") && r.notes);
-    const card = document.createElement("div");
-    card.className = "review-action-card " + (isOverdue ? "is-overdue" : "is-today");
-    card.innerHTML =
-      "<div class='review-action-left'>" +
-      "<span class='review-stage-tag" + (isOverdue ? " overdue" : "") + "'>" + escapeHtml(review.stage) + " (" + review.dayOffset + "d)</span>" +
-      "<div class='review-info-main'>" +
-      "<span class='review-subject-pill'>" + escapeHtml(topic.subject) + "</span>" +
-      "<h4 class='review-topic-title'>" + escapeHtml(topic.title) + "</h4>" +
-      "<div class='review-meta-line'><span>📅 Previsto: <strong>" + formatDate(review.dueDate) + "</strong></span>" +
-      (topic.notes ? "<span> · 📝 " + escapeHtml(topic.notes.slice(0, 50)) + (topic.notes.length > 50 ? "..." : "") + "</span>" : "") +
-      "</div>" +
-      (flagged ? "<div class='review-flag-note'>⚠ Na " + escapeHtml(flagged.stage) + ": " + escapeHtml(flagged.notes) + "</div>" : "") +
-      "</div></div>" +
-      "<div class='review-action-right'>" +
-      "<button type='button' class='google-cal-btn small cal-review-btn' title='Agendar revisão no Google Agenda'>" +
-      "<svg viewBox='0 0 24 24' width='14' height='14'><path fill='#4285F4' d='M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z'/></svg>" +
-      "<span>Google Agenda</span></button>" +
-      "<button type='button' class='primary-button complete-review-btn'>✓ Revisar</button>" +
-      "</div>";
-    card.querySelector(".cal-review-btn").addEventListener("click", () => openGoogleCalendarForReview(topic.id, stageIndex));
-    card.querySelector(".complete-review-btn").addEventListener("click", () => openCompleteReviewModal(topic.id, stageIndex));
-    contentArea.appendChild(card);
-  });
-}
-
-function openGoogleCalendarForReview(topicId, stageIndex) {
-  const topic = studiesState.reviewTopics.find((t) => t.id === topicId);
-  if (!topic || !topic.reviews[stageIndex]) return;
-  const review = topic.reviews[stageIndex];
-  const title = `Revisão ${review.stage} — ${topic.subject}: ${topic.title}`;
-  const notes = `Revisão espaçada ${review.stage} (${review.dayOffset} dias) do tópico: ${topic.title}\nDisciplina: ${topic.subject}\nNotas: ${topic.notes || "Sem anotações"}`;
-  const url = generateGoogleCalendarUrl({ title, date: review.dueDate, time: "09:00", reminder: "30", notes });
-  window.open(url, "_blank");
-}
-
-function openReviewTopicModal(topic) {
-  currentEditingReviewTopicId = topic ? topic.id : null;
-  $("#reviewTopicModalTitle").textContent = topic ? "Editar tópico de estudo" : "Novo tópico de estudo";
-  $("#reviewSubjectInput").value = topic ? topic.subject : "";
-  $("#reviewTitleInput").value = topic ? topic.title : "";
-  $("#reviewStudyDateInput").value = topic ? topic.studyDate : today();
-  $("#reviewCycleModelInput").value = topic ? topic.cycleModel : "classic";
-  $("#reviewCustomDaysInput").value = topic ? topic.customIntervals.join(", ") : "";
-  $("#reviewCustomDaysRow").classList.toggle("hidden", (topic ? topic.cycleModel : "classic") !== "custom");
-  $("#reviewDifficultyInput").value = topic ? topic.difficulty : "medium";
-  $("#reviewNotesInput").value = topic ? topic.notes : "";
-  $("#deleteReviewTopicBtn").classList.toggle("hidden", !topic);
-  $("#reviewTopicModalBackdrop").classList.remove("hidden");
-}
-
-function closeReviewTopicModal() {
-  $("#reviewTopicModalBackdrop").classList.add("hidden");
-  currentEditingReviewTopicId = null;
-}
-
-function submitReviewTopic(event) {
-  event.preventDefault();
-  const subject = $("#reviewSubjectInput").value.trim() || "Geral";
-  const title = $("#reviewTitleInput").value.trim();
-  if (!title) return;
-  const studyDate = $("#reviewStudyDateInput").value || today();
-  const cycleModel = $("#reviewCycleModelInput").value;
-  const difficulty = $("#reviewDifficultyInput").value;
-  const notes = $("#reviewNotesInput").value.trim();
-
-  let intervals = [1, 7, 15, 30, 60];
-  if (cycleModel === "short") intervals = [1, 3, 7, 15];
-  else if (cycleModel === "24-7-30") intervals = [1, 7, 30];
-  else if (cycleModel === "custom") {
-    const parsed = $("#reviewCustomDaysInput").value.split(/[,;\s]+/).map(Number).filter((n) => Number.isFinite(n) && n > 0);
-    if (parsed.length > 0) intervals = [...new Set(parsed)].sort((a, b) => a - b);
-  }
-
-  const id = currentEditingReviewTopicId;
-  if (id) {
-    const topic = studiesState.reviewTopics.find((t) => t.id === id);
-    if (topic) {
-      topic.subject = subject;
-      topic.title = title;
-      topic.difficulty = difficulty;
-      topic.notes = notes;
-      const dateChanged = topic.studyDate !== studyDate;
-      const cycleChanged = topic.cycleModel !== cycleModel || JSON.stringify(topic.customIntervals) !== JSON.stringify(intervals);
-      topic.studyDate = studyDate;
-      topic.cycleModel = cycleModel;
-      topic.customIntervals = intervals;
-      if (dateChanged || cycleChanged) {
-        const doneOffsets = new Map();
-        topic.reviews.forEach((r) => { if (r.done) doneOffsets.set(r.dayOffset, r); });
-        topic.reviews = intervals.map((offset) => {
-          if (doneOffsets.has(offset)) return doneOffsets.get(offset);
-          const parts = studyDate.split("-").map(Number);
-          const d = new Date(parts[0], parts[1] - 1, parts[2] + offset);
-          return { stage: "R" + offset, dayOffset: offset, dueDate: toIsoDate(d), done: false, completedAt: null, score: "", notes: "" };
-        });
-      }
-    }
-  } else {
-    studiesState.reviewTopics.unshift({
-      id: makeId(), subject, title, studyDate, difficulty, cycleModel,
-      customIntervals: intervals,
-      reviews: generateReviewSchedule(studyDate, intervals),
-      notes, createdAt: new Date().toISOString()
-    });
-  }
-
-  saveStudies();
-  closeReviewTopicModal();
-  renderReviewTopicsTab();
-  showToast("Tópico de estudo salvo!");
-}
-
-function deleteReviewTopic(id) {
-  const topicId = id || currentEditingReviewTopicId;
-  if (!topicId) return;
-  const topic = studiesState.reviewTopics.find((t) => t.id === topicId);
-  if (!confirm(`Excluir o tópico "${topic?.title || ""}"?`)) return;
-  studiesState.reviewTopics = studiesState.reviewTopics.filter((t) => t.id !== topicId);
-  saveStudies();
-  closeReviewTopicModal();
-  renderReviewTopicsTab();
-  showToast("Tópico excluído.");
-}
-
 function openCompleteReviewModal(topicId, stageIndex) {
   const topic = studiesState.reviewTopics.find((t) => t.id === topicId);
   if (!topic || !topic.reviews[stageIndex]) return;
+  const owner = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
+  if (owner && owner.kind === "juris") return openJurisCard(owner, topic, stageIndex);
   currentCompleteReviewTopicId = topicId;
   currentCompleteReviewStageIndex = stageIndex;
   $("#completeReviewTitle").textContent = topic.title + " — " + topic.reviews[stageIndex].stage;
@@ -7507,61 +6210,14 @@ function submitCompleteReview(event) {
   const wentBad = review.grade === "mal" ? studyReviewWentBad(topic, review) : null;
   saveStudies();
   closeCompleteReviewModal();
-  // Também pode ser concluída pelo planejamento (Hoje, semana, calendário) e
-  // pela aba Matérias.
-  if (currentView === "studies") renderStudies();
-  else render();
+  // Também pode ser concluída pelo planejamento (Hoje, semana, calendário).
+  studyRerender();
   showToast(wentBad
     ? "Revisão registrada. \"Refazer questões\" entrou na Solidificação para " + formatDate(wentBad.date) + " e as próximas revisões andaram 2 dias."
     : "Revisão concluída! 🎉");
 }
 
 function initStudiesEvents() {
-  $("#addStudiesSubjectBtn")?.addEventListener("click", addStudiesSubject);
-  $("#studiesQuickAddBtn")?.addEventListener("click", addQuickStudyTask);
-  $("#studiesQuickInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") addQuickStudyTask(); });
-  $("#closeStudiesModalBtn")?.addEventListener("click", closeStudiesModal);
-  $("#cancelStudiesModalBtn")?.addEventListener("click", closeStudiesModal);
-  $("#studiesModalBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudiesModal(); });
-  $("#studiesTaskForm")?.addEventListener("submit", submitStudiesTask);
-  $$(".add-study-item").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const block = btn.closest(".studies-stage-block");
-      const container = block.querySelector(".studies-stage-items");
-      appendStudyStageItem(container, "", false);
-    });
-  });
-  $$(".filter.studies-filter") // not used; studies filters use data-studies-filter
-    .forEach(() => {});
-  $("#studiesFilterWrap")?.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-studies-filter]");
-    if (!btn) return;
-    studiesTaskFilter = btn.dataset.studiesFilter;
-    $$("#studiesFilterWrap .filter").forEach((f) => f.classList.toggle("active", f === btn));
-    renderStudies();
-  });
-
-  $("#studiesTabs")?.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-studies-tab]");
-    if (btn) setStudiesTab(btn.dataset.studiesTab);
-  });
-
-  // Pomodoro
-  $("#studiesPanelPomodoro")?.addEventListener("click", (e) => {
-    const modeBtn = e.target.closest("[data-pomo-mode]");
-    if (modeBtn) { setPomoMode(modeBtn.dataset.pomoMode); return; }
-    if (e.target.closest("#pomoToggleBtn")) { togglePomo(); }
-    if (e.target.closest("#pomoResetBtn")) { resetPomo(); }
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && studiesState && studiesState.pomodoro) {
-      saveStudies();
-    }
-  });
-
-  // Notas
-  $("#noteSaveBtn")?.addEventListener("click", saveStudyNote);
-
   // Edital (IA)
   $("#editalAttachBtn")?.addEventListener("click", () => $("#editalFileInput")?.click());
   $("#editalFileInput")?.addEventListener("change", onEditalFilesSelected);
@@ -7569,80 +6225,33 @@ function initStudiesEvents() {
   $("#editalSelectAllBtn")?.addEventListener("click", toggleSelectAllEditalTopics);
   $("#editalAddTopicsBtn")?.addEventListener("click", addSelectedEditalTopics);
 
-  // Revisão espaçada
-  $("#reviewFilterWrap")?.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-review-filter]");
-    if (!btn) return;
-    reviewActiveFilter = btn.dataset.reviewFilter;
-    renderReviewTopicsTab();
-  });
-  $("#newReviewTopicBtn")?.addEventListener("click", () => openReviewTopicModal());
-  $("#closeReviewTopicModalBtn")?.addEventListener("click", closeReviewTopicModal);
-  $("#cancelReviewTopicModalBtn")?.addEventListener("click", closeReviewTopicModal);
-  $("#reviewTopicModalBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeReviewTopicModal(); });
-  $("#reviewTopicForm")?.addEventListener("submit", submitReviewTopic);
-  $("#deleteReviewTopicBtn")?.addEventListener("click", () => deleteReviewTopic());
-  $("#reviewCycleModelInput")?.addEventListener("change", (e) => {
-    $("#reviewCustomDaysRow").classList.toggle("hidden", e.target.value !== "custom");
-  });
+  // Revisão de assunto
   $("#closeCompleteReviewModalBtn")?.addEventListener("click", closeCompleteReviewModal);
   $("#cancelCompleteReviewModalBtn")?.addEventListener("click", closeCompleteReviewModal);
   $("#completeReviewModalBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeCompleteReviewModal(); });
   $("#completeReviewForm")?.addEventListener("submit", submitCompleteReview);
 }
 initStudiesEvents();
+initStudiesScreen();
 initBeautyEvents();
 initDebts();
 initRepeatModal();
 initVault();
-initChallenges();
+
 initJurisPanel();
 initExamsPanel();
 initStudyTrail();
 initSubjectsPanel();
 initStudyQuestions();
 initStudiesToday();
-$("#studiesSearchInput")?.addEventListener("input", (event) => {
-  studiesSearchQuery = event.target.value;
-  renderStudies();
-});
-$("#studiesSearchInput")?.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && studiesSearchQuery) {
-    event.preventDefault();
-    event.target.value = "";
-    studiesSearchQuery = "";
-    renderStudies();
-  }
-});
-$("#studiesSearchClear")?.addEventListener("click", () => {
-  const input = $("#studiesSearchInput");
-  if (input) { input.value = ""; input.focus(); }
-  studiesSearchQuery = "";
-  renderStudies();
-});
-$("#studiesDeleteDoneBtn")?.addEventListener("click", deleteDoneStudyTasks);
-$("#deleteStudiesTaskBtn")?.addEventListener("click", () => {
-  const id = $("#studiesTaskId").value;
-  if (id && deleteStudyTask(id)) closeStudiesModal();
-});
-$("#reviewReminderTime")?.addEventListener("change", (event) => {
-  studiesState.reviewReminderTime = event.target.value || "";
-  saveStudies();
-  renderReviewTopicsTab();
-  showToast(studiesState.reviewReminderTime ? `Aviso das revisões às ${studiesState.reviewReminderTime}` : "Aviso das revisões desligado");
-});
-$("#reviewReminderOff")?.addEventListener("click", () => {
-  studiesState.reviewReminderTime = "";
-  saveStudies();
-  renderReviewTopicsTab();
-  showToast("Aviso das revisões desligado");
-});
+initNotebook();
 // ==================== Estudos · Trilha do assunto ====================
 // Cada assunto percorre as três etapas (Conhecimento, Reconhecimento,
 // Solidificação) e depois as revisões espaçadas. Aqui ficam: a barrinha da
-// trilha, a janela que agenda as revisões quando as etapas terminam (antes só
-// as tarefas do plano iam sozinhas para a revisão) e o "Fui mal" da revisão,
-// que devolve o assunto para a Solidificação.
+// trilha, o agendamento das revisões quando a última etapa termina (sozinho;
+// a janela só aparece ao concluir um assunto pelo check antes de terminar as
+// etapas) e o "Fui mal" da revisão, que devolve o assunto para a
+// Solidificação. O julgado (kind "juris") tem uma etapa só, a Leitura.
 const STUDY_REVIEW_INTERVALS = [1, 7, 15, 30, 60];
 let studyCompleteTaskId = null;
 let studyCompleteFromStage = false;
@@ -7672,8 +6281,8 @@ function studyTaskStageIndex(task) {
 function studyTrail(task, topic) {
   const reviews = topic ? topic.reviews : [];
   const cells = [];
-  if (task) STUDY_STAGE_KEYS.forEach((k) => cells.push({ type: "stage", key: k, done: studyStageDone(task, k) }));
-  else STUDY_STAGE_KEYS.forEach((k) => cells.push({ type: "stage", key: k, done: true }));
+  const juris = Boolean(task && task.kind === "juris");
+  studyTaskStageKeys(task).forEach((k) => cells.push({ type: "stage", key: k, done: task ? studyStageDone(task, k) : true, juris }));
   const now = today();
   (reviews.length ? reviews : STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, done: false, dueDate: "" })))
     .forEach((r) => cells.push({ type: "review", stage: r.stage, done: r.done, dueDate: r.dueDate, late: !r.done && r.dueDate && r.dueDate < now, grade: r.grade || "" }));
@@ -7688,10 +6297,14 @@ function studyTrail(task, topic) {
     kind = next ? "review" : "mastered";
   }
   const current = kind === "stage" ? stageIndex : kind === "review" ? 3 + reviews.indexOf(next) : -1;
-  return { cells, kind, stageIndex, next, current };
+  return { cells, kind, stageIndex, next, current, juris };
+}
+function studyTaskStageKeys(task) {
+  return task && task.kind === "juris" ? ["conhecimento"] : STUDY_STAGE_KEYS;
 }
 
 function studyTrailLabel(trail) {
+  if (trail.kind === "stage" && trail.juris) return "Leitura do julgado";
   if (trail.kind === "stage") return `Etapa ${trail.stageIndex + 1} de 3 · ${studyStageTitle(STUDY_STAGE_KEYS[trail.stageIndex]).replace(/^\d\.\s*/, "")}`;
   if (trail.kind === "ready") return "Etapas concluídas · sem revisão agendada";
   if (trail.kind === "mastered") return "Dominado · todas as revisões feitas";
@@ -7710,7 +6323,7 @@ function studyTrailHtml(trail) {
     if (i === trail.current) cls.push("now");
     if (c.late) cls.push("late");
     if (c.grade === "mal") cls.push("bad");
-    const title = c.type === "stage" ? studyStageTitle(c.key) : c.stage + (c.dueDate ? " · " + formatDate(c.dueDate) : "");
+    const title = c.type === "stage" ? (c.juris ? "Leitura" : studyStageTitle(c.key)) : c.stage + (c.dueDate ? " · " + formatDate(c.dueDate) : "");
     return `<i class="${cls.join(" ")}" title="${escapeHtml(title)}"></i>`;
   }).join("");
   return `<div class="study-trail" aria-label="${escapeHtml(studyTrailLabel(trail))}"><div class="study-trail-cells" aria-hidden="true">${cells}</div><span class="study-trail-label">${escapeHtml(studyTrailLabel(trail))}</span></div>`;
@@ -7730,14 +6343,14 @@ function sendStudyTaskToReview(task) {
   const studyDate = today();
   const topic = {
     id: makeId(),
-    subject: studiesSubjectName(task.subject) || "Geral",
+    subject: studiesSubjectName(task.subject) || (task.kind === "juris" ? "Jurisprudência" : "Geral"),
     title: task.title,
     studyDate,
     difficulty: "medium",
     cycleModel: "classic",
     customIntervals: STUDY_REVIEW_INTERVALS,
     reviews: generateReviewSchedule(studyDate, STUDY_REVIEW_INTERVALS),
-    notes: studyStagesRecap(task).slice(0, 1500),
+    notes: task.kind === "juris" ? "" : studyStagesRecap(task).slice(0, 1500),
     createdAt: new Date().toISOString()
   };
   studiesState.reviewTopics.unshift(topic);
@@ -7774,7 +6387,7 @@ function openStudyCompleteModal(task, fromStage) {
   $("#studyCompleteText").textContent = `${task.title}. Mandar para as revisões?`;
   $("#studyCompleteDates").innerHTML = dates.map((d) => `<span>${d.stage}<b>${escapeHtml(formatShortDate(d.date))}</b>${escapeHtml(weekday.format(dateOfIsoSafe(d.date)).replace(".", ""))}</span>`).join("");
   const hint = studyReviewExamHint(dates);
-  $("#studyCompleteHint").textContent = (hint ? hint + " " : "") + "As datas aparecem em Hoje, no Calendário e na aba Revisões.";
+  $("#studyCompleteHint").textContent = (hint ? hint + " " : "") + "As datas aparecem em Hoje e no Calendário.";
   $("#studyCompleteOnly").textContent = fromStage ? "Agora não" : "Só concluir";
   backdrop.classList.remove("hidden");
 }
@@ -7811,11 +6424,20 @@ function onStudyTaskCheck(task) {
   }
   openStudyCompleteModal(task, false);
 }
-// Item de etapa marcado: se era o último, oferece agendar as revisões.
+// Item de etapa marcado: se era o último, o assunto (ou julgado) é concluído e
+// as revisões R1, R7, R15, R30 e R60 entram sozinhas.
 function onStudyStageItemChanged(task) {
+  const finished = !task.done && !studyTaskReviewTopic(task) && studyTaskAllStagesDone(task);
+  if (finished) {
+    task.done = true;
+    sendStudyTaskToReview(task);
+  }
   saveStudies();
   studyRerender();
-  if (!task.done && !studyTaskReviewTopic(task) && studyTaskAllStagesDone(task)) openStudyCompleteModal(task, true);
+  if (finished) {
+    const hint = studyReviewExamHint(STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, date: addDaysIso(today(), d) })));
+    showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.${hint ? " " + hint : ""}`);
+  }
 }
 function sendDoneTaskToReview(task) {
   sendStudyTaskToReview(task);
@@ -10137,11 +8759,9 @@ function updateLabels() {
     week: ["Planejar os próximos dias", "Próximos 7 dias", "Veja como está a rotina de cada dia e arraste as tarefas para onde houver espaço."],
     calendar: ["Seu calendário", "Tarefas de " + (calSelectedDate === today() ? "Hoje" : formatFullDate(calSelectedDate)), "Clique em um dia do calendário para ver ou planejar tarefas."],
     finance: ["Suas finanças", "Finanças", "Controle seus gastos e acompanhe seus aportes."],
-    studies: ["Seus estudos", "Estudos", "Planeje com as etapas de Conhecimento, Reconhecimento e Solidificação."],
+    studies: ["Seus estudos", "Estudos", "Assuntos e julgados, cada um com etapas e revisões até a prova."],
     beauty: ["Seus cuidados", "Beleza", "Rotina de skin care, armário de produtos e perfumes."],
-    overview: ["Minha semana", "Minha semana", "Tarefas, estudos, finanças e cuidados lado a lado."],
-    vault: ["Seu cofre", "Senhas", "Cifradas no seu aparelho: só a senha mestra abre."],
-    challenges: ["Seus desafios", "Desafios", "Períodos de foco para crescer numa área da vida — ou em tudo de uma vez."]
+    vault: ["Seu cofre", "Senhas", "Cifradas no seu aparelho: só a senha mestra abre."]
   };
 
   const [title, listTitle, subtitle] = labels[currentView] || labels.today;
@@ -10713,16 +9333,16 @@ function render() {
   }
   $("#beautySection")?.classList.toggle("hidden", currentView !== "beauty");
   $("#vaultSection")?.classList.toggle("hidden", currentView !== "vault");
-  $("#challengeSection")?.classList.toggle("hidden", currentView !== "challenges");
+
   // Saiu da tela de senhas: nada decifrado fica visível na tela.
   if (currentView !== "vault") { vaultRevealed = new Set(); closeVaultItemModal(); }
-  $("#overviewSection")?.classList.toggle("hidden", currentView !== "overview");
+
   const weatherCard = $("#weatherCard");
   if (weatherCard) {
     weatherCard.classList.toggle("hidden", currentView !== "today");
   }
   renderYourDay();
-  const inModule = currentView === "finance" || currentView === "studies" || currentView === "beauty" || currentView === "overview" || currentView === "vault" || currentView === "challenges";
+  const inModule = currentView === "finance" || currentView === "studies" || currentView === "beauty" || currentView === "vault";
   const focusCard = $(".focus-card");
   const quickAdd = $(".quick-add");
   const taskArea = $(".task-area");
@@ -10735,13 +9355,8 @@ function render() {
   document.body.classList.toggle("studies-body", currentView === "studies");
   document.body.classList.toggle("beauty-body", currentView === "beauty");
   updateBeautyNavCount();
-  updateChallengeNavCount();
   updateNavActive();
   renderWeeklyBanner();
-  if (currentView === "overview") {
-    renderOverview();
-    return;
-  }
   if (currentView === "beauty") {
     renderBeauty();
     return;
@@ -10750,10 +9365,7 @@ function render() {
     renderVault();
     return;
   }
-  if (currentView === "challenges") {
-    renderChallenges();
-    return;
-  }
+
   if (currentView === "finance") {
     renderFinance();
     return;
@@ -11151,7 +9763,7 @@ function buildPushReminders() {
       const when = minutesBefore ? `às ${task.time} (em ${minutesBefore} min)` : `agora, às ${task.time}`;
       return { taskId: task.id, title: "⏰ " + task.title, body: "Tarefa " + when, fireAt };
     })
-    .concat(buildBeautyPushReminders(new Date()), buildStudiesPushReminders(new Date()), buildFinancePushReminders(new Date()), buildMorningSummaryReminders(new Date()), buildWeeklyReviewReminders(new Date()), buildMonthPortraitReminders(new Date()), buildExamReminders(new Date()), buildChallengePushReminders(new Date()))
+    .concat(buildBeautyPushReminders(new Date()), buildStudiesPushReminders(new Date()), buildFinancePushReminders(new Date()), buildMorningSummaryReminders(new Date()), buildWeeklyReviewReminders(new Date()), buildExamReminders(new Date()))
     .filter((r) => !Number.isNaN(r.fireAt.getTime()) && r.fireAt.getTime() > now && r.fireAt.getTime() < horizon)
     .sort((a, b) => a.fireAt - b.fireAt)
     .slice(0, 500)
@@ -11365,7 +9977,7 @@ function renderRemindersPanel() {
   $("#morningSummaryOn").checked = morningOn;
   $("#morningSummaryTime").value = userPreferences.morningSummary || "07:00";
   $("#morningSummaryTime").disabled = !morningOn;
-  $("#monthPortraitOn").checked = userPreferences.monthPortrait;
+
   const weeklyOn = Boolean(userPreferences.weeklyReviewTime);
   $("#weeklyReviewOn").checked = weeklyOn;
   $("#weeklyReviewDay").value = String(userPreferences.weeklyReviewDay);
@@ -11415,10 +10027,7 @@ function initRemindersPanel() {
     savePreferences();
   });
   $("#remindersOpenWeekly")?.addEventListener("click", () => { closeRemindersPanel(); openWeeklyReview(); });
-  $("#monthPortraitOn")?.addEventListener("change", (e) => {
-    userPreferences.monthPortrait = e.target.checked;
-    savePreferences();
-  });
+
 }
 
 // ---- Revisão da semana ----
@@ -11573,337 +10182,9 @@ function renderWeeklyBanner() {
     : `${overdue} tarefas com data que já passou não aparecem em Hoje.`;
 }
 
-// ===== Minha semana e Retrato do mês =====
-let overviewWeekOffset = 0; // 0 = semana atual, -1 = anterior...
-let portraitMonthKey = "";
-
-function isoOfDate(d) { return toIsoDate(d); }
-function dateOfIso(iso) { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); }
-function mondayOf(date) {
-  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return d;
-}
-function rangeDays(startIso, endIso) {
-  const days = [];
-  for (let d = dateOfIso(startIso); isoOfDate(d) <= endIso; d.setDate(d.getDate() + 1)) days.push(isoOfDate(d));
-  return days;
-}
-function formatMinutes(total) {
-  const h = Math.floor(total / 60);
-  const m = Math.round(total % 60);
-  return h ? `${h}h${m ? String(m).padStart(2, "0") : ""}` : `${m} min`;
-}
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-
-// Números de um período. Datas em "AAAA-MM-DD" (inclusivas).
-function periodStats(startIso, endIso) {
-  const startMs = dateOfIso(startIso).getTime();
-  const endMs = dateOfIso(endIso).getTime() + 86400000;
-  const days = rangeDays(startIso, endIso);
-  const doneTasks = tasks.filter((t) => t.done && t.completedAt >= startMs && t.completedAt < endMs);
-  const doneByDay = days.map((iso) => doneTasks.filter((t) => isoOfDate(new Date(t.completedAt)) === iso).length);
-  const pendingInRange = tasks.filter((t) => !t.done && t.date && t.date >= startIso && t.date <= endIso);
-  const byList = {};
-  doneTasks.forEach((t) => { const list = t.lastBucket || "Sem lista"; byList[list] = (byList[list] || 0) + 1; });
-
-  const focusByDay = days.map((iso) => studiesState.pomodoroLog.filter((p) => p.date === iso).reduce((n, p) => n + p.minutes, 0));
-  let reviewsDone = 0;
-  let reviewsPending = 0;
-  studiesState.reviewTopics.forEach((topic) => topic.reviews.forEach((r) => {
-    const at = r.completedAt ? Date.parse(r.completedAt) : NaN;
-    if (r.done && at >= startMs && at < endMs) reviewsDone++;
-    if (!r.done && r.dueDate >= startIso && r.dueDate <= endIso) reviewsPending++;
-  }));
-  const topicsCreated = studiesState.reviewTopics.filter((t) => { const at = Date.parse(t.createdAt); return at >= startMs && at < endMs; }).length;
-
-  const routine = (period) => days.map((iso) => {
-    const steps = beautyStepsFor(period, dateOfIso(iso));
-    if (!steps.length) return null;
-    return beautyPeriodComplete(period, iso);
-  });
-  const wears = {};
-  beautyState.perfumes.forEach((p) => {
-    const n = p.wears.filter((w) => w >= startIso && w <= endIso).length;
-    if (n) wears[p.name] = n;
-  });
-  const topPerfume = Object.entries(wears).sort((a, b) => b[1] - a[1])[0] || null;
-  const productsOpened = beautyState.products.filter((p) => p.openedAt >= startIso && p.openedAt <= endIso).length;
-
-  return {
-    days, doneTasks: doneTasks.length, doneByDay, pending: pendingInRange.length, byList,
-    focusMinutes: focusByDay.reduce((a, b) => a + b, 0), focusByDay, reviewsDone, reviewsPending, topicsCreated,
-    routineAm: routine("am"), routinePm: routine("pm"),
-    perfumeWears: Object.values(wears).reduce((a, b) => a + b, 0), topPerfume, productsOpened
-  };
-}
-
-function financeStatsFor(monthKey) {
-  const month = financeState.months.find((m) => m.key === monthKey);
-  if (!month) return null;
-  const fixed = sumEntries(month.fixed);
-  const variable = sumEntries(month.variable);
-  const income = Number(month.income) || 0;
-  const spent = categorySpending(month);
-  const categories = Object.entries(spent).sort((a, b) => b[1] - a[1]);
-  const budgets = financeState.budgets || {};
-  const overBudget = categories.filter(([cat, value]) => budgets[cat] && value > budgets[cat]).map(([cat]) => cat);
-  return { month, income, fixed, variable, total: fixed + variable, remain: income - fixed - variable, categories, overBudget, paidFixed: month.fixed.filter((e) => e.paid).length };
-}
-
-function miniBars(values, labels, format) {
-  const max = Math.max(1, ...values);
-  return `<div class="ov-bars">${values.map((v, i) => `
-    <div class="ov-bar-col" title="${escapeHtml(labels[i] + ": " + format(v))}">
-      <div class="ov-bar-track"><span style="height:${Math.round((v / max) * 100)}%"></span></div>
-      <small>${escapeHtml(labels[i])}</small>
-    </div>`).join("")}</div>`;
-}
-function routineDots(values, labels) {
-  return `<div class="ov-dots">${values.map((v, i) => `<span class="ov-dot ${v === null ? "off" : v ? "on" : ""}" title="${escapeHtml(labels[i])}: ${v === null ? "sem passos" : v ? "completa" : "incompleta"}">${escapeHtml(labels[i].charAt(0))}</span>`).join("")}</div>`;
-}
-
-function renderOverview() {
-  const section = $("#overviewSection");
-  if (!section) return;
-  const monday = mondayOf(new Date());
-  monday.setDate(monday.getDate() + overviewWeekOffset * 7);
-  const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
-  const startIso = isoOfDate(monday);
-  const endIso = isoOfDate(sunday);
-  const s = periodStats(startIso, endIso);
-  const labels = s.days.map((iso) => new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(dateOfIso(iso)).replace(".", ""));
-  const fmtDay = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short" });
-  const isCurrent = overviewWeekOffset === 0;
-  const overdue = isCurrent ? overdueTasks().length : 0;
-  const monthKey = startIso.slice(0, 7) === endIso.slice(0, 7) || !isCurrent ? endIso.slice(0, 7) : currentMonthKey();
-  const fin = financeStatsFor(isCurrent ? currentMonthKey() : monthKey);
-  const billsWeek = fin ? fin.month.fixed.filter((e) => e.dueDay && e.value >= 0).map((e) => ({ e, due: isoOfDate(dueDateFor(fin.month.key, e.dueDay)) })).filter((b) => b.due >= startIso && b.due <= endIso).sort((a, b) => a.due.localeCompare(b.due)) : [];
-  const amDays = s.routineAm.filter(Boolean).length;
-  const pmDays = s.routinePm.filter(Boolean).length;
-  const hasRoutine = s.routineAm.some((v) => v !== null) || s.routinePm.some((v) => v !== null);
-
-  section.innerHTML = `
-    <div class="ov-head">
-      <div class="ov-nav">
-        <button type="button" class="icon-button" data-ov="prev" aria-label="Semana anterior">‹</button>
-        <div><h2>${escapeHtml(fmtDay.format(monday))} – ${escapeHtml(fmtDay.format(sunday))}</h2><p>${isCurrent ? "Esta semana" : overviewWeekOffset === -1 ? "Semana passada" : plural(Math.abs(overviewWeekOffset), "semana atrás", "semanas atrás")}</p></div>
-        <button type="button" class="icon-button" data-ov="next" aria-label="Próxima semana" ${isCurrent ? "disabled" : ""}>›</button>
-        ${isCurrent ? "" : `<button type="button" class="ov-link" data-ov="today">Voltar para esta semana</button>`}
-      </div>
-      <button type="button" class="secondary-button" data-ov="portrait">📸 Retrato do mês</button>
-    </div>
-
-    <div class="ov-grid">
-      <article class="ov-card">
-        <header><h3>Tarefas</h3>${overdue ? `<button type="button" class="ov-chip alert" data-ov="weekly">${plural(overdue, "atrasada", "atrasadas")}</button>` : ""}</header>
-        <div class="ov-big"><b>${s.doneTasks}</b><span>${s.doneTasks === 1 ? "concluída" : "concluídas"}</span></div>
-        <p class="ov-sub">${plural(s.pending, "pendente com data nesta semana", "pendentes com data nesta semana")}</p>
-        ${miniBars(s.doneByDay, labels, (v) => plural(v, "concluída", "concluídas"))}
-      </article>
-
-      <article class="ov-card">
-        <header><h3>Estudos</h3></header>
-        <div class="ov-big"><b>${formatMinutes(s.focusMinutes)}</b><span>de foco no Pomodoro</span></div>
-        <p class="ov-sub">${plural(s.reviewsDone, "revisão feita", "revisões feitas")} · ${plural(s.reviewsPending, "pendente", "pendentes")} na semana</p>
-        ${miniBars(s.focusByDay, labels, formatMinutes)}
-      </article>
-
-      <article class="ov-card">
-        <header><h3>Finanças</h3>${fin ? `<span class="ov-muted">${escapeHtml(fin.month.label)}</span>` : ""}</header>
-        ${fin ? `
-          <div class="ov-big"><b>${escapeHtml(formatMoney(fin.total))}</b><span>gastos no mês${fin.income ? ` de ${escapeHtml(formatMoney(fin.income))}` : ""}</span></div>
-          ${fin.income ? `<div class="ov-progress ${fin.total > fin.income ? "over" : ""}"><span style="width:${Math.min(100, (fin.total / fin.income) * 100)}%"></span></div>` : ""}
-          ${billsWeek.length ? `<ul class="ov-list">${billsWeek.map(({ e, due }) => `<li><span>${escapeHtml(e.name || "Conta")} <small>${escapeHtml(fmtDay.format(dateOfIso(due)))}</small></span><b class="${e.paid ? "ok" : due < today() ? "alert" : ""}">${e.paid ? "paga" : escapeHtml(formatMoney(e.value))}</b></li>`).join("")}</ul>`
-            : `<p class="ov-sub">Nenhuma conta com vencimento nesta semana.</p>`}
-          ${fin.overBudget.length ? `<p class="ov-sub alert">Acima do orçamento: ${escapeHtml(fin.overBudget.join(", "))}</p>` : ""}`
-          : `<p class="ov-sub">Sem dados de Finanças neste mês.</p>`}
-      </article>
-
-      <article class="ov-card">
-        <header><h3>Beleza</h3></header>
-        ${hasRoutine ? `
-          <div class="ov-routine"><span>☀ Manhã</span>${routineDots(s.routineAm, labels)}<b>${amDays}/7</b></div>
-          <div class="ov-routine"><span>🌙 Noite</span>${routineDots(s.routinePm, labels)}<b>${pmDays}/7</b></div>` : `<p class="ov-sub">Monte sua rotina em Beleza para acompanhar aqui.</p>`}
-        <p class="ov-sub">${s.perfumeWears ? `${plural(s.perfumeWears, "uso de perfume", "usos de perfume")}${s.topPerfume ? ` · mais usado: ${escapeHtml(s.topPerfume[0])}` : ""}` : "Nenhum perfume marcado como usado."}</p>
-      </article>
-    </div>`;
-}
-
-function initOverview() {
-  $("#overviewSection")?.addEventListener("click", (e) => {
-    const btn = e.target.closest("[data-ov]");
-    if (!btn) return;
-    const action = btn.dataset.ov;
-    if (action === "prev") overviewWeekOffset--;
-    if (action === "next") overviewWeekOffset = Math.min(0, overviewWeekOffset + 1);
-    if (action === "today") overviewWeekOffset = 0;
-    if (action === "weekly") return openWeeklyReview();
-    if (action === "portrait") return openPortrait();
-    renderOverview();
-  });
-  $("#portraitClose")?.addEventListener("click", closePortrait);
-  $("#portraitBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closePortrait(); });
-  $("#portraitPrint")?.addEventListener("click", () => window.print());
-  $("#portraitMonths")?.addEventListener("click", (e) => {
-    const chip = e.target.closest("[data-portrait-month]");
-    if (!chip) return;
-    portraitMonthKey = chip.dataset.portraitMonth;
-    renderPortrait();
-  });
-}
-
-// ---- Retrato do mês ----
-function computePortrait(monthKey) {
-  const [y, m] = monthKey.split("-").map(Number);
-  const startIso = `${monthKey}-01`;
-  const endIso = isoOfDate(new Date(y, m, 0));
-  const s = periodStats(startIso, endIso);
-  const fin = financeStatsFor(monthKey);
-  const busiestIndex = s.doneByDay.indexOf(Math.max(...s.doneByDay));
-  return {
-    monthKey,
-    label: monthLabelFor(monthKey),
-    tasksDone: s.doneTasks,
-    busiestDay: s.doneTasks ? s.days[busiestIndex] : "",
-    busiestCount: s.doneTasks ? s.doneByDay[busiestIndex] : 0,
-    // Objetos, não pares [nome, n]: array dentro de array não grava no Firestore.
-    topLists: Object.entries(s.byList).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, count]) => ({ name, count })),
-    focusMinutes: s.focusMinutes,
-    focusDays: s.focusByDay.filter((v) => v > 0).length,
-    reviewsDone: s.reviewsDone,
-    topicsCreated: s.topicsCreated,
-    routineAmDays: s.routineAm.filter(Boolean).length,
-    routinePmDays: s.routinePm.filter(Boolean).length,
-    routineDays: s.days.length,
-    perfumeWears: s.perfumeWears,
-    topPerfume: s.topPerfume,
-    productsOpened: s.productsOpened,
-    finance: fin ? {
-      income: fin.income, fixed: fin.fixed, variable: fin.variable, total: fin.total, remain: fin.remain,
-      topCategories: fin.categories.slice(0, 3).map(([name, value]) => ({ name, value })), overBudget: fin.overBudget, paidFixed: fin.paidFixed, fixedCount: fin.month.fixed.length
-    } : null,
-    savedAt: ""
-  };
-}
-
-// Guarda o retrato do mês anterior na primeira vez que o app abre depois
-// que ele termina (uma vez por mês, sincronizado entre aparelhos).
-function ensureClosedMonthPortrait() {
-  if (!stateHydrated || !passwordReady) return;
-  const previousKey = previousMonthKeyOf(currentMonthKey());
-  if (monthPortraits[previousKey]) return;
-  const portrait = computePortrait(previousKey);
-  const hasContent = portrait.tasksDone || portrait.focusMinutes || portrait.reviewsDone || portrait.finance || portrait.perfumeWears || portrait.routineAmDays || portrait.routinePmDays;
-  if (!hasContent) return;
-  portrait.savedAt = new Date().toISOString();
-  monthPortraits[previousKey] = portrait;
-  localStorage.setItem(PORTRAITS_STORAGE_KEY, JSON.stringify(monthPortraits));
-  syncStateToCloud();
-}
-
-function portraitAvailableMonths() {
-  const keys = new Set([currentMonthKey(), previousMonthKeyOf(currentMonthKey()), ...Object.keys(monthPortraits)]);
-  financeState.months.forEach((m) => keys.add(m.key));
-  return [...keys].filter((k) => k <= currentMonthKey()).sort().reverse().slice(0, 12);
-}
-
-function openPortrait(monthKey) {
-  // Nos primeiros dias do mês, abre o mês que acabou de terminar.
-  portraitMonthKey = monthKey || (new Date().getDate() <= 5 ? previousMonthKeyOf(currentMonthKey()) : currentMonthKey());
-  renderPortrait();
-  $("#portraitBackdrop")?.classList.remove("hidden");
-  document.body.classList.add("printing-portrait");
-}
-function closePortrait() {
-  $("#portraitBackdrop")?.classList.add("hidden");
-  document.body.classList.remove("printing-portrait");
-}
-
-function renderPortrait() {
-  const body = $("#portraitBody");
-  if (!body) return;
-  const saved = monthPortraits[portraitMonthKey];
-  const isOpenMonth = portraitMonthKey === currentMonthKey();
-  const p = saved || computePortrait(portraitMonthKey);
-  $("#portraitMonths").innerHTML = portraitAvailableMonths().map((key) => `<button type="button" class="month-chip-lite${key === portraitMonthKey ? " active" : ""}" data-portrait-month="${key}">${escapeHtml(monthLabelFor(key).replace(/ de \d{4}$/, ""))}${monthPortraits[key] ? " ✓" : ""}</button>`).join("");
-  const fmtFull = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" });
-  const f = p.finance;
-  const stat = (value, label) => `<div class="pt-stat"><b>${value}</b><span>${label}</span></div>`;
-
-  body.innerHTML = `
-    <header class="pt-head">
-      <p class="pt-eyebrow">Retrato do mês</p>
-      <h2>${escapeHtml(p.label)}</h2>
-      <p class="pt-note">${isOpenMonth ? "Mês em andamento: os números mudam até o último dia." : saved ? `Guardado em ${escapeHtml(new Date(saved.savedAt).toLocaleDateString("pt-BR"))}.` : "Calculado com os dados que existem hoje."}</p>
-    </header>
-
-    <section class="pt-section">
-      <h3>Tarefas</h3>
-      <div class="pt-stats">
-        ${stat(p.tasksDone, p.tasksDone === 1 ? "tarefa concluída" : "tarefas concluídas")}
-        ${p.busiestDay ? stat(p.busiestCount, "no dia mais produtivo") : ""}
-      </div>
-      ${p.busiestDay ? `<p class="pt-line">Dia mais produtivo: <b>${escapeHtml(fmtFull.format(dateOfIso(p.busiestDay)))}</b></p>` : ""}
-      ${p.topLists.length ? `<p class="pt-line">Listas com mais conclusões: ${p.topLists.map(({ name, count }) => `<b>${escapeHtml(name)}</b> (${count})`).join(", ")}</p>` : ""}
-      ${!p.tasksDone ? `<p class="pt-line muted">A contagem de tarefas concluídas começou em setembro de 2026.</p>` : ""}
-    </section>
-
-    <section class="pt-section">
-      <h3>Finanças</h3>
-      ${f ? `
-        <div class="pt-stats">
-          ${stat(escapeHtml(formatMoney(f.income)), "renda")}
-          ${stat(escapeHtml(formatMoney(f.total)), "gastos")}
-          ${stat(`<span class="${f.remain < 0 ? "neg" : "pos"}">${escapeHtml(formatMoney(f.remain))}</span>`, f.remain < 0 ? "no vermelho" : "de saldo")}
-        </div>
-        <p class="pt-line">Fixos ${escapeHtml(formatMoney(f.fixed))} · variáveis ${escapeHtml(formatMoney(f.variable))} · ${f.paidFixed} de ${f.fixedCount} contas fixas pagas</p>
-        ${f.topCategories.length ? `<p class="pt-line">Onde mais gastou: ${f.topCategories.map(({ name, value }) => `<b>${escapeHtml(name)}</b> ${escapeHtml(formatMoney(value))}`).join(" · ")}</p>` : ""}
-        ${f.overBudget.length ? `<p class="pt-line neg">Passou do orçamento: ${escapeHtml(f.overBudget.join(", "))}</p>` : ""}`
-        : `<p class="pt-line muted">Nenhum mês de Finanças cadastrado.</p>`}
-    </section>
-
-    <section class="pt-section">
-      <h3>Estudos</h3>
-      <div class="pt-stats">
-        ${stat(escapeHtml(formatMinutes(p.focusMinutes)), "de foco")}
-        ${stat(p.focusDays, p.focusDays === 1 ? "dia com Pomodoro" : "dias com Pomodoro")}
-        ${stat(p.reviewsDone, p.reviewsDone === 1 ? "revisão feita" : "revisões feitas")}
-      </div>
-      ${p.topicsCreated ? `<p class="pt-line">${plural(p.topicsCreated, "tópico novo", "tópicos novos")} na revisão espaçada</p>` : ""}
-    </section>
-
-    <section class="pt-section">
-      <h3>Beleza</h3>
-      <div class="pt-stats">
-        ${stat(`${p.routineAmDays}<small>/${p.routineDays}</small>`, "manhãs com rotina completa")}
-        ${stat(`${p.routinePmDays}<small>/${p.routineDays}</small>`, "noites com rotina completa")}
-        ${stat(p.perfumeWears, p.perfumeWears === 1 ? "uso de perfume" : "usos de perfume")}
-      </div>
-      ${p.topPerfume ? `<p class="pt-line">Perfume do mês: <b>${escapeHtml(p.topPerfume[0])}</b> (${plural(p.topPerfume[1], "uso", "usos")})</p>` : ""}
-      ${p.productsOpened ? `<p class="pt-line">${plural(p.productsOpened, "produto aberto", "produtos abertos")}</p>` : ""}
-    </section>`;
-}
-
-function buildMonthPortraitReminders(now) {
-  if (!userPreferences.monthPortrait) return [];
-  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0, 20, 0);
-  if (last.getTime() <= now.getTime() || last.getTime() - now.getTime() > 7 * 86400000) return [];
-  const label = monthLabelFor(currentMonthKey()).replace(/ de \d{4}$/, "");
-  const s = periodStats(`${currentMonthKey()}-01`, isoOfDate(last));
-  const bits = [plural(s.doneTasks, "tarefa concluída", "tarefas concluídas")];
-  if (s.focusMinutes) bits.push(formatMinutes(s.focusMinutes) + " de foco");
-  return [{
-    taskId: "month-portrait-" + currentMonthKey(),
-    title: `📸 ${label} termina hoje`,
-    body: `Até agora: ${bits.join(" · ")}. Toque para ver o retrato do mês.`,
-    fireAt: last
-  }];
-}
-
 // ===== Cartão "Seu dia" (tela Hoje) =====
 // Junta num lugar só o que está espalhado por várias telas: rotina de skin
-// care, perfume sugerido, hábitos dos desafios, revisões que vencem e contas
+// care, perfume sugerido, revisões que vencem e contas
 // e parcelas do dia, com os botões para resolver ali mesmo.
 function yourDayItems() {
   const iso = today();
@@ -11942,25 +10223,6 @@ function yourDayItems() {
     }
   }
 
-  challengeState.forEach((c) => {
-    if (challengeStatus(c, iso) !== "active" || !challengeOnDay(c, iso)) return;
-    const due = challengeDueHabits(c, iso);
-    // Hábito "x vezes por semana" só entra quando a semana depende de hoje.
-    const weekly = challengeWeeklyPending(c, iso, true);
-    if (!due.length && !weekly.length) return;
-    const complete = (!due.length || challengeDayPerfect(c, iso)) && !weekly.length;
-    const parts = [];
-    if (due.length) parts.push(`${challengeDoneCount(c, iso)}/${due.length}`);
-    if (weekly.length) parts.push(weekly.map((h) => h.title).join(" · ") + " (da semana)");
-    items.push({
-      icon: challengeArea(c.area).icon,
-      text: `${c.title} · ${parts.join(" · ")}`,
-      done: complete,
-      doneText: `${c.title}: dia cumprido`,
-      alert: weekly.length > 0,
-      action: complete ? null : { label: "Marcar", yd: "challenge", id: c.id }
-    });
-  });
 
   (studiesState.studyPlans || []).forEach((plan) => {
     const status = studyPlanStatus(plan);
@@ -12020,7 +10282,7 @@ function renderYourDay() {
   if (!card) return;
   let items = currentView === "today" && passwordReady ? yourDayItems() : [];
   // Na tela Hoje em blocos, rotina e perfume estão nos blocos e o estudo no
-  // quadro à parte: aqui ficam desafios, contas e parcelas.
+  // quadro à parte: aqui ficam contas e parcelas.
   if (routineUsesLayout()) items = items.filter((i) => !["routine", "perfume", "study", "reviews"].includes(i.kind));
   card.classList.toggle("hidden", !items.length);
   if (!items.length) { card.innerHTML = ""; return; }
@@ -12062,16 +10324,14 @@ function initYourDay() {
         showToast(`Marcado: ${p.name} hoje`);
         break;
       }
-      case "challenge":
-        openChallengeView(id);
-        return;
+
       case "reviews":
         openDeepLink("revisoes");
         return;
       case "study":
         currentView = "studies";
         render();
-        setStudiesTab("tasks");
+        setStudiesTab("activities");
         return;
       case "bill": {
         const month = financeState.months.find((m) => m.key === currentMonthKey());
@@ -12286,7 +10546,7 @@ function openDeepLink(target) {
   if (!passwordReady) { pendingDeepLink = target; return; }
   pendingDeepLink = "";
   if (location.search.includes("abrir=")) history.replaceState(null, "", location.pathname);
-  const views = { financas: "finance", beleza: "beauty", revisoes: "studies", hoje: "today", senhas: "vault", desafios: "challenges" };
+  const views = { financas: "finance", beleza: "beauty", revisoes: "studies", hoje: "today", senhas: "vault" };
   // Atalhos do ícone do app (manifest.json → shortcuts).
   if (target === "nova-tarefa") { currentView = "today"; render(); openTaskModal(); return; }
   if (target === "novo-gasto") {
@@ -12298,7 +10558,7 @@ function openDeepLink(target) {
   }
   if (target === "compras") { currentView = "beauty"; beautyTab = "shopping"; render(); return; }
   if (target === "revisao-semanal") { currentView = "today"; render(); openWeeklyReview(); return; }
-  if (target === "retrato") { currentView = "overview"; render(); openPortrait(); return; }
+
   if (target === "provas") { currentView = "studies"; studiesTab = "exams"; render(); return; }
   if (target === "agenda") {
     currentView = "calendar";
@@ -12316,7 +10576,7 @@ function openDeepLink(target) {
   }
   if (views[target]) {
     currentView = views[target];
-    if (target === "revisoes") studiesTab = "reviews";
+    if (target === "revisoes") studiesTab = "today";
     if (target === "financas") financeJustEntered = true;
     render();
   }
@@ -13274,7 +11534,7 @@ function fsUnsubscribeAll() {
 //   - "{AAAA-MM-DD}__{seção}"  → conteúdo de uma seção (kind: "section")
 // Tudo é gravado num único lote (writeBatch): ou entra o backup inteiro, ou nada.
 const BACKUP_SECTIONS = [
-  { id: STATE_ROW_ID, label: "Tarefas, listas e desafios" },
+  { id: STATE_ROW_ID, label: "Tarefas e listas" },
   { id: FINANCE_ROW_ID, label: "Finanças" },
   { id: HEALTH_ROW_ID, label: "Saúde (arquivada)" },
   { id: STUDIES_ROW_ID, label: "Estudos" },
@@ -13294,9 +11554,9 @@ function backupsCollection() {
 
 function backupSectionSummary(id, data) {
   if (!data) return "vazio";
-  if (id === STATE_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " tarefas" + (Array.isArray(data.challenges) && data.challenges.length ? ", " + data.challenges.length + " desafios" : "");
+  if (id === STATE_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " tarefas";
   if (id === FINANCE_ROW_ID) return (Array.isArray(data.months) ? data.months.length : 0) + " meses";
-  if (id === STUDIES_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " tarefas de estudo";
+  if (id === STUDIES_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " atividades de estudo";
   if (id === STUDY_LIB_ROW_ID) return (Array.isArray(data.jurisprudence) ? data.jurisprudence.length : 0) + " julgados, " + (Array.isArray(data.exams) ? data.exams.length : 0) + " provas";
   if (id === WORKOUT_ROW_ID) return (Array.isArray(data.plans) ? data.plans.length : 0) + " treinos no cronograma, " + (Array.isArray(data.logs) ? data.logs.length : 0) + " registros";
   if (id === VAULT_ROW_ID) return (Array.isArray(data.items) ? data.items.length : 0) + " senhas cifradas";
@@ -13490,7 +11750,7 @@ async function flushCloudWrites() {
 
 // Conteúdo do documento das tarefas (STATE_ROW_ID).
 function stateDocData() {
-  return { tasks, user_buckets: userBuckets, preferences: userPreferences, portraits: monthPortraits, challenges: challengeState };
+  return { tasks, user_buckets: userBuckets, preferences: userPreferences };
 }
 
 function syncStateToCloud() {
@@ -13529,14 +11789,7 @@ function applyRemoteState(data) {
       localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(userPreferences));
       renderRemindersPanel();
     }
-    if (data.portraits && typeof data.portraits === "object") {
-      monthPortraits = { ...monthPortraits, ...normalizePortraits(data.portraits) };
-      localStorage.setItem(PORTRAITS_STORAGE_KEY, JSON.stringify(monthPortraits));
-    }
-    if (Array.isArray(data.challenges)) {
-      challengeState = normalizeChallenges(data.challenges);
-      localStorage.setItem(CHALLENGES_STORAGE_KEY, JSON.stringify(challengeState));
-    }
+
   } finally {
     isSyncingFromCloud = false;
   }
@@ -13684,7 +11937,7 @@ async function completeUnlock(user) {
   // Espera a sincronização inicial (e uma eventual migração) assentar antes
   // de copiar o estado do servidor para o backup do dia.
   setTimeout(runDailyCloudBackup, 20000);
-  setTimeout(ensureClosedMonthPortrait, 25000);
+
   setTimeout(gcalRefreshStatus, 8000);
   openDeepLink(pendingDeepLink);
   refreshPushSubscription();
@@ -13694,7 +11947,7 @@ async function completeUnlock(user) {
 // Seções cujo armazenamento local não tem dono na chave (vêm de antes de o app
 // ter contas). Senhas já guarda por conta e não entra aqui.
 function sharedLocalSectionKeys() {
-  return [STORAGE_KEY, BUCKETS_STORAGE_KEY, PREFERENCES_STORAGE_KEY, PORTRAITS_STORAGE_KEY, CHALLENGES_STORAGE_KEY, FINANCE_STORAGE_KEY,
+  return [STORAGE_KEY, BUCKETS_STORAGE_KEY, PREFERENCES_STORAGE_KEY, FINANCE_STORAGE_KEY,
     STUDIES_STORAGE_KEY, STUDY_LIB_STORAGE_KEY, BEAUTY_STORAGE_KEY];
 }
 // Tira deste navegador os dados das seções (na memória e no localStorage) e
@@ -13707,8 +11960,7 @@ function clearLocalSectionData(uid) {
   tasks = [];
   userBuckets = sanitizeBuckets(structuredClone(DEFAULT_BUCKETS));
   userPreferences = normalizePreferences(null);
-  monthPortraits = {};
-  challengeState = [];
+
   financeState = defaultFinanceState();
   studiesState = defaultStudiesState();
   beautyState = defaultBeautyState();
@@ -13861,7 +12113,7 @@ $("#backupsBtn")?.addEventListener("click", openBackupsModal);
 $("#forceSyncBtn")?.addEventListener("click", forceSyncAllDocs);
 initRemindersPanel();
 initWeeklyReview();
-initOverview();
+
 initGoogleCalendar();
 updatePushButton();
 $("#closeBackupsBtn")?.addEventListener("click", closeBackupsModal);

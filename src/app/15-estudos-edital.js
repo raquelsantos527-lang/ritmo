@@ -256,16 +256,16 @@ function addSelectedEditalTopics() {
     const subjectId = ensureStudySubject(t.subject);
     studiesState.tasks.push({
       id: makeId(), title: t.title, subject: subjectId, date: "", done: false,
-      createdAt: Date.now(),
+      createdAt: Date.now(), planId: "", reviewTopicId: "", notes: "", questions: [],
       stages: editalTopicStages(t.title)
     });
     added++;
   });
   const addedCount = added;
-  setActiveEdital(analysis.id); // atualiza o espelho com os tópicos marcados como tarefa
+  setActiveEdital(analysis.id); // atualiza o espelho com os tópicos marcados como assunto
   editalSelectedTopics.clear();
-  studiesSubjectFilter = null;
-  setStudiesTab("tasks");
-  showToast(addedCount + " tópico(s) viraram tarefas. Abra cada uma para escolher o dia.");
+  saveStudies();
+  setStudiesTab("activities");
+  showToast(addedCount + (addedCount === 1 ? " tema virou assunto" : " temas viraram assuntos") + " com as 3 etapas. Para espalhar pelos dias até a prova, use \"Montar plano\" em Provas.");
 }
 

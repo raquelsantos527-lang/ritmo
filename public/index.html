@@ -34,12 +34,12 @@
             <button class="nav-item active" data-view="today"><span>☀</span> <span class="nav-label">Hoje</span> <b class="count-badge" id="todayCount">0</b></button>
             <button class="nav-item" data-view="all"><span>✓</span> <span class="nav-label">Meu painel</span> <b class="count-badge" id="allCount">0</b></button>
             <button class="nav-item" data-view="week"><span>▦</span> <span class="nav-label">Próximos dias</span> <b class="count-badge" id="weekCount">0</b></button>
-            <button class="nav-item" data-view="overview"><span>◔</span> <span class="nav-label">Minha semana</span></button>
+
             <button class="nav-item" data-view="calendar"><span>📅</span> <span class="nav-label">Calendário</span> <b class="count-badge" id="calendarCount">0</b></button>
             <button class="nav-item finance-nav" data-view="finance"><span class="finance-r">R</span> <span class="nav-label">Finanças</span> <b class="count-badge" id="financeCount">0</b></button>
             <button class="nav-item studies-nav" data-view="studies"><span class="studies-r">r</span> <span class="nav-label">Estudos</span> <b class="count-badge" id="studiesCount">0</b></button>
             <button class="nav-item beauty-nav" data-view="beauty"><span class="beauty-r">r</span> <span class="nav-label">Beleza</span> <b class="count-badge" id="beautyCount">0</b></button>
-            <button class="nav-item challenge-nav" data-view="challenges"><span>🎯</span> <span class="nav-label">Desafios</span> <b class="count-badge hidden" id="challengeCount">0</b></button>
+
             <button class="nav-item vault-nav" data-view="vault"><span>🔐</span> <span class="nav-label">Senhas</span></button>
           </div>
         </nav>
@@ -273,271 +273,162 @@
         <!-- Aba Estudos (r amarelo) -->
         <section class="studies-section hidden" id="studiesSection" aria-label="Aba estudos">
           <div class="studies-tabs" id="studiesTabs" role="tablist">
-            <button type="button" class="studies-tab active" data-studies-tab="today" role="tab">☀️ Hoje</button>
-            <button type="button" class="studies-tab" data-studies-tab="tasks" role="tab">📚 Tarefas</button>
-            <button type="button" class="studies-tab" data-studies-tab="subjects" role="tab">🗂️ Matérias</button>
-            <button type="button" class="studies-tab" data-studies-tab="reviews" role="tab">🔁 Revisões <b class="count-badge hidden" id="reviewsTabBadge">0</b></button>
-            <button type="button" class="studies-tab" data-studies-tab="juris" role="tab">⚖️ Jurisprudência</button>
+            <button type="button" class="studies-tab active" data-studies-tab="today" role="tab">☀️ Hoje <b class="count-badge hidden" id="reviewsTabBadge">0</b></button>
+            <button type="button" class="studies-tab" data-studies-tab="activities" role="tab">📚 Atividades</button>
             <button type="button" class="studies-tab" data-studies-tab="exams" role="tab">📝 Provas</button>
-            <button type="button" class="studies-tab" data-studies-tab="pomodoro" role="tab">🍅 Pomodoro</button>
-            <button type="button" class="studies-tab" data-studies-tab="edital" role="tab">🎯 Edital</button>
-            <button type="button" class="studies-tab" data-studies-tab="stats" role="tab">📊 Estatísticas</button>
-            <button type="button" class="studies-tab" data-studies-tab="notes" role="tab">📝 Notas</button>
+            <button type="button" class="studies-tab" data-studies-tab="notebook" role="tab">📒 Caderno</button>
           </div>
 
           <div class="studies-panel" id="studiesPanelToday"></div>
 
-          <div class="studies-panel hidden" id="studiesPanelTasks">
+          <div class="studies-panel hidden" id="studiesPanelActivities">
             <div class="studies-top">
               <div class="studies-brand">
                 <span class="studies-r lg">r</span>
                 <div>
-                  <h2>Estudos</h2>
-                  <p id="studiesSubtitle">Planeje sua rotina com as etapas Conhecimento, Reconhecimento e Solidificação.</p>
+                  <h2>Atividades</h2>
+                  <p id="studiesSubtitle">Assuntos (Conhecimento, Reconhecimento, Solidificação) e julgados (Leitura), cada um com as revisões de 1, 7, 15, 30 e 60 dias.</p>
                 </div>
               </div>
               <div class="studies-top-actions">
-                <button type="button" class="new-month-btn" id="addStudiesSubjectBtn" title="Adicionar matéria">＋ Matéria</button>
+                <button type="button" class="new-month-btn secondary" id="addStudiesSubjectBtn" title="Adicionar matéria">＋ Matéria</button>
+                <button type="button" class="new-month-btn secondary" id="addJurisBtn">⚖️ ＋ Julgado</button>
+                <button type="button" class="new-month-btn" id="addStudyTaskBtn">📘 ＋ Assunto</button>
               </div>
             </div>
 
-            <div class="studies-subjects-row" id="studiesSubjectsRow"></div>
-
-            <div class="quick-add studies-quick-add" aria-label="Adicionar tarefa de estudo rapidamente">
+            <div class="quick-add studies-quick-add" aria-label="Adicionar assunto rapidamente">
               <span>+</span>
-              <input id="studiesQuickInput" type="text" placeholder="O que você quer estudar? (ex.: Artigo 5º da CF)" autocomplete="off" />
+              <input id="studiesQuickInput" type="text" placeholder="Novo assunto (ex.: Contratos administrativos)" autocomplete="off" />
+              <select id="studiesQuickSubject" aria-label="Matéria do novo assunto"></select>
               <button id="studiesQuickAddBtn">Adicionar</button>
             </div>
 
-            <div class="task-area">
-              <div class="section-heading">
-                <div>
-                  <div class="heading-title-row">
-                    <h2 id="studiesListTitle">Tarefas de estudo</h2>
+            <div class="act-toolbar">
+              <div class="act-kinds" id="actKindFilter" role="group" aria-label="Tipo de atividade">
+                <button type="button" data-act-kind="" aria-pressed="true">Todas</button>
+                <button type="button" data-act-kind="task" aria-pressed="false">📘 Assuntos</button>
+                <button type="button" data-act-kind="juris" aria-pressed="false">⚖️ Julgados</button>
+              </div>
+              <select id="actPhaseFilter" aria-label="Fase">
+                <option value="">Todas as fases</option>
+                <option value="start">A começar</option>
+                <option value="stage">Em etapas</option>
+                <option value="review">Em revisão</option>
+                <option value="late">Revisão atrasada</option>
+                <option value="mastered">Concluídas</option>
+              </select>
+              <select id="actExamFilter" aria-label="Prova"></select>
+              <div class="studies-group-toggle" id="studiesGroupToggle" role="group" aria-label="Como agrupar">
+                <button type="button" data-studies-group="" aria-pressed="true">Por matéria</button>
+                <button type="button" data-studies-group="exam" aria-pressed="false">Por prova</button>
+              </div>
+            </div>
+            <div class="studies-search-row">
+              <label class="studies-search" for="studiesSearchInput">
+                <svg class="studies-search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                <input id="studiesSearchInput" type="search" placeholder="Buscar por assunto, julgado, tese, matéria ou item das etapas" autocomplete="off" aria-label="Buscar atividades" />
+                <button type="button" class="studies-search-clear hidden" id="studiesSearchClear" aria-label="Limpar busca">×</button>
+              </label>
+              <span class="studies-search-count" id="studiesSearchCount" aria-live="polite"></span>
+            </div>
+            <div id="studiesTaskList" class="task-list act-list"></div>
+            <div class="empty-state hidden" id="studiesEmptyState">
+              <span>📚</span>
+              <h3>Nenhuma atividade ainda</h3>
+              <p>Crie um assunto pelo campo acima ou cadastre um julgado.</p>
+            </div>
+          </div>
+
+          <div class="studies-panel hidden" id="studiesPanelExams">
+            <div class="studies-subtabs" id="examsSubtabs" role="group" aria-label="Seções de Provas">
+              <button type="button" data-exams-sub="exams" aria-pressed="true">Minhas provas</button>
+              <button type="button" data-exams-sub="progress" aria-pressed="false">Progresso por matéria</button>
+              <button type="button" data-exams-sub="edital" aria-pressed="false">Editais</button>
+            </div>
+            <div id="examsArea"></div>
+            <div class="hidden" id="studiesPanelSubjects"></div>
+            <div class="hidden" id="studiesPanelEdital">
+              <div class="edital-card">
+                <div class="pomo-head">
+                  <span class="studies-r lg">r</span>
+                  <div>
+                    <h2>Editais</h2>
+                    <p>Use um edital pronto ou anexe o seu (imagem ou texto): a IA separa os tópicos por matéria e prioridade, prontos para virar assuntos. Cada análise fica salva e pode ser ligada a uma prova.</p>
                   </div>
-                  <p id="studiesListSubtitle">Cada tarefa vira um checklist de 3 etapas. Elas aparecem no calendário pela data agendada.</p>
                 </div>
-                <div class="filter-wrap" id="studiesFilterWrap">
-                  <button class="filter active" data-studies-filter="all">Todas</button>
-                  <button class="filter" data-studies-filter="pending">Pendentes</button>
-                  <button class="filter" data-studies-filter="done">Concluídas</button>
+
+                <div class="edital-packs" id="editalPacks"></div>
+
+                <div class="edital-history hidden" id="editalHistory"></div>
+
+                <div class="edital-context-row">
+                  <input type="text" id="editalConcursoInput" placeholder="Concurso / cargo (opcional)" maxlength="120" />
+                  <input type="text" id="editalBancaInput" placeholder="Banca organizadora (opcional)" maxlength="80" />
                 </div>
-              </div>
-              <div class="studies-search-row">
-                <label class="studies-search" for="studiesSearchInput">
-                  <svg class="studies-search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-                  <input id="studiesSearchInput" type="search" placeholder="Buscar por tarefa, matéria ou item das etapas" autocomplete="off" aria-label="Buscar tarefas de estudo" />
-                  <button type="button" class="studies-search-clear hidden" id="studiesSearchClear" aria-label="Limpar busca">×</button>
-                </label>
-                <span class="studies-search-count" id="studiesSearchCount" aria-live="polite"></span>
-                <div class="studies-group-toggle" id="studiesGroupToggle" role="group" aria-label="Como mostrar as tarefas">
-                  <button type="button" data-studies-group="" aria-pressed="true">Lista</button>
-                  <button type="button" data-studies-group="exam" aria-pressed="false">Por prova</button>
+
+                <div class="edital-dropzone" id="editalDropzone">
+                  <input type="file" id="editalFileInput" accept=".txt,image/*" multiple hidden />
+                  <button type="button" class="secondary-button" id="editalAttachBtn">📎 Anexar edital (imagem ou .txt)</button>
+                  <div class="edital-file-chips" id="editalFileChips"></div>
                 </div>
-                <button type="button" class="studies-bulk-delete hidden" id="studiesDeleteDoneBtn">Excluir todas as concluídas</button>
-              </div>
-              <div id="studiesTaskList" class="task-list"></div>
-              <div class="empty-state hidden" id="studiesEmptyState">
-                <span>📚</span>
-                <h3>Nenhuma tarefa de estudo</h3>
-                <p>Use o campo acima para planejar sua primeira matéria com etapas.</p>
+
+                <details class="edital-paste-details">
+                  <summary>Ou cole o texto do edital</summary>
+                  <textarea id="editalTextInput" class="edital-textarea" placeholder="Cole aqui o conteúdo programático ou a tabela de quantidade de questões por matéria..." maxlength="24000"></textarea>
+                </details>
+
+                <button type="button" class="primary-button" id="editalAnalyzeBtn">✨ Analisar com IA</button>
+                <div class="edital-loading hidden" id="editalLoading">Lendo o edital e mapeando os tópicos que mais caem…</div>
+
+                <div class="edital-result hidden" id="editalResult"></div>
+
+                <div class="edital-topics-actions hidden" id="editalTopicsActions">
+                  <button type="button" class="secondary-button" id="editalSelectAllBtn">Selecionar todos</button>
+                  <button type="button" class="primary-button" id="editalAddTopicsBtn">＋ Adicionar selecionados como assuntos</button>
+                </div>
+                <div class="edital-topics" id="editalTopics"></div>
               </div>
             </div>
           </div>
 
-          <div class="studies-panel hidden" id="studiesPanelReviews">
+          <div class="studies-panel hidden" id="studiesPanelNotebook">
             <div class="studies-top">
               <div class="studies-brand">
                 <span class="studies-r lg">r</span>
                 <div>
-                  <h2>Revisão espaçada</h2>
-                  <p>Cadastre o que estudou e o Ritmo monta o cronograma de revisões (1, 7, 15, 30, 60 dias).</p>
-                </div>
-              </div>
-              <div class="studies-top-actions">
-                <button type="button" class="new-month-btn" id="newReviewTopicBtn" title="Novo tópico">＋ Tópico</button>
-              </div>
-            </div>
-
-            <div class="stats-grid">
-              <div class="stat-card">
-                <span class="stat-label">Hoje</span>
-                <b id="reviewStatToday">0</b>
-                <span class="stat-sub" id="reviewStatTodaySub">Nenhuma pendente</span>
-              </div>
-              <div class="stat-card">
-                <span class="stat-label">Atrasadas</span>
-                <b id="reviewStatOverdue">0</b>
-                <span class="stat-sub" id="reviewStatOverdueSub">Tudo em dia 🎉</span>
-              </div>
-              <div class="stat-card">
-                <span class="stat-label">Próximos 7 dias</span>
-                <b id="reviewStatWeek">0</b>
-                <span class="stat-sub">revisões previstas</span>
-              </div>
-              <div class="stat-card">
-                <span class="stat-label">Tópicos</span>
-                <b>📚</b>
-                <span class="stat-sub" id="reviewStatTopics">0 tópicos cadastrados</span>
-              </div>
-            </div>
-
-            <div class="review-reminder-row">
-              <label for="reviewReminderTime">🔔 Avisar as revisões do dia às</label>
-              <input type="time" id="reviewReminderTime" />
-              <button type="button" class="review-reminder-off" id="reviewReminderOff">Desligar</button>
-              <small id="reviewReminderHint"></small>
-            </div>
-
-            <div class="filter-wrap" id="reviewFilterWrap">
-              <button class="filter active" data-review-filter="today">Hoje</button>
-              <button class="filter" data-review-filter="overdue">Atrasadas</button>
-              <button class="filter" data-review-filter="week">Próximos 7 dias</button>
-              <button class="filter" data-review-filter="all">Todos os tópicos</button>
-              <button class="filter" data-review-filter="completed">Concluídos</button>
-            </div>
-
-            <div id="reviewContentArea" class="review-content-area"></div>
-          </div>
-
-          <div class="studies-panel hidden" id="studiesPanelPomodoro">
-            <div class="pomo-card">
-              <div class="pomo-head">
-                <span class="studies-r lg">r</span>
-                <div>
-                  <h2>Pomodoro Foco</h2>
-                  <p>25 minutos de concentração, 5 de pausa. Use a técnica para estudar com ritmo.</p>
-                </div>
-              </div>
-              <div class="pomo-modes">
-                <button type="button" class="pomo-mode active" data-pomo-mode="work">Foco (25m)</button>
-                <button type="button" class="pomo-mode" data-pomo-mode="short">Pausa (5m)</button>
-              </div>
-              <div class="pomo-timer-wrap">
-                <div class="pomo-ring" id="pomoRing"><span id="pomoTimerDisplay">25:00</span></div>
-                <p class="pomo-status" id="pomoStatusLabel">Pronto para iniciar</p>
-              </div>
-              <div class="pomo-actions">
-                <button type="button" class="primary-button" id="pomoToggleBtn">Iniciar Ciclo</button>
-                <button type="button" class="secondary-button" id="pomoResetBtn">Reiniciar</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="studies-panel hidden" id="studiesPanelStats">
-            <div class="studies-top">
-              <div class="studies-brand">
-                <span class="studies-r lg">r</span>
-                <div>
-                  <h2>Estatísticas</h2>
-                  <p>Seu progresso de estudo, sessões de foco e sequência de dias.</p>
+                  <h2>Caderno</h2>
+                  <p>Para consultar: as teses dos seus julgados, o caderno de erros e as anotações soltas.</p>
                 </div>
               </div>
             </div>
-            <div class="stats-grid">
-              <div class="stat-card">
-                <span class="stat-label">Hoje</span>
-                <b id="statPomosToday">0</b>
-                <span class="stat-sub" id="statMinutesToday">0 min focados hoje</span>
-              </div>
-              <div class="stat-card">
-                <span class="stat-label">Últimos 7 dias</span>
-                <b id="statPomosWeek">0</b>
-                <span class="stat-sub" id="statMinutesWeek">0 min focados na semana</span>
-              </div>
-              <div class="stat-card">
-                <span class="stat-label">Sequência</span>
-                <b id="statStreak">0</b>
-                <span class="stat-sub" id="statStreakLabel">dias seguidos</span>
-              </div>
-              <div class="stat-card">
-                <span class="stat-label">Progresso geral</span>
-                <b>✓</b>
-                <span class="stat-sub" id="statTasksDone">0/0 tarefas concluídas</span>
-              </div>
+            <div class="studies-subtabs" id="notebookSubtabs" role="group" aria-label="Seções do Caderno">
+              <button type="button" data-nb-sub="theses" aria-pressed="true">⚖️ Teses</button>
+              <button type="button" data-nb-sub="errors" aria-pressed="false">❌ Erros</button>
+              <button type="button" data-nb-sub="notes" aria-pressed="false">📝 Notas soltas</button>
             </div>
-            <div class="health-card">
-              <div class="health-card-head"><div><h3>Sessões de foco na semana</h3><span class="health-sub">Pomodoros concluídos por dia</span></div></div>
-              <div class="stat-week-chart" id="statWeekChart"></div>
-            </div>
-            <div class="health-card">
-              <div class="health-card-head"><div><h3>Progresso por matéria</h3><span class="health-sub">Etapas concluídas em relação ao total</span></div></div>
-              <div class="stat-subjects" id="statSubjects"></div>
-            </div>
-          </div>
-
-          <div class="studies-panel hidden" id="studiesPanelSubjects"></div>
-          <div class="studies-panel hidden" id="studiesPanelJuris"></div>
-          <div class="studies-panel hidden" id="studiesPanelExams"></div>
-
-          <div class="studies-panel hidden" id="studiesPanelNotes">
-            <div class="studies-top">
-              <div class="studies-brand">
-                <span class="studies-r lg">r</span>
-                <div>
-                  <h2>Notas</h2>
-                  <p>Anote ideias, dúvidas e resumos rápidos por matéria.</p>
-                </div>
+            <label class="studies-search nb-search" for="nbSearchInput">
+              <svg class="studies-search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <input id="nbSearchInput" type="search" placeholder="Buscar no caderno" autocomplete="off" aria-label="Buscar no caderno" />
+            </label>
+            <div id="nbContent"></div>
+            <div class="hidden" id="nbNotesArea">
+              <div class="note-editor">
+                <select id="noteSubjectSelect"><option value="">Geral</option></select>
+                <textarea id="noteTextInput" placeholder="Escreva sua anotação..." maxlength="2000"></textarea>
+                <button type="button" class="primary-button" id="noteSaveBtn">Salvar anotação</button>
               </div>
-            </div>
-            <div class="note-editor">
-              <select id="noteSubjectSelect"><option value="">Geral</option></select>
-              <textarea id="noteTextInput" placeholder="Escreva sua anotação..." maxlength="2000"></textarea>
-              <button type="button" class="primary-button" id="noteSaveBtn">Salvar anotação</button>
-            </div>
-            <div class="notes-list" id="notesList"></div>
-          </div>
-
-          <div class="studies-panel hidden" id="studiesPanelEdital">
-            <div class="edital-card">
-              <div class="pomo-head">
-                <span class="studies-r lg">r</span>
-                <div>
-                  <h2>Edital com IA</h2>
-                  <p>Anexe o edital (imagem ou texto) e a IA extrai os tópicos que mais caem, já prontos para virar tarefas. Cada análise fica salva para consultar depois.</p>
-                </div>
-              </div>
-
-              <div class="edital-packs" id="editalPacks"></div>
-
-              <div class="edital-history hidden" id="editalHistory"></div>
-
-              <div class="edital-context-row">
-                <input type="text" id="editalConcursoInput" placeholder="Concurso / cargo (opcional)" maxlength="120" />
-                <input type="text" id="editalBancaInput" placeholder="Banca organizadora (opcional)" maxlength="80" />
-              </div>
-
-              <div class="edital-dropzone" id="editalDropzone">
-                <input type="file" id="editalFileInput" accept=".txt,image/*" multiple hidden />
-                <button type="button" class="secondary-button" id="editalAttachBtn">📎 Anexar edital (imagem ou .txt)</button>
-                <div class="edital-file-chips" id="editalFileChips"></div>
-              </div>
-
-              <details class="edital-paste-details">
-                <summary>Ou cole o texto do edital</summary>
-                <textarea id="editalTextInput" class="edital-textarea" placeholder="Cole aqui o conteúdo programático ou a tabela de quantidade de questões por matéria..." maxlength="24000"></textarea>
-              </details>
-
-              <button type="button" class="primary-button" id="editalAnalyzeBtn">✨ Analisar com IA</button>
-              <div class="edital-loading hidden" id="editalLoading">Lendo o edital e mapeando os tópicos que mais caem…</div>
-
-              <div class="edital-result hidden" id="editalResult"></div>
-
-              <div class="edital-topics-actions hidden" id="editalTopicsActions">
-                <button type="button" class="secondary-button" id="editalSelectAllBtn">Selecionar todos</button>
-                <button type="button" class="primary-button" id="editalAddTopicsBtn">＋ Adicionar selecionados como tarefas</button>
-              </div>
-              <div class="edital-topics" id="editalTopics"></div>
+              <div class="notes-list" id="notesList"></div>
             </div>
           </div>
         </section>
 
-        <section class="overview-section hidden" id="overviewSection" aria-label="Minha semana"></section>
+
 
         <section class="vault-section hidden" id="vaultSection" aria-label="Senhas"></section>
 
 
-        <section class="challenge-section hidden" id="challengeSection" aria-label="Desafios"></section>
+
 
         <section class="beauty-section hidden" id="beautySection" aria-label="Beleza">
           <div class="beauty-tabs" id="beautyTabs" role="tablist">
@@ -590,7 +481,7 @@
             <input name="organ" maxlength="80" placeholder="Ex.: Plenário, 1ª Turma, 2ª Seção" />
           </label>
           <label>Tese / enunciado
-            <textarea name="thesis" maxlength="6000" rows="5" placeholder="Cole ou escreva a tese fixada ou o enunciado da súmula"></textarea>
+            <textarea name="thesis" maxlength="6000" rows="5" placeholder="Cole ou escreva a tese fixada ou o enunciado da súmula. É o que aparece no verso do cartão, nas revisões."></textarea>
           </label>
           <label>Palavras-chave
             <input name="keywords" maxlength="400" placeholder="Separe por vírgula: autotutela, anulação, ato administrativo" />
@@ -599,8 +490,8 @@
             <label>Link do inteiro teor
               <input name="link" type="url" maxlength="500" placeholder="https://" />
             </label>
-            <label>Situação
-              <select name="status"><option value="estudar">Para estudar</option><option value="revisar">Revisar</option><option value="dominado">Dominado</option></select>
+            <label>Prova
+              <select name="examId" id="jurisExamSelect"></select>
             </label>
           </div>
           <label>Minhas notas
@@ -759,30 +650,10 @@
           </div>
         </div>
 
-        <div class="reminders-block">
-          <label class="reminders-switch">
-            <input type="checkbox" id="monthPortraitOn" />
-            <span><strong>Retrato do mês</strong><small>No último dia do mês, às 20h, um aviso para ver o fechamento: tarefas, finanças, estudos e cuidados.</small></span>
-          </label>
-        </div>
-
-        <p class="reminders-foot">Outros avisos se configuram em cada área: revisões espaçadas (Estudos › Revisões), rotina da noite (Beleza › Rotina), vencimento das contas (Finanças) e horário de cada tarefa.</p>
+        <p class="reminders-foot">Outros avisos se configuram em cada área: revisões espaçadas (Estudos › Hoje), rotina da noite (Beleza › Rotina), vencimento das contas (Finanças) e horário de cada tarefa.</p>
       </section>
     </div>
 
-    <!-- Retrato do mês -->
-    <div class="modal-backdrop hidden" id="portraitBackdrop">
-      <section class="task-modal portrait-modal" role="dialog" aria-modal="true" aria-label="Retrato do mês">
-        <div class="portrait-toolbar">
-          <div class="portrait-months" id="portraitMonths"></div>
-          <div class="portrait-toolbar-actions">
-            <button type="button" class="secondary-button" id="portraitPrint">Imprimir ou salvar PDF</button>
-            <button class="icon-button" type="button" id="portraitClose" aria-label="Fechar">×</button>
-          </div>
-        </div>
-        <div class="portrait-body" id="portraitBody"></div>
-      </section>
-    </div>
 
     <!-- Revisão da semana -->
     <div class="modal-backdrop hidden" id="weeklyReviewBackdrop">
@@ -1000,60 +871,6 @@
     <div id="toastNotification" class="toast-notification" role="status" aria-live="polite"></div>
 
     <!-- Quadro do mês (metas, checklist, descrição) -->
-
-    <!-- Desafios: novo / editar -->
-    <div class="modal-backdrop hidden" id="challengeBackdrop">
-      <section class="task-modal challenge-modal" role="dialog" aria-modal="true" aria-labelledby="challengeModalTitle">
-        <div class="modal-header">
-          <h2 id="challengeModalTitle">Novo desafio</h2>
-          <button class="icon-button" type="button" id="challengeClose" aria-label="Fechar">×</button>
-        </div>
-        <form id="challengeForm">
-          <label>Nome do desafio
-            <input name="title" maxlength="80" required placeholder="Ex.: 30 dias de movimento" />
-          </label>
-          <label>Área da vida
-            <select name="area"></select>
-          </label>
-          <div class="form-grid">
-            <label>Começa em
-              <input name="start" type="date" required />
-            </label>
-            <label>Duração (dias)
-              <input name="days" type="number" min="1" max="366" inputmode="numeric" required />
-            </label>
-          </div>
-          <div class="ch-lengths" id="challengeLengths"></div>
-          <p class="ch-hint" id="challengeEndHint"></p>
-          <fieldset class="ch-fieldset">
-            <legend>Dias da semana que valem</legend>
-            <div class="ch-days" id="challengeWeekdays"></div>
-          </fieldset>
-          <div class="ch-form-block">
-            <div class="ch-form-head"><span>Hábitos de cada dia</span><small>o que você vai marcar nos dias do desafio</small></div>
-            <div id="challengeHabits"></div>
-            <button type="button" class="secondary-button ch-add" id="challengeAddHabit">+ Hábito</button>
-          </div>
-          <div class="ch-form-block">
-            <div class="ch-form-head"><span>Metas do período</span><small>opcional · o que quer ter conquistado no fim</small></div>
-            <div id="challengeGoals"></div>
-            <button type="button" class="secondary-button ch-add" id="challengeAddGoal">+ Meta</button>
-          </div>
-          <label>Por que este desafio?
-            <textarea name="why" rows="2" maxlength="500" placeholder="Ex.: quero ter mais energia e dormir melhor"></textarea>
-          </label>
-          <label>Lembrete diário (opcional)
-            <input name="reminder" type="time" />
-          </label>
-          <div class="modal-actions">
-            <button class="delete-button hidden" type="button" id="challengeDelete">Excluir</button>
-            <span></span>
-            <button class="secondary-button" type="button" id="challengeCancel">Cancelar</button>
-            <button class="primary-button ch-primary" type="submit">Salvar</button>
-          </div>
-        </form>
-      </section>
-    </div>
 
     <!-- Senhas: item do cofre -->
     <div class="modal-backdrop hidden" id="vaultItemBackdrop">
@@ -1337,13 +1154,13 @@
     <div class="modal-backdrop hidden" id="studiesModalBackdrop">
       <section class="task-modal" role="dialog" aria-modal="true" aria-labelledby="studiesModalTitle">
         <div class="modal-header">
-          <h2 id="studiesModalTitle">Nova tarefa de estudo</h2>
+          <h2 id="studiesModalTitle">Novo assunto</h2>
           <button class="icon-button" id="closeStudiesModalBtn" aria-label="Fechar">×</button>
         </div>
         <form id="studiesTaskForm">
           <input type="hidden" id="studiesTaskId" />
-          <label for="studiesTaskTitle">Tarefa de estudo</label>
-          <input id="studiesTaskTitle" required maxlength="120" placeholder="Ex.: Artigo 5º da Constituição" />
+          <label for="studiesTaskTitle">Assunto</label>
+          <input id="studiesTaskTitle" required maxlength="120" placeholder="Ex.: Contratos administrativos" />
           <div class="form-grid">
             <label for="studiesTaskSubject">Matéria
               <select id="studiesTaskSubject"></select>
@@ -1381,57 +1198,47 @@
             </div>
           </div>
 
+          <div class="study-modal-extra" id="studiesTaskExtra"></div>
+
+          <label for="studiesTaskNotes">Anotações
+            <textarea id="studiesTaskNotes" maxlength="3000" rows="3" placeholder="Resumo, pegadinhas, artigos que caem..."></textarea>
+          </label>
+
           <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
             <button class="delete-button hidden" type="button" id="deleteStudiesTaskBtn" style="margin-right: auto;">Excluir</button>
             <button class="secondary-button" type="button" id="cancelStudiesModalBtn">Cancelar</button>
-            <button class="primary-button" type="submit">Salvar tarefa</button>
+            <button class="primary-button" type="submit">Salvar assunto</button>
           </div>
         </form>
       </section>
     </div>
 
-    <div class="modal-backdrop hidden" id="reviewTopicModalBackdrop">
-      <section class="task-modal" role="dialog" aria-modal="true" aria-labelledby="reviewTopicModalTitle">
+    <div class="modal-backdrop hidden" id="jurisCardBackdrop">
+      <section class="task-modal juris-card-modal" role="dialog" aria-modal="true" aria-labelledby="jurisCardRef">
         <div class="modal-header">
-          <h2 id="reviewTopicModalTitle">Novo tópico de estudo</h2>
-          <button class="icon-button" id="closeReviewTopicModalBtn" aria-label="Fechar">×</button>
+          <div><p class="debt-pay-eyebrow" id="jurisCardEyebrow">Revisão de julgado</p><h2 id="jurisCardRef">Julgado</h2></div>
+          <button class="icon-button" type="button" id="jurisCardClose" aria-label="Fechar">×</button>
         </div>
-        <form id="reviewTopicForm">
-          <label for="reviewTitleInput">Tópico</label>
-          <input id="reviewTitleInput" required maxlength="120" placeholder="Ex.: Modalidades de Licitação" />
-          <div class="form-grid">
-            <label for="reviewSubjectInput">Matéria
-              <input id="reviewSubjectInput" maxlength="60" placeholder="Ex.: Direito Administrativo" />
-            </label>
-            <label for="reviewStudyDateInput">Data que estudou
-              <input id="reviewStudyDateInput" type="date" />
-            </label>
-          </div>
-          <div class="form-grid">
-            <label for="reviewCycleModelInput">Modelo de ciclo
-              <select id="reviewCycleModelInput">
-                <option value="classic">Clássico (1, 7, 15, 30, 60 dias)</option>
-                <option value="short">Curto (1, 3, 7, 15 dias)</option>
-                <option value="24-7-30">24h / 7 / 30 dias</option>
-                <option value="custom">Personalizado</option>
-              </select>
-            </label>
-            <label for="reviewDifficultyInput">Dificuldade
-              <select id="reviewDifficultyInput">
-                <option value="easy">Fácil</option>
-                <option value="medium" selected>Média</option>
-                <option value="hard">Difícil</option>
-              </select>
-            </label>
-          </div>
-          <label for="reviewCustomDaysInput" id="reviewCustomDaysRow" class="hidden">Dias personalizados (separados por vírgula)
-            <input id="reviewCustomDaysInput" placeholder="Ex.: 1, 4, 10, 20" />
+        <p class="jc-meta" id="jurisCardMeta"></p>
+        <div class="jc-front" id="jurisCardFront">
+          <p class="jc-question">Qual é a tese? Tente lembrar antes de virar o cartão.</p>
+          <button type="button" class="primary-button studies-primary" id="jurisCardReveal">Mostrar a tese</button>
+        </div>
+        <form class="jc-back hidden" id="jurisCardBack">
+          <div class="jc-thesis" id="jurisCardThesis"></div>
+          <p class="jc-notes hidden" id="jurisCardNotes"></p>
+          <fieldset class="review-grade">
+            <legend>Como foi?</legend>
+            <label class="g1"><input type="radio" name="jurisGrade" value="bem" /> <span>Lembrei bem<small>segue para a próxima revisão</small></span></label>
+            <label class="g2"><input type="radio" name="jurisGrade" value="medio" /> <span>Mais ou menos<small>segue, e a anotação volta na próxima</small></span></label>
+            <label class="g3"><input type="radio" name="jurisGrade" value="mal" /> <span>Não lembrei<small>recomeça do R1 (amanhã)</small></span></label>
+          </fieldset>
+          <label for="jurisCardNote">O que você esqueceu? (opcional, vai para o caderno de erros)
+            <textarea id="jurisCardNote" maxlength="400" placeholder="Ex.: confundi com o Tema 1.199"></textarea>
           </label>
-          <label for="reviewNotesInput">Notas <textarea id="reviewNotesInput" maxlength="400" placeholder="O que estudou, pontos de atenção..."></textarea></label>
           <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
-            <button class="secondary-button hidden" type="button" id="deleteReviewTopicBtn">Excluir</button>
-            <button class="secondary-button" type="button" id="cancelReviewTopicModalBtn">Cancelar</button>
-            <button class="primary-button" type="submit">Salvar tópico</button>
+            <button class="secondary-button" type="button" id="jurisCardEdit">Editar julgado</button>
+            <button class="primary-button studies-primary" type="button" id="jurisCardSave">✓ Concluir revisão</button>
           </div>
         </form>
       </section>

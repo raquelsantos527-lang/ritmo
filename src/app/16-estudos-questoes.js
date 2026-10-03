@@ -63,6 +63,7 @@ function studyErrorNotes(subjectName) {
     (t.questions || []).forEach((q) => {
       if (q.note) out.push({ date: q.date, title: t.title, subject: studiesSubjectName(t.subject), tag: `questões ${q.correct}/${q.total}`, note: q.note });
     });
+    (t.errors || []).forEach((e) => out.push({ date: e.date, title: t.title, subject: studiesSubjectName(t.subject), tag: e.tag, note: e.note }));
   });
   studiesState.reviewTopics.forEach((topic) => {
     if (key && normalizeSearchText(topic.subject) !== key) return;
@@ -75,7 +76,7 @@ function studyErrorNotes(subjectName) {
   return out.sort((a, b) => b.date.localeCompare(a.date));
 }
 function studyErrorNotesHtml(notes, limit) {
-  if (!notes.length) return `<p class="study-errors-empty">Nada anotado ainda. O que você escrever em "O que você errou?" nas questões e nas revisões "mais ou menos" ou "fui mal" aparece aqui.</p>`;
+  if (!notes.length) return `<p class="study-errors-empty">Nada anotado ainda. O que você escrever em "O que você errou?" nas questões, nas revisões "mais ou menos" ou "fui mal" e nos julgados que não lembrou aparece aqui.</p>`;
   return `<ul class="study-errors">${notes.slice(0, limit || notes.length).map((n) => `
     <li><div class="study-errors-head"><b>${escapeHtml(n.title)}</b><span>${escapeHtml(n.tag)} · ${escapeHtml(formatDate(n.date))}</span></div><p>${escapeHtml(n.note)}</p></li>`).join("")}</ul>`;
 }

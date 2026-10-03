@@ -1,9 +1,10 @@
 // ==================== Estudos · Trilha do assunto ====================
 // Cada assunto percorre as três etapas (Conhecimento, Reconhecimento,
 // Solidificação) e depois as revisões espaçadas. Aqui ficam: a barrinha da
-// trilha, a janela que agenda as revisões quando as etapas terminam (antes só
-// as tarefas do plano iam sozinhas para a revisão) e o "Fui mal" da revisão,
-// que devolve o assunto para a Solidificação.
+// trilha, o agendamento das revisões quando a última etapa termina (sozinho;
+// a janela só aparece ao concluir um assunto pelo check antes de terminar as
+// etapas) e o "Fui mal" da revisão, que devolve o assunto para a
+// Solidificação. O julgado (kind "juris") tem uma etapa só, a Leitura.
 const STUDY_REVIEW_INTERVALS = [1, 7, 15, 30, 60];
 let studyCompleteTaskId = null;
 let studyCompleteFromStage = false;
@@ -33,8 +34,8 @@ function studyTaskStageIndex(task) {
 function studyTrail(task, topic) {
   const reviews = topic ? topic.reviews : [];
   const cells = [];
-  if (task) STUDY_STAGE_KEYS.forEach((k) => cells.push({ type: "stage", key: k, done: studyStageDone(task, k) }));
-  else STUDY_STAGE_KEYS.forEach((k) => cells.push({ type: "stage", key: k, done: true }));
+  const juris = Boolean(task && task.kind === "juris");
+  studyTaskStageKeys(task).forEach((k) => cells.push({ type: "stage", key: k, done: task ? studyStageDone(task, k) : true, juris }));
   const now = today();
   (reviews.length ? reviews : STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, done: false, dueDate: "" })))
     .forEach((r) => cells.push({ type: "review", stage: r.stage, done: r.done, dueDate: r.dueDate, late: !r.done && r.dueDate && r.dueDate < now, grade: r.grade || "" }));
@@ -49,10 +50,14 @@ function studyTrail(task, topic) {
     kind = next ? "review" : "mastered";
   }
   const current = kind === "stage" ? stageIndex : kind === "review" ? 3 + reviews.indexOf(next) : -1;
-  return { cells, kind, stageIndex, next, current };
+  return { cells, kind, stageIndex, next, current, juris };
+}
+function studyTaskStageKeys(task) {
+  return task && task.kind === "juris" ? ["conhecimento"] : STUDY_STAGE_KEYS;
 }
 
 function studyTrailLabel(trail) {
+  if (trail.kind === "stage" && trail.juris) return "Leitura do julgado";
   if (trail.kind === "stage") return `Etapa ${trail.stageIndex + 1} de 3 · ${studyStageTitle(STUDY_STAGE_KEYS[trail.stageIndex]).replace(/^\d\.\s*/, "")}`;
   if (trail.kind === "ready") return "Etapas concluídas · sem revisão agendada";
   if (trail.kind === "mastered") return "Dominado · todas as revisões feitas";
@@ -71,7 +76,7 @@ function studyTrailHtml(trail) {
     if (i === trail.current) cls.push("now");
     if (c.late) cls.push("late");
     if (c.grade === "mal") cls.push("bad");
-    const title = c.type === "stage" ? studyStageTitle(c.key) : c.stage + (c.dueDate ? " · " + formatDate(c.dueDate) : "");
+    const title = c.type === "stage" ? (c.juris ? "Leitura" : studyStageTitle(c.key)) : c.stage + (c.dueDate ? " · " + formatDate(c.dueDate) : "");
     return `<i class="${cls.join(" ")}" title="${escapeHtml(title)}"></i>`;
   }).join("");
   return `<div class="study-trail" aria-label="${escapeHtml(studyTrailLabel(trail))}"><div class="study-trail-cells" aria-hidden="true">${cells}</div><span class="study-trail-label">${escapeHtml(studyTrailLabel(trail))}</span></div>`;
@@ -91,14 +96,14 @@ function sendStudyTaskToReview(task) {
   const studyDate = today();
   const topic = {
     id: makeId(),
-    subject: studiesSubjectName(task.subject) || "Geral",
+    subject: studiesSubjectName(task.subject) || (task.kind === "juris" ? "Jurisprudência" : "Geral"),
     title: task.title,
     studyDate,
     difficulty: "medium",
     cycleModel: "classic",
     customIntervals: STUDY_REVIEW_INTERVALS,
     reviews: generateReviewSchedule(studyDate, STUDY_REVIEW_INTERVALS),
-    notes: studyStagesRecap(task).slice(0, 1500),
+    notes: task.kind === "juris" ? "" : studyStagesRecap(task).slice(0, 1500),
     createdAt: new Date().toISOString()
   };
   studiesState.reviewTopics.unshift(topic);
@@ -135,7 +140,7 @@ function openStudyCompleteModal(task, fromStage) {
   $("#studyCompleteText").textContent = `${task.title}. Mandar para as revisões?`;
   $("#studyCompleteDates").innerHTML = dates.map((d) => `<span>${d.stage}<b>${escapeHtml(formatShortDate(d.date))}</b>${escapeHtml(weekday.format(dateOfIsoSafe(d.date)).replace(".", ""))}</span>`).join("");
   const hint = studyReviewExamHint(dates);
-  $("#studyCompleteHint").textContent = (hint ? hint + " " : "") + "As datas aparecem em Hoje, no Calendário e na aba Revisões.";
+  $("#studyCompleteHint").textContent = (hint ? hint + " " : "") + "As datas aparecem em Hoje e no Calendário.";
   $("#studyCompleteOnly").textContent = fromStage ? "Agora não" : "Só concluir";
   backdrop.classList.remove("hidden");
 }
@@ -172,11 +177,20 @@ function onStudyTaskCheck(task) {
   }
   openStudyCompleteModal(task, false);
 }
-// Item de etapa marcado: se era o último, oferece agendar as revisões.
+// Item de etapa marcado: se era o último, o assunto (ou julgado) é concluído e
+// as revisões R1, R7, R15, R30 e R60 entram sozinhas.
 function onStudyStageItemChanged(task) {
+  const finished = !task.done && !studyTaskReviewTopic(task) && studyTaskAllStagesDone(task);
+  if (finished) {
+    task.done = true;
+    sendStudyTaskToReview(task);
+  }
   saveStudies();
   studyRerender();
-  if (!task.done && !studyTaskReviewTopic(task) && studyTaskAllStagesDone(task)) openStudyCompleteModal(task, true);
+  if (finished) {
+    const hint = studyReviewExamHint(STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, date: addDaysIso(today(), d) })));
+    showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.${hint ? " " + hint : ""}`);
+  }
 }
 function sendDoneTaskToReview(task) {
   sendStudyTaskToReview(task);

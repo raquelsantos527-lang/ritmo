@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadApp, wait } = require("./helpers/load-app");
 
-const tasksDoc = (tasks) => ({ data: { tasks, user_buckets: [], preferences: {}, portraits: {} } });
+const tasksDoc = (tasks) => ({ data: { tasks, user_buckets: [], preferences: {} } });
 // Array.from cria o array neste lado: arrays vindos do jsdom são de outro "realm"
 // e o deepEqual estrito os considera diferentes mesmo com o mesmo conteúdo.
 const titles = (list) => Array.from(list, (t) => t.title);
@@ -14,10 +14,18 @@ test("abre sem erros e todas as telas do menu desenham", async () => {
   try {
     await app.login("A");
     const views = [...app.document.querySelectorAll(".nav-item[data-view]")];
-    assert.ok(views.length >= 10, "menu tem as telas principais");
+    assert.ok(views.length >= 8, "menu tem as telas principais");
     for (const button of views) {
       button.click();
       await wait(20);
+    }
+    // Estudos: as 4 abas e as seções de Provas e do Caderno.
+    app.document.querySelector('.nav-item[data-view="studies"]').click();
+    for (const el of app.document.querySelectorAll("[data-studies-tab], [data-exams-sub], [data-nb-sub]")) {
+      if (el.dataset.examsSub) app.document.querySelector('[data-studies-tab="exams"]').click();
+      if (el.dataset.nbSub) app.document.querySelector('[data-studies-tab="notebook"]').click();
+      el.click();
+      await wait(10);
     }
     assert.deepEqual(app.errors, []);
   } finally {
@@ -500,24 +508,27 @@ test("Estudo na rotina: cada item e revisão vai para um bloco, ganha horário e
   }
 });
 
-test("Estudos · Tarefas por prova: agrupa pelo edital, pela escolha na janela e deixa 'Sem prova' no fim", async () => {
+test("Estudos · Atividades por prova: agrupa pelo edital, pela escolha na janela e deixa 'Sem prova' no fim", async () => {
   const app = await loadApp();
   try {
     await app.login("A");
     const s = app.state;
     const doc = app.document;
-    const packs = s.EDITAL_PACKS.filter((p) => p.exam);
-    assert.ok(packs.length >= 2, "precisa de dois editais prontos com prova");
-    const [p1, p2] = packs;
+    const [p1, p2] = s.EDITAL_PACKS;
+    assert.ok(p1 && p2, "precisa de dois editais prontos");
     s.addEditalPack(p1.id);
     s.addEditalPack(p2.id);
+    // O segundo edital pronto não tem data: agenda uma prova ligada a ele.
+    if (!s.studyLibState.exams.some((e) => e.editalId === p2.id)) {
+      s.studyLibState.exams.push({ id: "ex-p2", status: "agendada", kind: "Prova oficial", name: "Prova 2", board: "", date: isoOffset(200), time: "", place: "", editalId: p2.id, total: 0, correct: 0, wrong: 0, subjects: [] });
+    }
     const norm = (x) => x.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
     const titles2 = new Set(p2.topics.map((t) => norm(t[1])));
     const only1 = p1.topics.find((t) => !titles2.has(norm(t[1])))[1];
     // Um tópico nos dois editais (se os prontos não tiverem, põe um no segundo).
     let both = (p1.topics.find((t) => titles2.has(norm(t[1]))) || [])[1];
     if (!both) {
-      both = p1.topics.find((t) => t[1] !== p1.topics.find((x) => !titles2.has(norm(x[1])))[1])[1];
+      both = p1.topics.find((t) => t[1] !== only1)[1];
       s.studiesState.editalHistory.find((h) => h.id === p2.id).topics.push({ title: both, subject: "x", priority: "media" });
     }
     const exam = (pack) => s.studyLibState.exams.find((e) => e.editalId === pack.id);
@@ -531,7 +542,7 @@ test("Estudos · Tarefas por prova: agrupa pelo edital, pela escolha na janela e
     s.saveStudies();
 
     s.currentView = "studies";
-    s.setStudiesTab("tasks");
+    s.setStudiesTab("activities");
     doc.querySelector('#studiesGroupToggle [data-studies-group="exam"]').click();
     const groups = Array.from(doc.querySelectorAll(".st-exam-group"));
     const byTitle = (id) => groups.find((g) => g.querySelector(`[data-studytaskid="${id}"]`));
@@ -551,10 +562,19 @@ test("Estudos · Tarefas por prova: agrupa pelo edital, pela escolha na janela e
     assert.equal(s.studiesState.tasks.find((t) => t.id === "a").examId, "none");
     assert.ok(doc.querySelector('.st-exam-group.is-none [data-studytaskid="a"]'));
 
-    // Voltar para a lista comum.
+    // Filtro de prova: só as atividades daquela prova.
+    const filter = doc.querySelector("#actExamFilter");
+    filter.value = exam(p2).id;
+    filter.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    assert.deepEqual(Array.from(doc.querySelectorAll("#studiesTaskList [data-studytaskid]"), (el) => el.dataset.studytaskid).sort(), ["b", "d"]);
+    filter.value = "";
+    filter.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+
+    // Voltar para "por matéria".
     doc.querySelector('#studiesGroupToggle [data-studies-group=""]').click();
-    assert.equal(doc.querySelectorAll(".st-exam-group").length, 0);
-    assert.ok(doc.querySelector('#studiesTaskList [data-studytaskid="a"]'));
+    assert.equal(doc.querySelectorAll(".st-exam-group.is-none").length, 0);
+    assert.ok(doc.querySelector('.act-group [data-studytaskid="a"]'));
+    assert.match(doc.querySelector(".act-group .st-exam-title b").textContent, /Sem matéria/);
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
@@ -737,262 +757,6 @@ const isoOffset = (days) => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString().slice(0, 10);
 };
 
-test("Desafios: criar pela janela, marcar o dia, sincronizar e continuar lá ao reabrir", async () => {
-  const cloud = new Map();
-  const app = await loadApp({ cloud });
-  let storage;
-  try {
-    await app.login("A");
-    const doc = app.document;
-    doc.querySelector('.nav-item[data-view="challenges"]').click();
-    await wait(20);
-    assert.ok(!doc.querySelector("#challengeSection").classList.contains("hidden"), "a aba aparece");
-
-    // Parte de uma ideia pronta e ajusta.
-    doc.querySelector('#challengeSection [data-ch="template"][data-index="1"]').click();
-    const f = doc.querySelector("#challengeForm");
-    assert.equal(f.elements.namedItem("title").value, "30 dias de movimento");
-    assert.equal(doc.querySelectorAll("#challengeHabits .ch-form-row").length, 2);
-    doc.querySelector('#challengeLengths [data-len="21"]').click();
-    assert.match(doc.querySelector("#challengeEndHint").textContent, /Termina em/);
-    doc.querySelector("#challengeAddGoal").click();
-    doc.querySelector("#challengeGoals .ch-form-row:last-child input").value = "Correr 5 km";
-    f.elements.namedItem("why").value = "Mais energia";
-    f.requestSubmit();
-    await wait(20);
-
-    const s = app.state;
-    assert.equal(s.challengeState.length, 1);
-    const c = s.challengeState[0];
-    assert.equal(c.area, "saude");
-    assert.equal(c.start, isoOffset(0));
-    assert.equal(c.end, isoOffset(20));
-    assert.equal(c.goals[0].title, "Correr 5 km");
-
-    // Abriu direto no desafio; marca os dois hábitos de hoje.
-    const habits = [...doc.querySelectorAll('#challengeSection [data-ch="toggle"]')];
-    assert.equal(habits.length, 2);
-    habits[0].click();
-    doc.querySelectorAll('#challengeSection [data-ch="toggle"]')[1].click();
-    // (salvar normaliza e troca os objetos: busca de novo)
-    assert.equal(s.challengeStats(s.challengeState[0]).perfectDays, 1);
-    assert.equal(s.challengeStats(s.challengeState[0]).streak, 1);
-
-    await wait(500);
-    const synced = cloud.get("users/A/ritmo_state/1").data.challenges;
-    assert.equal(synced.length, 1, "vai para a nuvem junto com as tarefas");
-    assert.equal(Object.keys(synced[0].log[isoOffset(0)]).length, 2);
-    storage = app.storageSnapshot();
-    assert.deepEqual(app.errors, []);
-  } finally {
-    app.close();
-  }
-
-  const again = await loadApp({ storage });
-  try {
-    assert.equal(again.state.challengeState[0].title, "30 dias de movimento", "guardado no aparelho (ordem de carregamento)");
-  } finally {
-    again.close();
-  }
-});
-
-test("Desafios: sequência, aproveitamento, folgas, 'Seu dia' e lembrete", async () => {
-  const challenge = {
-    id: "ch1", title: "Ler todo dia", area: "mente", start: isoOffset(-4), end: isoOffset(5),
-    weekdays: [0, 1, 2, 3, 4, 5, 6], habits: [{ id: "h1", title: "Ler 10 páginas" }, { id: "h2", title: "Anotar" }],
-    goals: [], notes: {}, reminder: "23:59",
-    log: {
-      [isoOffset(-4)]: { h1: true },
-      [isoOffset(-3)]: { h1: true, h2: true },
-      [isoOffset(-2)]: { h1: true, h2: true },
-      [isoOffset(-1)]: { h1: true, h2: true }
-    }
-  };
-  const cloud = new Map([["users/A/ritmo_state/1", { data: { tasks: [], user_buckets: [], preferences: {}, portraits: {}, challenges: [challenge] } }]]);
-  const app = await loadApp({ cloud });
-  try {
-    await app.login("A", 500);
-    const s = app.state;
-    const c = s.challengeState[0];
-    const stats = s.challengeStats(c);
-    assert.equal(stats.streak, 3, "hoje ainda não conta nem quebra a sequência");
-    assert.equal(stats.perfectDays, 3);
-    assert.equal(stats.countedDays, 4);
-    assert.equal(stats.rate, 88); // 7 de 8 marcações
-    assert.equal(stats.dayNumber, 5);
-
-    // "Seu dia" lembra o desafio de hoje.
-    s.currentView = "today";
-    const item = Array.from(s.yourDayItems()).find((i) => i.text && i.text.startsWith("Ler todo dia"));
-    assert.ok(item, "aparece no Seu dia");
-    assert.equal(item.text, "Ler todo dia · 0/2");
-
-    // Lembrete de hoje (se ainda dá tempo) e dos próximos dias.
-    const reminders = Array.from(s.buildChallengePushReminders(new Date()));
-    assert.ok(reminders.length >= 5 && reminders.every((r) => r.taskId.startsWith("challenge-ch1-")));
-
-    // Folga: sem os dias da semana de hoje, some do "Seu dia".
-    c.weekdays = [0, 1, 2, 3, 4, 5, 6].filter((d) => d !== new Date().getDay());
-    assert.ok(!Array.from(s.yourDayItems()).some((i) => i.text && i.text.startsWith("Ler todo dia")));
-
-    // Todas as telas do desafio desenham sem erro (lista e detalhe).
-    s.currentView = "challenges";
-    s.render();
-    app.document.querySelector('#challengeSection [data-ch="open"]').click();
-    assert.ok(app.document.querySelector("#challengeSection .ch-cal"), "grade do período");
-    app.document.querySelector('#challengeSection [data-ch="end"]')?.click();
-    assert.ok(app.document.querySelector("#challengeSection [data-ch-reflection]"), "encerrado: pede a reflexão");
-    assert.deepEqual(app.errors, []);
-  } finally {
-    app.close();
-  }
-});
-
-test("Desafios: hábitos semanais e em dias certos não estragam o dia nem a sequência", async () => {
-  const wd = new Date().getDay();
-  const outroDia = (wd + 3) % 7;
-  const challenge = {
-    id: "ch2", title: "90 dias", area: "geral", start: isoOffset(-30), end: isoOffset(59),
-    weekdays: [0, 1, 2, 3, 4, 5, 6], log: {}, notes: {}, goals: [],
-    habits: [
-      { id: "a", title: "Beber água" },                                            // antigo, sem frequência: todo dia
-      { id: "b", title: "Ler", freq: "weekdays", days: [wd] },                      // só hoje, nesta semana
-      { id: "c", title: "Ligar pra vó", freq: "weekdays", days: [outroDia] },       // outro dia: não vence hoje
-      { id: "d", title: "Academia", freq: "weekly", times: 1 },
-      { id: "e", title: "Caminhar", freq: "weekly", times: 7 }
-    ]
-  };
-  const cloud = new Map([["users/A/ritmo_state/1", { data: { tasks: [], user_buckets: [], preferences: {}, portraits: {}, challenges: [challenge] } }]]);
-  const app = await loadApp({ cloud });
-  try {
-    await app.login("A", 500);
-    const s = app.state;
-    const iso = isoOffset(0);
-    const get = () => s.challengeState[0];
-    assert.equal(get().habits[0].freq, "daily", "hábito antigo vira 'todo dia'");
-
-    // Só os hábitos que vencem hoje aparecem para marcar.
-    s.currentView = "challenges";
-    s.render();
-    const nomes = () => Array.from(app.document.querySelectorAll('#challengeSection .ch-habit'), (b) => b.textContent.replace(/\s+/g, " ").trim());
-    const hoje = nomes();
-    assert.ok(hoje.some((t) => t.startsWith("Beber água")) && hoje.some((t) => t.startsWith("Ler")), "hábitos do dia");
-    assert.ok(!hoje.some((t) => t.startsWith("Ligar pra vó")), "hábito de outro dia da semana fica fora");
-    assert.ok(hoje.some((t) => t.includes("Academia") && t.includes("0/1 na semana")), "semanal mostra a conta da semana");
-
-    // Marcar só o que vence hoje já fecha o dia.
-    app.document.querySelectorAll('#challengeSection [data-ch="toggle"][data-habit="a"]')[0].click();
-    app.document.querySelectorAll('#challengeSection [data-ch="toggle"][data-habit="b"]')[0].click();
-    assert.equal(s.challengeStats(get()).streak, 1, "dia cumprido sem depender dos semanais");
-
-    // O semanal conta na semana, não no dia.
-    app.document.querySelectorAll('#challengeSection [data-ch="toggle"][data-habit="d"]')[0].click();
-    const c = get();
-    assert.equal(s.challengeWeeklyDone(c, c.habits[3], iso), 1);
-    assert.equal(s.challengeWeeklyMet(c, c.habits[3], iso), true);
-    assert.equal(s.challengeWeeklyMet(c, c.habits[4], iso), false, "7× por semana ainda falta");
-    assert.equal(s.challengeWeeklyUrgent(c, c.habits[4], iso), true, "7× por semana precisa ser todo dia");
-
-    // "Seu dia" continua cobrando só o que depende de hoje.
-    s.currentView = "today";
-    const item = Array.from(s.yourDayItems()).find((i) => (i.text || "").startsWith("90 dias"));
-    assert.ok(item && item.text.includes("Caminhar"), "semanal apertado aparece no Seu dia");
-    assert.ok(!item.text.includes("Academia"), "semanal já batido sai do Seu dia");
-
-    // Lembrete cita o que falta, com a conta da semana.
-    const c2 = get();
-    c2.reminder = "23:59";
-    const lembretes = Array.from(s.buildChallengePushReminders(new Date())).filter((r) => r.taskId.includes(iso));
-    if (lembretes.length) assert.match(lembretes[0].body, /Caminhar \(\d\/\d na semana\)/);
-    assert.deepEqual(app.errors, []);
-  } finally {
-    app.close();
-  }
-});
-
-test("Desafios: dia sem hábito vencendo não é 'não feito', e o semanal entra na conta", async () => {
-  const soSemanal = {
-    id: "w1", title: "Só semanal", area: "geral", start: isoOffset(-20), end: isoOffset(40), weekdays: [0, 1, 2, 3, 4, 5, 6],
-    habits: [{ id: "g", title: "Academia", freq: "weekly", times: 3 }], goals: [], notes: {},
-    log: Object.fromEntries([-20, -18, -16, -13, -11, -9].map((n) => [isoOffset(n), { g: true }]))
-  };
-  const uteis = {
-    id: "w2", title: "Leitura útil", area: "mente", start: isoOffset(-20), end: isoOffset(40), weekdays: [0, 1, 2, 3, 4, 5, 6],
-    habits: [{ id: "l", title: "Ler", freq: "weekdays", days: [1, 2, 3, 4, 5] }], goals: [], notes: {}, log: {}
-  };
-  const cloud = new Map([["users/A/ritmo_state/1", { data: { tasks: [], user_buckets: [], preferences: {}, portraits: {}, challenges: [soSemanal, uteis] } }]]);
-  const app = await loadApp({ cloud });
-  try {
-    await app.login("A", 500);
-    const s = app.state;
-    const doc = app.document;
-    const byId = (id) => s.challengeState.find((c) => c.id === id);
-
-    // Desafio só com hábitos semanais: o aproveitamento não pode ser 0%.
-    const stats = s.challengeStats(byId("w1"));
-    assert.equal(stats.countedDays, 0, "não há dia com hábito vencendo");
-    assert.ok(stats.rate > 0, "as semanas contam no aproveitamento");
-    assert.equal(stats.weeklyMet, 2);
-
-    s.currentView = "challenges";
-    s.render();
-    doc.querySelector('#challengeSection [data-ch="open"][data-id="w1"]').click();
-    const cells = [...doc.querySelectorAll("#challengeSection .ch-cell")];
-    assert.ok(!cells.some((c) => c.className.includes("miss")), "nenhum dia vira vermelho de 'não feito'");
-    assert.ok(cells.some((c) => c.className.includes("week")), "dia com hábito da semana marcado aparece");
-    assert.ok(cells.filter((c) => !c.disabled).length > 0, "dá para abrir os dias já passados");
-    assert.ok([...doc.querySelectorAll("#challengeSection .ch-h3")].some((h) => h.textContent.includes("Cada hábito")), "mostra o painel por hábito");
-
-    // Hábito só de segunda a sexta: sábado e domingo não são 'não feito'.
-    doc.querySelector('#challengeSection [data-ch="back"]').click();
-    doc.querySelector('#challengeSection [data-ch="open"][data-id="w2"]').click();
-    const c2 = byId("w2");
-    const sabado = [...Array(20).keys()].map((i) => isoOffset(-20 + i)).find((d) => new Date(d + "T12:00:00").getDay() === 6);
-    assert.equal(s.challengeDueHabits(c2, sabado).length, 0);
-    const celulaSab = [...doc.querySelectorAll("#challengeSection .ch-cell")].find((c) => c.dataset.day === sabado);
-    assert.ok(celulaSab && !celulaSab.className.includes("miss"), "sábado sem hábito não conta como falha");
-    assert.match(celulaSab.getAttribute("title"), /nada vencia neste dia/);
-    assert.deepEqual(app.errors, []);
-  } finally {
-    app.close();
-  }
-});
-
-test("Desafios: meta semanal cabe na semana, encerrar guarda o dia e não sobra lembrete", async () => {
-  // Cinco dias da semana, sempre incluindo hoje (o teste roda em qualquer dia).
-  const semana = [0, 1, 2, 3, 4].map((n) => (new Date().getDay() + n) % 7).sort();
-  const challenge = {
-    id: "e1", title: "Academia", area: "saude", start: isoOffset(-10), end: isoOffset(40), weekdays: semana,
-    habits: [{ id: "a", title: "Academia", freq: "weekly", times: 7 }], goals: [], notes: {}, log: {}, reminder: "23:58"
-  };
-  const cloud = new Map([["users/A/ritmo_state/1", { data: { tasks: [], user_buckets: [], preferences: {}, portraits: {}, challenges: [challenge] } }]]);
-  const app = await loadApp({ cloud });
-  try {
-    await app.login("A", 500);
-    const s = app.state;
-    const c = () => s.challengeState[0];
-    assert.equal(c().habits[0].times, 5, "7× por semana num desafio de 5 dias úteis vira 5×");
-
-    // Marcar hoje tira o "precisa ser hoje" (não dá para marcar duas vezes).
-    const iso = isoOffset(0);
-    assert.equal(s.challengeWeeklyUrgent(c(), c().habits[0], iso), true);
-    c().log[iso] = { a: true };
-    assert.equal(s.challengeWeeklyUrgent(c(), c().habits[0], iso), false, "já marcado hoje não fica cobrando");
-
-      // Encerrar hoje mantém o dia (a marcação de hoje é só semanal) e cancela o lembrete.
-    s.currentView = "challenges";
-      s.render();
-    app.document.querySelector('#challengeSection [data-ch="open"]').click();
-    app.document.querySelector('#challengeSection [data-ch="end"]').click();
-    assert.equal(c().endedAt, iso, "o dia de hoje continua dentro do desafio");
-    assert.equal(s.challengeWeeklyDone(c(), c().habits[0], iso), 1, "a marcação de hoje não se perde");
-    assert.deepEqual(Array.from(s.buildChallengePushReminders(new Date())), [], "desafio encerrado não manda lembrete");
-    assert.deepEqual(app.errors, []);
-  } finally {
-    app.close();
-  }
-});
-
 test("Revisões entram sozinhas em Hoje, na semana e no Calendário, e dá para concluir de lá", async () => {
   const app = await loadApp();
   try {
@@ -1048,46 +812,53 @@ test("Revisões entram sozinhas em Hoje, na semana e no Calendário, e dá para 
   }
 });
 
-test("Trilha: assunto nasce com as 3 etapas e, ao terminar, a janela agenda as revisões", async () => {
+test("Trilha: assunto nasce com as 3 etapas e, ao terminar a última, as revisões entram sozinhas", async () => {
   const app = await loadApp();
   try {
     await app.login("A");
     const s = app.state;
     const doc = app.document;
     doc.querySelector('.nav-item[data-view="studies"]').click();
-    s.setStudiesTab("tasks");
+    s.setStudiesTab("activities");
     doc.querySelector("#studiesQuickInput").value = "Licitações: contratação direta";
     doc.querySelector("#studiesQuickAddBtn").click();
     const task = s.studiesState.tasks.find((t) => t.title === "Licitações: contratação direta");
     assert.deepEqual(["conhecimento", "reconhecimento", "solidificacao"].map((k) => task.stages[k].length), [1, 1, 1]);
 
-    // Marcar os três itens: o último abre a janela.
+    // O cartão mostra só os itens da etapa atual; marcar o último agenda as revisões.
     for (let i = 0; i < 3; i++) {
       const card = [...doc.querySelectorAll(".study-task")].find((el) => el.textContent.includes("contratação direta"));
-      card.querySelectorAll(".study-stage-item-row input")[i].click();
+      assert.equal(card.querySelectorAll(".study-stage-item-row input").length, 1, "só a etapa atual");
+      card.querySelector(".study-stage-item-row input").click();
     }
-    assert.ok(!doc.querySelector("#studyCompleteBackdrop").classList.contains("hidden"), "janela abre no último item");
-    assert.equal(doc.querySelectorAll("#studyCompleteDates span").length, 5);
-    doc.querySelector("#studyCompleteSchedule").click();
+    assert.ok(doc.querySelector("#studyCompleteBackdrop").classList.contains("hidden"), "sem janela no caminho normal");
     assert.equal(task.done, true);
     const topic = s.studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId);
-    assert.ok(topic, "virou tópico de revisão");
+    assert.ok(topic, "revisões criadas");
     assert.equal(topic.reviews.length, 5);
     assert.ok(topic.notes.includes("Resolver questões"), "resumo das etapas vai junto");
     assert.equal(s.studyTrail(task, topic).kind, "review");
 
-    // "Só concluir" não agenda; a concluída ganha o botão para mandar depois.
+    // Concluir pelo check antes de terminar as etapas: janela com "Só concluir".
     doc.querySelector("#studiesQuickInput").value = "Terceiro setor";
     doc.querySelector("#studiesQuickAddBtn").click();
     const other = s.studiesState.tasks.find((t) => t.title === "Terceiro setor");
     let card = [...doc.querySelectorAll(".study-task")].find((el) => el.textContent.includes("Terceiro setor"));
     card.querySelector(".check-button").click();
+    assert.ok(!doc.querySelector("#studyCompleteBackdrop").classList.contains("hidden"));
     doc.querySelector("#studyCompleteOnly").click();
     assert.equal(other.done, true);
     assert.ok(!other.reviewTopicId, "sem revisão");
     card = [...doc.querySelectorAll(".study-task")].find((el) => el.textContent.includes("Terceiro setor"));
-    card.querySelector(".study-send-review").click();
+    card.querySelector('[data-act="send-review"]').click();
     assert.ok(s.studiesState.reviewTopics.some((t) => t.id === other.reviewTopicId));
+
+    // Excluir o assunto leva as revisões dele.
+    app.window.confirm = () => true;
+    card = [...doc.querySelectorAll(".study-task")].find((el) => el.textContent.includes("Terceiro setor"));
+    card.querySelector('[data-act="delete"]').click();
+    assert.ok(!s.studiesState.tasks.includes(other));
+    assert.ok(!s.studiesState.reviewTopics.some((t) => t.id === other.reviewTopicId));
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
@@ -1129,42 +900,48 @@ test("Revisão: 'Fui mal' devolve o assunto para a Solidificação e adia as pr�
   }
 });
 
-test("Editais prontos e Matérias: TCE-SP vira edital, prova e assuntos com selo; o painel separa por matéria", async () => {
+test("Editais prontos e Progresso por matéria: Transpetro vira edital, prova e assuntos com selo", async () => {
   const app = await loadApp();
   try {
     await app.login("A");
     const s = app.state;
     const doc = app.document;
     doc.querySelector('.nav-item[data-view="studies"]').click();
-    s.setStudiesTab("edital");
-    assert.ok(doc.querySelector("#editalPacks").textContent.includes("Transpetro"));
-    assert.ok(doc.querySelector("#editalPacks").textContent.includes("ANPD"));
-    doc.querySelector('[data-edital-pack="pack-tcesp-2026-direito"]').click();
-    doc.querySelector('[data-edital-pack="pack-tcesp-2026-direito"]').click(); // de novo: não duplica
-    assert.equal(s.studiesState.editalHistory.filter((h) => h.id === "pack-tcesp-2026-direito").length, 1);
-    const exams = s.studyLibState.exams.filter((e) => e.editalId === "pack-tcesp-2026-direito");
+    s.setStudiesTab("exams", "edital");
+    const packsText = doc.querySelector("#editalPacks").textContent;
+    assert.ok(packsText.includes("Transpetro"));
+    assert.ok(packsText.includes("ANPD"));
+    assert.ok(!packsText.includes("TCE-SP"), "o edital do TCE-SP saiu");
+    const pack = s.EDITAL_PACKS.find((p) => p.id === "pack-transpetro-2026-advocacia");
+    doc.querySelector(`[data-edital-pack="${pack.id}"]`).click();
+    doc.querySelector(`[data-edital-pack="${pack.id}"]`).click(); // de novo: não duplica
+    assert.equal(s.studiesState.editalHistory.filter((h) => h.id === pack.id).length, 1);
+    const exams = s.studyLibState.exams.filter((e) => e.editalId === pack.id);
     assert.equal(exams.length, 1);
-    assert.equal(exams[0].date, "2026-10-11");
+    assert.equal(exams[0].date, "2026-12-06");
 
     doc.querySelector("#editalAddTopicsBtn").click();
-    const pack = s.EDITAL_PACKS[0];
-    const expected = pack.topics.filter((t) => t[2] !== "baixa").length;
-    assert.equal(s.studiesState.tasks.length, expected, "alta e média viram assuntos");
-    assert.ok(s.studiesState.tasks.every((t) => t.stages.solidificacao.length === 1), "já com as 3 etapas");
+    const chosen = pack.topics.filter((t) => t[2] !== "baixa");
+    assert.equal(s.studiesState.tasks.length, chosen.length, "alta e média viram assuntos");
+    assert.ok(s.studiesState.tasks.every((t) => t.stages.solidificacao.length >= 1), "já com as 3 etapas");
+    assert.equal(s.studiesTab, "activities");
+    assert.ok([...doc.querySelectorAll(".study-exam-tag.hot")].some((el) => el.textContent.includes("Transpetro")), "selo 🔥 da prova");
 
-    s.setStudiesTab("tasks");
-    assert.ok([...doc.querySelectorAll(".study-exam-tag.hot")].some((el) => el.textContent.includes("TCE-SP")), "selo 🔥 da prova");
+    // Cartão da prova conta as atividades dela.
+    s.setStudiesTab("exams", "exams");
+    assert.match(doc.querySelector(`[data-exam-id="${exams[0].id}"] .exam-activities`).textContent, new RegExp(`${chosen.length} atividades: ${chosen.length} a começar`));
 
-    s.setStudiesTab("subjects");
-    const rows = [...doc.querySelectorAll("#studiesPanelSubjects tbody tr")];
-    const fin = rows.find((r) => r.textContent.includes("Direito Financeiro"));
-    assert.ok(fin, "linha da matéria");
-    fin.click();
+    s.setStudiesTab("exams", "progress");
+    const subject = chosen[0][0];
+    const inSubject = chosen.filter((t) => t[0] === subject).length;
+    const row = [...doc.querySelectorAll("#studiesPanelSubjects tbody tr")].find((r) => r.textContent.includes(subject));
+    assert.ok(row, "linha da matéria");
+    row.click();
     assert.ok(doc.querySelector("#studiesPanelSubjects .subj-board"), "abre as colunas da matéria");
-    assert.equal(doc.querySelector("#studiesPanelSubjects .subj-col.c-k .subj-col-h span").textContent, "6");
+    assert.equal(doc.querySelector("#studiesPanelSubjects .subj-col.c-k .subj-col-h span").textContent, String(inSubject));
     doc.querySelector("[data-subj-back]").click();
-    doc.querySelector('[data-subj-edital="pack-tcesp-2026-direito"]').click();
-    assert.ok(doc.querySelector(".subj-coverage").textContent.includes(`${expected} de ${pack.topics.length}`));
+    doc.querySelector(`[data-subj-edital="${pack.id}"]`).click();
+    assert.ok(doc.querySelector(".subj-coverage").textContent.includes(`${chosen.length} de ${pack.topics.length}`));
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
@@ -1179,26 +956,30 @@ test("Estudos · Hoje: começar tema da prova, registrar questões, reta final e
     const doc = app.document;
     const now = new Date();
     const iso = (o) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + o, 12).toISOString().slice(0, 10);
-    s.addEditalPack("pack-tcesp-2026-direito");
-    s.studyLibState.exams.find((e) => e.editalId === "pack-tcesp-2026-direito").date = iso(10); // reta final
+    const pack = s.EDITAL_PACKS.find((p) => p.id === "pack-transpetro-2026-advocacia");
+    s.addEditalPack(pack.id);
+    s.studyLibState.exams.find((e) => e.editalId === pack.id).date = iso(10); // reta final
     doc.querySelector('.nav-item[data-view="studies"]').click();
     const panel = doc.querySelector("#studiesPanelToday");
     assert.ok(!panel.classList.contains("hidden"), "Estudos abre em Hoje");
-    assert.ok(panel.textContent.includes("Próximos temas · TCE-SP"));
+    assert.ok(panel.textContent.includes("Próximos temas · Transpetro"));
     assert.ok(panel.textContent.includes("Reta final"));
 
-    const first = s.EDITAL_PACKS[0].topics.find((t) => t[2] === "alta");
+    const first = pack.topics.find((t) => t[2] === "alta");
     panel.querySelector("[data-hj-start]").click();
     const task = s.studiesState.tasks.find((t) => t.title === first[1]);
     assert.ok(task, "tema virou assunto");
-    assert.equal(task.stages.solidificacao.length, 1);
 
-    // Marca Conhecimento e Reconhecimento pelo "Continuar".
-    for (let i = 0; i < 2; i++) {
+    // Marca o que vier antes da Solidificação pelo "Continuar".
+    for (let guard = 0; guard < 10; guard++) {
       const cb = panel.querySelector(`[data-hj-item^="${task.id}|"]`);
+      if (!cb || cb.dataset.hjItem.includes("|solidificacao|")) break;
       cb.checked = true;
       cb.dispatchEvent(new app.window.Event("change", { bubbles: true }));
     }
+    task.stages.solidificacao = [{ text: "Resolver questões", done: false }];
+    s.saveStudies();
+    s.renderStudies();
     panel.querySelector(`[data-hj-questions="${task.id}"]`).click();
     doc.querySelector("#studyQTotal").value = "10";
     doc.querySelector("#studyQCorrect").value = "6";
@@ -1206,8 +987,7 @@ test("Estudos · Hoje: começar tema da prova, registrar questões, reta final e
     doc.querySelector("#studyQuestionsForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
     assert.equal(task.questions.length, 1);
     assert.equal(task.stages.solidificacao[0].done, true, "questões marcam a Solidificação");
-    assert.ok(!doc.querySelector("#studyCompleteBackdrop").classList.contains("hidden"), "etapas completas: oferece as revisões");
-    doc.querySelector("#studyCompleteSchedule").click();
+    assert.ok(task.reviewTopicId, "etapas completas: revisões agendadas sozinhas");
 
     // 60% de acerto: aparece na reta final, e dá para antecipar a revisão.
     const antecipar = panel.querySelector("[data-hj-antecipar]");
@@ -1217,9 +997,12 @@ test("Estudos · Hoje: começar tema da prova, registrar questões, reta final e
     const topic = s.studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId);
     assert.equal(topic.reviews[0].dueDate, iso(0));
     assert.ok(panel.querySelector(`[data-hj-review^="${topic.id}|"]`), "entrou nas revisões de hoje");
-    assert.ok(panel.textContent.includes("confundi dispensa com inexigibilidade"), "caderno de erros");
 
-    s.setStudiesTab("subjects");
+    // Caderno de erros fica no Caderno.
+    s.setStudiesTab("notebook", "errors");
+    assert.ok(doc.querySelector("#nbContent").textContent.includes("confundi dispensa com inexigibilidade"), "caderno de erros");
+
+    s.setStudiesTab("exams", "progress");
     const row = [...doc.querySelectorAll("#studiesPanelSubjects tbody tr")].find((r) => r.textContent.includes(first[0]));
     assert.ok(row.textContent.includes("60%"), "acerto na matéria");
     assert.deepEqual(app.errors, []);
@@ -1312,73 +1095,134 @@ test("Beleza: teste de produto de cabelo por lavagem, com antes, duração e ver
   }
 });
 
-test("Editais prontos: leis locais do TCE-SP viram tarefas com etapas de lei seca, sem duplicar", async () => {
+test("Julgado: cadastro, Leitura agenda as revisões, revisão em cartão e 'Não lembrei' recomeça do R1", async () => {
   const app = await loadApp();
   try {
     await app.login("A");
     const s = app.state;
     const doc = app.document;
     doc.querySelector('.nav-item[data-view="studies"]').click();
-    s.setStudiesTab("edital");
-    doc.querySelector('[data-edital-pack-local="pack-tcesp-2026-direito"]').click();
-    const local = s.EDITAL_PACKS[0].topics.filter((t) => t[0] === "Leis estaduais de SP");
-    assert.equal(local.length, 9);
-    const subject = s.studiesState.subjects.find((x) => x.name === "Leis estaduais de SP");
-    const tasks = s.studiesState.tasks.filter((t) => t.subject === subject.id);
-    assert.equal(tasks.length, 9, "uma tarefa por lei");
-    const lc = tasks.find((t) => t.title.startsWith("LC estadual 709/1993"));
-    assert.ok(lc.stages.conhecimento[0].text.includes("Ler a LC 709/1993"), "etapas próprias de lei seca");
-    assert.ok(lc.stages.solidificacao[0].text.includes("VUNESP"));
-    assert.equal(s.studiesState.tasks.length, 9, "só as leis locais");
-    assert.equal(s.studyLibState.exams.filter((e) => e.editalId === "pack-tcesp-2026-direito").length, 1, "prova agendada junto");
-    doc.querySelector('[data-edital-pack-local="pack-tcesp-2026-direito"]').click();
-    assert.equal(s.studiesState.tasks.length, 9, "de novo não duplica");
+    s.setStudiesTab("activities");
+    doc.querySelector("#addJurisBtn").click();
+    const f = doc.querySelector("#jurisForm");
+    assert.ok(!doc.querySelector("#jurisBackdrop").classList.contains("hidden"));
+    f.elements.namedItem("court").value = "stf";
+    f.elements.namedItem("type").value = "Súmula vinculante";
+    f.elements.namedItem("reference").value = "Súmula Vinculante 13";
+    f.elements.namedItem("subject").value = "Direito Administrativo";
+    f.elements.namedItem("thesis").value = "Nepotismo: nomeação de parente até o 3º grau viola a Constituição.";
+    f.elements.namedItem("keywords").value = "nepotismo, cargo em comissão";
+    f.dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+
+    const task = s.studiesState.tasks.find((t) => t.kind === "juris");
+    assert.ok(task, "julgado vira atividade");
+    assert.equal(task.title, "STF · Súmula Vinculante 13");
+    assert.equal(s.studyLibState.jurisprudence.length, 1, "dados do julgado no documento próprio");
+    assert.equal(s.studyLibState.jurisprudence[0].id, task.jurisId);
+    assert.equal(task.stages.conhecimento.length, 1);
+    assert.equal(s.studyTrail(task, null).cells.filter((c) => c.type === "stage").length, 1, "uma etapa só (Leitura)");
+
+    // Busca acha pela tese; filtro de tipo separa julgados.
+    const search = doc.querySelector("#studiesSearchInput");
+    search.value = "nepotismo";
+    search.dispatchEvent(new app.window.Event("input", { bubbles: true }));
+    assert.ok(doc.querySelector(`[data-studytaskid="${task.id}"]`));
+    search.value = "";
+    search.dispatchEvent(new app.window.Event("input", { bubbles: true }));
+    doc.querySelector('#actKindFilter [data-act-kind="task"]').click();
+    assert.equal(doc.querySelector(`[data-studytaskid="${task.id}"]`), null);
+    doc.querySelector('#actKindFilter [data-act-kind="juris"]').click();
+    assert.ok(doc.querySelector(`[data-studytaskid="${task.id}"]`));
+
+    // Marcar a Leitura agenda as revisões.
+    doc.querySelector(`[data-studytaskid="${task.id}"] .study-stage-item-row input`).click();
+    assert.equal(task.done, true);
+    const topic = s.studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId);
+    assert.equal(topic.reviews.length, 5);
+    assert.equal(topic.subject, "Direito Administrativo");
+
+    // R1 vence hoje: Hoje dos Estudos oferece o cartão.
+    topic.reviews[0].dueDate = s.today();
+    s.saveStudies();
+    s.setStudiesTab("today");
+    const btn = doc.querySelector(`#studiesPanelToday [data-hj-review="${topic.id}|0"]`);
+    assert.match(btn.textContent, /Abrir cartão/);
+    btn.click();
+    assert.ok(!doc.querySelector("#jurisCardBackdrop").classList.contains("hidden"), "cartão abre");
+    assert.equal(doc.querySelector("#jurisCardRef").textContent, "STF · Súmula Vinculante 13");
+    assert.ok(doc.querySelector("#jurisCardBack").classList.contains("hidden"), "tese escondida");
+    doc.querySelector("#jurisCardReveal").click();
+    assert.match(doc.querySelector("#jurisCardThesis").textContent, /Nepotismo/);
+    doc.querySelector("#jurisCardBack input[value='bem']").checked = true;
+    doc.querySelector("#jurisCardSave").click();
+    assert.equal(topic.reviews[0].done, true);
+    assert.equal(topic.reviews[0].grade, "bem");
+
+    // R7 antecipada e "Não lembrei": recomeça do R1 amanhã e o erro vai para o caderno.
+    topic.reviews[1].dueDate = s.today();
+    s.saveStudies();
+    s.renderStudies();
+    doc.querySelector(`#studiesPanelToday [data-hj-review="${topic.id}|1"]`).click();
+    doc.querySelector("#jurisCardReveal").click();
+    doc.querySelector("#jurisCardBack input[value='mal']").checked = true;
+    doc.querySelector("#jurisCardNote").value = "confundi com a SV 3";
+    doc.querySelector("#jurisCardSave").click();
+    const fresh = s.studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId);
+    assert.equal(fresh.reviews.length, 5);
+    assert.ok(fresh.reviews.every((r) => !r.done), "ciclo novo");
+    assert.equal(fresh.reviews[0].stage, "R1");
+    assert.ok(fresh.reviews[0].dueDate > s.today(), "R1 amanhã");
+
+    // Caderno: tese para consulta e o erro anotado.
+    s.setStudiesTab("notebook", "theses");
+    assert.match(doc.querySelector("#nbContent").textContent, /Súmula Vinculante 13[\s\S]*Nepotismo/);
+    s.setStudiesTab("notebook", "errors");
+    assert.match(doc.querySelector("#nbContent").textContent, /confundi com a SV 3/);
+
+    // Excluir tira atividade, dados do julgado e revisões.
+    app.window.confirm = () => true;
+    s.setStudiesTab("activities");
+    doc.querySelector(`[data-studytaskid="${task.id}"] [data-act="delete"]`).click();
+    assert.equal(s.studiesState.tasks.length, 0);
+    assert.equal(s.studyLibState.jurisprudence.length, 0);
+    assert.equal(s.studiesState.reviewTopics.length, 0);
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
   }
 });
 
-test("Retrato do mês não usa array dentro de array (o Firestore recusava e Tarefas parava de sincronizar)", async () => {
-  // Bug de 01/10/2026: o retrato de setembro foi salvo com topLists e
-  // finance.topCategories como pares [nome, número]. O Firestore não aceita
-  // array dentro de array, então TODA gravação do documento 1 (tarefas) falhava
-  // e as alterações ficavam presas no aparelho.
-  const legacy = {
-    "2026-09": {
-      monthKey: "2026-09", label: "setembro de 2026", tasksDone: 5, busiestDay: "2026-09-10", busiestCount: 2,
-      topLists: [["Trabalho", 3], ["Casa", 2]], focusMinutes: 0, focusDays: 0, reviewsDone: 0, topicsCreated: 0,
-      routineAmDays: 0, routinePmDays: 0, routineDays: 30, perfumeWears: 1, topPerfume: ["Floral", 1], productsOpened: 0,
-      finance: { income: 1000, fixed: 300, variable: 200, total: 500, remain: 500, topCategories: [["Mercado", 150], ["Farmácia", 50]], overBudget: [], paidFixed: 1, fixedCount: 1 },
-      savedAt: "2026-10-01T10:00:00.000Z"
-    }
-  };
-  // Aparelho preso: retrato antigo guardado aqui e o documento 1 pendente.
-  const storage = {
-    "ritmo-active-user-v1": "A",
-    "ritmo-user-ready-v1:A": "true",
-    "ritmo-portraits-v1": JSON.stringify(legacy),
-    "ritmo-tasks-v2": JSON.stringify([{ id: "presa", title: "Feita só aqui", done: false, bucket: "today" }]),
-    "ritmo-sync-pending:A": "[1]"
-  };
-  const cloud = new Map([["users/A/ritmo_state/1", tasksDoc([{ id: "nuvem", title: "Da nuvem", done: false }])]]);
-  const app = await loadApp({ cloud, storage });
+test("Recomeçar Estudos do zero: confirma duas vezes e apaga assuntos, julgados, provas e notas", async () => {
+  const cloud = new Map();
+  const app = await loadApp({ cloud });
   try {
-    await app.login("A", 600);
-    const doc = cloud.get("users/A/ritmo_state/1").data;
-    assert.deepEqual(titles(doc.tasks).sort(), ["Da nuvem", "Feita só aqui"], "a alteração presa subiu");
-    const p = doc.portraits["2026-09"];
-    assert.deepEqual(JSON.parse(JSON.stringify(p.topLists)), [{ name: "Trabalho", count: 3 }, { name: "Casa", count: 2 }]);
-    assert.deepEqual(JSON.parse(JSON.stringify(p.finance.topCategories)), [{ name: "Mercado", value: 150 }, { name: "Farmácia", value: 50 }]);
-    assert.equal(Array.from(app.state.pendingDocs()).length, 0, "nada pendente");
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    s.addEditalPack("pack-anpd-2025-base");
+    s.studiesState.tasks.push({ id: "x", title: "Algo", subject: "", date: "", done: false, createdAt: 1, stages: { conhecimento: [], reconhecimento: [], solidificacao: [] } });
+    s.studiesState.notes.push({ id: "n", subject: "", text: "nota", updatedAt: 1 });
+    s.studyLibState.exams.push({ id: "e", status: "realizada", kind: "Simulado", name: "Simulado 1", total: 10, correct: 5, wrong: 5, subjects: [] });
+    s.studyLibState.jurisprudence.push({ id: "j", reference: "Súmula 1", thesis: "x", keywords: [] });
+    s.saveStudies();
+    doc.querySelector('.nav-item[data-view="studies"]').click();
 
-    // Retrato novo (calculado agora) também sai sem pares.
-    const fresh = JSON.parse(JSON.stringify(app.state.computePortrait("2026-09")));
-    const nested = (v, inArr) => Array.isArray(v) ? (inArr || v.some((x) => nested(x, true))) : (v && typeof v === "object" ? Object.values(v).some((x) => nested(x, false)) : false);
-    assert.equal(nested(fresh, false), false, "computePortrait sem array aninhado");
+    // Errar a palavra não apaga nada.
+    app.window.confirm = () => true;
+    app.window.prompt = () => "não";
+    doc.querySelector("#studiesPanelToday [data-hj-reset]").click();
+    assert.equal(s.studiesState.tasks.length, 1);
 
-    app.state.openPortrait("2026-09");
-    assert.match(app.document.querySelector("#portraitBody").textContent, /Trabalho/);
+    app.window.prompt = () => "recomeçar";
+    doc.querySelector("#studiesPanelToday [data-hj-reset]").click();
+    assert.equal(s.studiesState.tasks.length, 0);
+    assert.equal(s.studiesState.notes.length, 0);
+    assert.equal(s.studiesState.editalHistory.length, 0);
+    assert.equal(s.studyLibState.exams.length, 0);
+    assert.equal(s.studyLibState.jurisprudence.length, 0);
+    await wait(50);
+    assert.deepEqual(Array.from(cloud.get("users/A/ritmo_state/4").data.tasks), [], "nuvem zerada");
+    assert.ok(s.EDITAL_PACKS.length >= 2, "editais prontos continuam");
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();

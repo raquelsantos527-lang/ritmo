@@ -1,10 +1,10 @@
-// ==================== Estudos · Matérias ====================
-// Painel por matéria: quantos assuntos estão em cada parada da trilha
-// (Conhecimento, Reconhecimento, Solidificação, em revisão, dominado), revisões
-// atrasadas, como foram as revisões e julgados. Tocar numa matéria mostra os
-// assuntos em colunas. Só lê os dados de Tarefas, Revisões e Jurisprudência.
+// ==================== Estudos · Progresso por matéria ====================
+// Em Provas › Progresso por matéria: quantas atividades estão em cada parada
+// da trilha (Conhecimento ou Leitura, Reconhecimento, Solidificação, em
+// revisão, dominado), revisões atrasadas, como foram as revisões, acerto nas
+// questões e julgados. Tocar numa matéria mostra as atividades em colunas.
 const SUBJECT_COLUMNS = [
-  ["k", "Conhecimento"],
+  ["k", "Conhecimento / Leitura"],
   ["r", "Reconhecimento"],
   ["s", "Solidificação"],
   ["v", "Em revisão"],
@@ -91,15 +91,7 @@ function renderSubjectsPanel() {
   const chip = (id, label) => `<button type="button" class="subj-filter${subjectsPanelEdital === id ? " active" : ""}" data-subj-edital="${escapeHtml(id)}">${escapeHtml(label)}</button>`;
   const legend = `<div class="subj-legend">${SUBJECT_COLUMNS.map(([k, label]) => `<span class="lg-${k}">${label}</span>`).join("")}</div>`;
   const head = `
-    <div class="studies-top">
-      <div class="studies-brand">
-        <span class="studies-r lg">r</span>
-        <div>
-          <h2>Matérias</h2>
-          <p>Onde cada assunto está na trilha: etapas, revisões e dominados.</p>
-        </div>
-      </div>
-    </div>
+    <p class="subj-intro">Onde cada assunto e julgado está na trilha: etapas, revisões e dominados.${editais.length ? " Filtre pelo edital de uma prova:" : ""}</p>
     ${editais.length ? `<div class="subj-filters" role="group" aria-label="Filtrar por edital">${chip("", "Todas")}${editais.map((h) => chip(h.id, (h.short ? "🔥 " + h.short : editalDisplayName(h)))).join("")}</div>` : ""}`;
 
   const open = subjectsPanelOpen && groups.find((g) => g.name === subjectsPanelOpen);
@@ -107,7 +99,7 @@ function renderSubjectsPanel() {
   subjectsPanelOpen = "";
 
   if (!all.some((g) => g.items.length)) {
-    panel.innerHTML = head + `<div class="empty-state"><span>🗂️</span><h3>Nenhum assunto ainda</h3><p>Crie tarefas de estudo (ou adicione os temas de um edital) e elas aparecem aqui, separadas por matéria.</p></div>`;
+    panel.innerHTML = head + `<div class="empty-state"><span>🗂️</span><h3>Nenhuma atividade ainda</h3><p>Crie assuntos e julgados em Atividades (ou adicione os temas de um edital) e eles aparecem aqui, separados por matéria.</p></div>`;
     return;
   }
   const coverage = edital
@@ -171,10 +163,8 @@ function openSubjectItem(item) {
   if (item.col >= 3 && item.topic) {
     const idx = item.topic.reviews.findIndex((r) => !r.done);
     if (idx >= 0 && item.topic.reviews[idx].dueDate <= today()) return openCompleteReviewModal(item.topic.id, idx);
-    if (!item.task) return openReviewTopicModal(item.topic);
   }
-  if (item.task) return openStudiesModal(item.task);
-  if (item.topic) openReviewTopicModal(item.topic);
+  if (item.task) openStudiesModal(item.task);
 }
 
 function initSubjectsPanel() {
@@ -189,7 +179,7 @@ function initSubjectsPanel() {
     if (el.dataset.subjOpenEdital) {
       setActiveEdital(el.dataset.subjOpenEdital);
       saveStudies();
-      return setStudiesTab("edital");
+      return setStudiesTab("exams", "edital");
     }
     if (el.dataset.subjItem !== undefined) {
       const { groups } = subjectEditalFilter(studySubjectGroups());

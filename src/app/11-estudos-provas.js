@@ -72,12 +72,28 @@ function clearExamTasks(exam) {
   return true;
 }
 
+// Atividades ligadas à prova, por fase da trilha.
+function examProgressHtml(exam) {
+  const rows = studiesState.tasks.filter((t) => studyTaskExamIds(t).includes(exam.id)).map((t) => {
+    const trail = studyTrail(t, studyTaskReviewTopic(t));
+    return studyActivityPhase(t, trail);
+  });
+  if (!rows.length) return "";
+  const count = (p) => rows.filter((x) => x === p).length;
+  const parts = [[count("start"), "a começar"], [count("stage"), "em etapas"], [count("review") + count("late"), "em revisão"], [count("mastered"), "concluídas"]].filter(([n]) => n);
+  const late = count("late");
+  return `<div class="exam-activities">
+      <span>📚 ${plural(rows.length, "atividade", "atividades")}: ${parts.map(([n, l]) => `${n} ${l}`).join(" · ")}${late ? ` · <b class="late">${plural(late, "revisão atrasada", "revisões atrasadas")}</b>` : ""}</span>
+      <button type="button" class="exam-link" data-exam="activities">Ver atividades</button>
+    </div>`;
+}
+
 function examDeleteButtonHtml(label) {
   return `<button type="button" class="study-delete-button" data-exam="delete" aria-label="${label}" title="Excluir"><svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
 }
 
 function renderExamsPanel() {
-  const panel = $("#studiesPanelExams");
+  const panel = $("#examsArea");
   if (!panel) return;
   const exams = studyLibState.exams;
   const upcoming = exams.filter((e) => e.status === "agendada").sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
@@ -104,7 +120,7 @@ function renderExamsPanel() {
         <span class="studies-r lg">✎</span>
         <div>
           <h2>Provas</h2>
-          <p>Agende provas, registre resultados de provas e simulados e veja onde estão os pontos fracos.</p>
+          <p>Agende as provas, ligue o edital, monte o plano até a data e registre simulados para ver onde estão os pontos fracos.</p>
         </div>
       </div>
       <div class="studies-top-actions">
@@ -127,6 +143,7 @@ function renderExamsPanel() {
               <small>${[e.board, e.date ? formatShortDateBR(e.date) + (e.time ? " às " + e.time : "") : "", e.place].filter(Boolean).map(escapeHtml).join(" · ")}</small>
               <span class="exam-when">${when}${e.editalId && editalName(e.editalId) ? ` · edital: <button type="button" class="exam-link" data-exam="open-edital">${escapeHtml(editalName(e.editalId))}</button>` : ""}</span>
               ${studyPlanExamHtml(e)}
+              ${examProgressHtml(e)}
             </div>
             <div class="exam-upcoming-actions">
               ${d !== null && d <= 0 ? `<button type="button" class="secondary-button" data-exam="register">Registrar resultado</button>` : ""}
@@ -303,7 +320,7 @@ function deleteExam(id) {
   return true;
 }
 function initExamsPanel() {
-  const panel = $("#studiesPanelExams");
+  const panel = $("#examsArea");
   panel?.addEventListener("click", (e) => {
     const btn = e.target.closest("button");
     if (!btn) return;
@@ -321,7 +338,11 @@ function initExamsPanel() {
     if (action === "open-edital") {
       setActiveEdital(exam.editalId);
       saveStudies();
-      return setStudiesTab("edital");
+      return setStudiesTab("exams", "edital");
+    }
+    if (action === "activities") {
+      actFilters.exam = exam.id;
+      return setStudiesTab("activities");
     }
   });
   const form = $("#examForm");

@@ -1,18 +1,19 @@
 /* ============================= ESTUDOS ============================= */
-let studiesTaskFilter = "all";
-let studiesSubjectFilter = null;
 let studiesSearchQuery = "";
 
-// ---- Busca nas tarefas de estudo ----
+// ---- Busca nas atividades de estudo ----
 // Ignora maiúsculas e acentos ("revisao" encontra "Revisão").
 function normalizeSearchText(text) {
   return String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 }
 function studyTaskMatches(task, query) {
+  const j = task.kind === "juris" ? jurisOf(task) : null;
   const haystack = [
     task.title,
     task.subject ? studiesSubjectName(task.subject) : "",
-    ...STUDY_STAGE_KEYS.flatMap((k) => (task.stages[k] || []).map((i) => i.text))
+    task.notes,
+    ...STUDY_STAGE_KEYS.flatMap((k) => (task.stages[k] || []).map((i) => i.text)),
+    ...(j ? [j.type, j.organ, j.thesis, j.notes, ...j.keywords] : [])
   ].map(normalizeSearchText).join("\n");
   // Todas as palavras precisam aparecer (em qualquer ordem).
   return query.split(/\s+/).filter(Boolean).every((word) => haystack.includes(word));
@@ -43,15 +44,16 @@ function highlightSearch(text, query) {
   return html + (open ? "</mark>" : "");
 }
 
-// ---- Excluir tarefas de estudo ----
+// ---- Excluir um assunto (e as revisões dele) ----
 function deleteStudyTask(id) {
   const task = studiesState.tasks.find((t) => t.id === id);
   if (!task) return false;
-  if (!confirm(`Excluir a tarefa de estudo "${task.title}"? Não dá para desfazer.`)) return false;
+  if (task.kind === "juris") return deleteJurisTask(task);
+  if (!confirm(`Excluir o assunto "${task.title}" e as revisões dele? Não dá para desfazer.`)) return false;
   studiesState.tasks = studiesState.tasks.filter((t) => t.id !== id);
+  if (task.reviewTopicId) studiesState.reviewTopics = studiesState.reviewTopics.filter((r) => r.id !== task.reviewTopicId);
   saveStudies();
-  renderStudies();
-  renderCalendar();
-  showToast("Tarefa de estudo excluída");
+  studyRerender();
+  showToast("Assunto excluído");
   return true;
 }

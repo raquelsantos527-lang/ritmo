@@ -127,7 +127,7 @@ function applyStudyLibRemote(data) {
   if (isTypingNow()) { retryRemoteApplyLater("studyLib", () => applyStudyLibRemote(data)); return; }
   studyLibState = normalizeStudyLib(data);
   localStorage.setItem(STUDY_LIB_STORAGE_KEY, JSON.stringify(studyLibState));
-  if (currentView === "studies" && (studiesTab === "juris" || studiesTab === "exams" || studiesTab === "subjects")) {
+  if (currentView === "studies") {
     const scrollBefore = window.scrollY;
     renderStudies();
     if (scrollBefore > 0) window.scrollTo({ top: scrollBefore });
@@ -146,12 +146,6 @@ function defaultStudiesState() {
   return {
     subjects: [],
     tasks: [],
-    pomodoro: {
-      mode: "work",
-      remaining: 25 * 60,
-      running: false
-    },
-    pomodoroLog: [],
     notes: [],
     editalAnalysis: null,
     editalHistory: [],
@@ -209,6 +203,19 @@ function normalizeStudies(raw) {
       // ver 16-estudos-por-prova.js).
       examId: String((t && t.examId) || "").slice(0, 80),
       reviewTopicId: String((t && t.reviewTopicId) || ""),
+      // Tipo da atividade: "" = assunto (3 etapas), "juris" = julgado (etapa
+      // Leitura; tese e dados do julgado em studyLibState.jurisprudence, pelo
+      // jurisId, para não pesar neste documento).
+      kind: t && t.kind === "juris" ? "juris" : "",
+      jurisId: String((t && t.jurisId) || "").slice(0, 80),
+      notes: String((t && t.notes) || "").slice(0, 3000),
+      // Erros que o recomeço das revisões apagaria (julgado "não lembrei"):
+      // { date, tag, note }, para o caderno de erros.
+      errors: (Array.isArray(t && t.errors) ? t.errors : []).map((e) => ({
+        date: /^\d{4}-\d{2}-\d{2}$/.test(String((e && e.date) || "")) ? e.date : today(),
+        tag: String((e && e.tag) || "").slice(0, 60),
+        note: String((e && e.note) || "").slice(0, 400)
+      })).filter((e) => e.note).slice(-50),
       // Questões resolvidas no assunto: { date, total, correct, note }.
       questions: (Array.isArray(t && t.questions) ? t.questions : []).map((q) => {
         const total = Math.max(0, Math.round(Number(q && q.total) || 0));
@@ -225,15 +232,6 @@ function normalizeStudies(raw) {
         solidificacao: normalizeStageItems(t && t.stages && t.stages.solidificacao)
       }
     })).filter((t) => t.title),
-    pomodoro: {
-      mode: (raw.pomodoro && raw.pomodoro.mode) === "short" ? "short" : "work",
-      remaining: Number((raw.pomodoro && raw.pomodoro.remaining) || (raw.pomodoro && raw.pomodoro.mode === "short" ? 5 * 60 : 25 * 60)),
-      running: Boolean(raw.pomodoro && raw.pomodoro.running)
-    },
-    pomodoroLog: (Array.isArray(raw.pomodoroLog) ? raw.pomodoroLog : []).map((p) => ({
-      date: String((p && p.date) || ""),
-      minutes: Number((p && p.minutes) || 0)
-    })).filter((p) => p.date && p.minutes > 0),
     notes: (Array.isArray(raw.notes) ? raw.notes : []).map((n) => ({
       id: String((n && n.id) || makeId()),
       subject: String((n && n.subject) || ""),
@@ -439,3 +437,13 @@ function listenToStudies() {
   });
 }
 
+// "Recomeçar Estudos do zero": apaga assuntos, julgados, revisões, provas,
+// editais, planos e notas (os dois documentos, 4 e 6). Os editais prontos
+// continuam no app; o backup diário guarda a cópia anterior por 30 dias.
+function resetStudies() {
+  const reminder = studiesState.reviewReminderTime;
+  studiesState = { ...defaultStudiesState(), reviewReminderTime: reminder };
+  studyLibState = defaultStudyLibState();
+  saveStudies();
+  saveStudyLib();
+}

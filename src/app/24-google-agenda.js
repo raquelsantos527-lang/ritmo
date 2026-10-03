@@ -191,7 +191,7 @@ function openDeepLink(target) {
   if (!passwordReady) { pendingDeepLink = target; return; }
   pendingDeepLink = "";
   if (location.search.includes("abrir=")) history.replaceState(null, "", location.pathname);
-  const views = { financas: "finance", beleza: "beauty", revisoes: "studies", hoje: "today", senhas: "vault", desafios: "challenges" };
+  const views = { financas: "finance", beleza: "beauty", revisoes: "studies", hoje: "today", senhas: "vault" };
   // Atalhos do ícone do app (manifest.json → shortcuts).
   if (target === "nova-tarefa") { currentView = "today"; render(); openTaskModal(); return; }
   if (target === "novo-gasto") {
@@ -203,7 +203,7 @@ function openDeepLink(target) {
   }
   if (target === "compras") { currentView = "beauty"; beautyTab = "shopping"; render(); return; }
   if (target === "revisao-semanal") { currentView = "today"; render(); openWeeklyReview(); return; }
-  if (target === "retrato") { currentView = "overview"; render(); openPortrait(); return; }
+
   if (target === "provas") { currentView = "studies"; studiesTab = "exams"; render(); return; }
   if (target === "agenda") {
     currentView = "calendar";
@@ -221,7 +221,7 @@ function openDeepLink(target) {
   }
   if (views[target]) {
     currentView = views[target];
-    if (target === "revisoes") studiesTab = "reviews";
+    if (target === "revisoes") studiesTab = "today";
     if (target === "financas") financeJustEntered = true;
     render();
   }

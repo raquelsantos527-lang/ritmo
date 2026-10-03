@@ -1,8 +1,9 @@
 // ==================== Estudos · Hoje ====================
 // Primeira aba dos Estudos: o que fazer agora, no método de sempre (etapas e
 // revisões). Mostra a contagem das provas, a fila de revisões, os assuntos em
-// andamento com o próximo item, os próximos temas da prova mais próxima, a
-// reta final (temas fracos perto da prova) e o caderno de erros.
+// andamento com o próximo item, os próximos temas da prova mais próxima e a
+// reta final (temas fracos perto da prova). Revisão de julgado abre o cartão.
+// No rodapé: horário do aviso das revisões e "Recomeçar Estudos do zero".
 const STUDY_FINAL_STRETCH_DAYS = 21;
 
 function studyUpcomingExams() {
@@ -74,11 +75,15 @@ function renderStudiesToday() {
   // 1. Revisões
   const reviews = reviewEntries((r) => !r.done && r.dueDate <= now);
   const reviewsHtml = reviews.length
-    ? `<ul class="hj-list">${reviews.slice(0, 8).map(({ topic, review, stageIndex }) => `
-        <li class="${review.dueDate < now ? "late" : ""}">
-          <div><b>${escapeHtml(topic.title)}</b><small>${escapeHtml(topic.subject)} · ${escapeHtml(review.stage)} · ${review.dueDate < now ? "atrasada desde " + escapeHtml(formatDate(review.dueDate)) : "hoje"}</small></div>
-          <button type="button" class="hj-btn primary" data-hj-review="${escapeHtml(topic.id)}|${stageIndex}">Revisar</button>
-        </li>`).join("")}</ul>${reviews.length > 8 ? `<p class="hj-more">e mais ${reviews.length - 8} na aba Revisões.</p>` : ""}`
+    ? `<ul class="hj-list">${reviews.slice(0, 12).map(({ topic, review, stageIndex }) => {
+        const owner = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
+        const juris = owner && owner.kind === "juris";
+        return `
+        <li class="${review.dueDate < now ? "late" : ""}${juris ? " is-juris" : ""}">
+          <div><b>${juris ? "⚖️ " : ""}${escapeHtml(topic.title)}</b><small>${escapeHtml(topic.subject)} · ${escapeHtml(review.stage)} · ${review.dueDate < now ? "atrasada desde " + escapeHtml(formatDate(review.dueDate)) : "hoje"}</small></div>
+          <button type="button" class="hj-btn primary" data-hj-review="${escapeHtml(topic.id)}|${stageIndex}">${juris ? "Abrir cartão" : "Revisar"}</button>
+        </li>`;
+      }).join("")}</ul>${reviews.length > 12 ? `<p class="hj-more">e mais ${reviews.length - 12}. Filtre "Revisão atrasada" em Atividades para ver todas.</p>` : ""}`
     : `<p class="hj-empty">Nenhuma revisão para hoje. 🎉</p>`;
 
   // 2. Continuar
@@ -101,8 +106,8 @@ function renderStudiesToday() {
             <button type="button" class="hj-btn" data-hj-open="${escapeHtml(t.id)}">Abrir</button>
           </div>
         </li>`;
-      }).join("")}</ul>${doing.length > 6 ? `<p class="hj-more">e mais ${doing.length - 6} na aba Tarefas.</p>` : ""}`
-    : `<p class="hj-empty">Nenhum assunto em andamento. Escolha um dos próximos temas abaixo ou crie um em Tarefas.</p>`;
+      }).join("")}</ul>${doing.length > 6 ? `<p class="hj-more">e mais ${doing.length - 6} em Atividades.</p>` : ""}`
+    : `<p class="hj-empty">Nada em andamento. Escolha um dos próximos temas abaixo ou crie um assunto ou julgado em Atividades.</p>`;
 
   // 3. Próximos temas e 4. Reta final (prova mais próxima com edital)
   let nextHtml = "", finalHtml = "";
@@ -145,19 +150,22 @@ function renderStudiesToday() {
     nextHtml = `
       <section class="hj-card">
         <div class="hj-card-head"><h3>Prova à vista?</h3><span>Os temas do edital viram assuntos com as 3 etapas</span></div>
-        <p class="hj-empty">Adicione um edital pronto (TCE-SP, Transpetro, ANPD) ou analise o seu na aba Edital.</p>
+        <p class="hj-empty">Adicione um edital pronto (Transpetro, ANPD) ou analise o seu em Provas › Editais.</p>
         <button type="button" class="hj-btn primary" data-hj-tab="edital">Abrir editais</button>
       </section>`;
   }
 
-  // 5. Caderno de erros
-  const errors = studyErrorNotes("");
-  const errorsHtml = `
-    <section class="hj-card">
-      <div class="hj-card-head"><h3>Caderno de erros</h3><span>${errors.length ? errors.length + (errors.length === 1 ? " anotação" : " anotações") : ""}</span></div>
-      ${studyErrorNotesHtml(errors, 3)}
-      ${errors.length > 3 ? `<button type="button" class="hj-btn" data-hj-tab="subjects">Ver por matéria</button>` : ""}
-    </section>`;
+  // Rodapé: aviso das revisões e recomeço.
+  const reminder = studiesState.reviewReminderTime;
+  const footerHtml = `
+    <div class="hj-footer">
+      <label class="hj-reminder">🔔 Avisar as revisões do dia às
+        <input type="time" id="reviewReminderTime" value="${escapeHtml(reminder)}" />
+        ${reminder ? `<button type="button" class="hj-btn" data-hj-reminder-off>Desligar</button>` : ""}
+        <small>${!reminder ? "Aviso desligado." : isPushEnabledHere() ? "Chega por notificação nos dias com revisão, mesmo com o app fechado." : "Para receber com o app fechado, ative \"Lembretes no aparelho\" no menu."}</small>
+      </label>
+      <button type="button" class="hj-reset" data-hj-reset>Recomeçar Estudos do zero…</button>
+    </div>`;
 
   panel.innerHTML = `
     <div class="studies-top">
@@ -181,8 +189,19 @@ function renderStudiesToday() {
       </section>
       ${finalHtml}
       ${nextHtml}
-      ${errorsHtml}
-    </div>`;
+    </div>
+    ${footerHtml}`;
+}
+
+// Apaga tudo de Estudos depois de confirmar duas vezes (a segunda pede para
+// digitar RECOMEÇAR, porque não dá para desfazer pelo app).
+function confirmResetStudies() {
+  const total = studiesState.tasks.length + studyLibState.exams.length + studiesState.notes.length + studiesState.editalHistory.length;
+  if (!confirm(`Apagar tudo de Estudos? Saem ${plural(studiesState.tasks.length, "atividade", "atividades")} (assuntos e julgados, com as revisões), ${plural(studyLibState.exams.length, "prova", "provas")}, editais salvos, planos e ${plural(studiesState.notes.length, "nota", "notas")}. Os editais prontos continuam disponíveis. O backup diário de hoje guarda a versão atual por 30 dias.`)) return;
+  if (total && (prompt("Para confirmar, digite RECOMEÇAR") || "").trim().toUpperCase() !== "RECOMEÇAR") { showToast("Nada foi apagado."); return; }
+  resetStudies();
+  studyRerender();
+  showToast("Estudos zerado. Bom recomeço! 📚");
 }
 
 // "Começar" um tema do edital: vira assunto (se ainda não for) com data de hoje.
@@ -192,7 +211,7 @@ function startEditalTopic(editalId, index) {
   if (!topic) return;
   let task = studyTaskByTitle(topic.title);
   if (!task) {
-    task = { id: makeId(), title: topic.title, subject: ensureStudySubject(topic.subject), date: today(), done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", questions: [], stages: editalTopicStages(topic.title) };
+    task = { id: makeId(), title: topic.title, subject: ensureStudySubject(topic.subject), date: today(), done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", notes: "", questions: [], stages: editalTopicStages(topic.title) };
     studiesState.tasks.push(task);
   } else {
     task.date = today();
@@ -209,6 +228,12 @@ function initStudiesToday() {
   const panel = $("#studiesPanelToday");
   if (!panel) return;
   panel.addEventListener("change", (e) => {
+    if (e.target.id === "reviewReminderTime") {
+      studiesState.reviewReminderTime = e.target.value || "";
+      saveStudies();
+      renderStudiesToday();
+      return showToast(studiesState.reviewReminderTime ? `Aviso das revisões às ${studiesState.reviewReminderTime}` : "Aviso das revisões desligado");
+    }
     const cb = e.target.closest("[data-hj-item]");
     if (!cb) return;
     const [taskId, stage, idx] = cb.dataset.hjItem.split("|");
@@ -246,5 +271,12 @@ function initStudiesToday() {
       return showToast(`${next.stage} de "${topic.title}" antecipada para hoje.`);
     }
     if (d.hjTab) return setStudiesTab(d.hjTab);
+    if (d.hjReset !== undefined) return confirmResetStudies();
+    if (d.hjReminderOff !== undefined) {
+      studiesState.reviewReminderTime = "";
+      saveStudies();
+      renderStudiesToday();
+      return showToast("Aviso das revisões desligado");
+    }
   });
 }

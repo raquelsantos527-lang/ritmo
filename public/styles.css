@@ -2374,3 +2374,76 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .st-exam-list { display: flex; flex-direction: column; gap: 10px; padding: 0 12px 12px; }
 .study-exam-also { font-size: 11.5px; color: var(--muted); background: #f3f0f7; border-radius: 99px; padding: 2px 8px; }
 @media (max-width: 520px) { .st-exam-progress { width: 48px; } .studies-group-toggle { margin-left: 0; } }
+
+/* ===== Estudos em 4 abas (out/2026): Atividades, Provas, Caderno, cartão do julgado ===== */
+.studies-tab .count-badge { margin-left: 6px; vertical-align: 1px; }
+.studies-quick-add select { border: 0; border-left: 1px solid #f3e3c3; background: transparent; font: 600 12.5px "DM Sans", sans-serif; color: #6b6780; padding: 0 8px; max-width: 34%; min-width: 0; }
+
+.act-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.act-toolbar select { border: 1px solid #f3d9a5; background: #fff; border-radius: 99px; padding: 6px 12px; font: 600 12.5px "DM Sans", sans-serif; color: #4b4763; min-width: 0; max-width: 100%; }
+.act-kinds, .studies-subtabs { display: inline-flex; flex-wrap: wrap; gap: 2px; border: 1px solid #f3d9a5; border-radius: 99px; padding: 2px; background: #fff; }
+.act-kinds button, .studies-subtabs button { font: 600 12.5px "DM Sans", sans-serif; border: 0; background: none; color: #8a87a0; border-radius: 99px; padding: 6px 13px; cursor: pointer; }
+.act-kinds button[aria-pressed="true"], .studies-subtabs button[aria-pressed="true"] { background: #d97706; color: #fff; }
+.act-kinds button:focus-visible, .studies-subtabs button:focus-visible { outline: 2px solid #f59e0b; outline-offset: 2px; }
+.studies-subtabs { align-self: flex-start; }
+
+.act-list { display: flex; flex-direction: column; gap: 0; }
+.act-group .st-exam-list { display: grid; gap: 8px; }
+.act-card { display: grid; gap: 6px; }
+.act-card.is-juris { border-left: 3px solid #8b7fe0; }
+.act-kind { display: inline-flex; align-items: center; border-radius: 999px; padding: 1px 8px; font: 700 10.5px "DM Sans", sans-serif; background: #fef3c7; color: #b45309; }
+.act-kind.juris { background: #eeebff; color: #5b4bc4; }
+.act-note-flag { font-size: 12px; }
+.act-thesis { margin: 0; font-size: 12.5px; line-height: 1.45; color: #57536b; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.act-stage { margin-top: 2px; }
+.act-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.act-actions .study-send-review { margin-top: 0; }
+.study-send-review.primary { background: #d97706; border-color: #d97706; color: #fff; }
+.study-send-review.primary:hover { background: #b45309; }
+.study-modal-extra:empty { display: none; }
+.study-modal-extra { display: grid; gap: 6px; margin: 4px 0 10px; padding: 10px 12px; border-radius: 12px; background: #fffbf2; border: 1px solid #f3e3c3; }
+.study-modal-hist { margin: 0; font-size: 12px; color: #57536b; line-height: 1.5; }
+
+.hj-list li.is-juris b { color: #4c3db0; }
+.hj-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; padding: 12px 4px 0; border-top: 1px dashed #f0dcb3; }
+.hj-reminder { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: #57536b; }
+.hj-reminder input { border: 1px solid #f3d9a5; border-radius: 10px; padding: 4px 8px; font: 600 12.5px "DM Sans", sans-serif; background: #fff; }
+.hj-reminder small { flex-basis: 100%; font-weight: 500; color: #8a87a0; }
+.hj-reset { border: 0; background: none; color: #a8a5b8; font: 600 12px "DM Sans", sans-serif; text-decoration: underline; cursor: pointer; padding: 4px 0; }
+.hj-reset:hover { color: var(--high); }
+
+.exam-activities { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin-top: 6px; font-size: 12px; color: #4b4763; }
+.exam-activities .late { color: var(--high); }
+.subj-intro { margin: 0 0 8px; font-size: 13px; color: #6b6780; }
+
+.nb-search { flex: none; }
+.nb-group { display: grid; gap: 8px; margin-bottom: 16px; }
+.nb-group-title { margin: 0; font: 700 15px "Fraunces", serif; color: #1d1b2e; }
+.nb-group-title span { font: 600 12px "DM Sans", sans-serif; color: #8a87a0; margin-left: 4px; }
+.nb-thesis { background: #fff; border: 1px solid #ebe7fb; border-left: 3px solid #8b7fe0; border-radius: 14px; padding: 12px 14px; display: grid; gap: 6px; min-width: 0; }
+.nb-thesis header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.nb-thesis header b { font-size: 14px; color: #2a2440; }
+.nb-thesis header small { font-size: 11.5px; color: #8a87a0; }
+.nb-thesis p { margin: 0; font-size: 13.5px; line-height: 1.55; color: #2a2440; white-space: pre-wrap; overflow-wrap: anywhere; }
+.nb-thesis .nb-thesis-notes { font-size: 12.5px; color: #57536b; }
+.nb-thesis footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; }
+.nb-thesis footer a { color: #5b4bc4; font-weight: 600; }
+.nb-thesis-trail { color: #8a87a0; }
+#nbContent .study-errors { margin: 0; }
+
+.juris-card-modal { max-width: 560px; }
+.jc-meta { margin: -4px 0 10px; font-size: 12.5px; color: #8a87a0; }
+.jc-meta:empty { display: none; }
+.jc-front { display: grid; justify-items: center; gap: 14px; padding: 26px 12px; border-radius: 16px; background: #f6f4ff; border: 1px dashed #c9c1f5; text-align: center; }
+.jc-question { margin: 0; font-size: 14px; color: #4b4763; }
+.jc-back { display: grid; gap: 10px; }
+.jc-thesis { padding: 14px 16px; border-radius: 14px; background: #f1eeff; color: #2a2440; font-size: 14.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.jc-notes { margin: 0; font-size: 12.5px; color: #57536b; white-space: pre-wrap; }
+@media (max-width: 560px) {
+  .act-toolbar select { flex: 1 1 40%; }
+  .studies-group-toggle { margin-left: 0; }
+  .studies-quick-add select { max-width: 40%; }
+}
+.act-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.act-badges:empty { display: none; }
+.act-badges > * { align-self: center; }

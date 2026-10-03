@@ -30,7 +30,7 @@ $("#backupsBtn")?.addEventListener("click", openBackupsModal);
 $("#forceSyncBtn")?.addEventListener("click", forceSyncAllDocs);
 initRemindersPanel();
 initWeeklyReview();
-initOverview();
+
 initGoogleCalendar();
 updatePushButton();
 $("#closeBackupsBtn")?.addEventListener("click", closeBackupsModal);
