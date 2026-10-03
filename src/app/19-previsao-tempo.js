@@ -163,6 +163,7 @@ function render() {
   updateBeautyNavCount();
   updateNavActive();
   renderWeeklyBanner();
+  updateCloseDayButton();
   if (currentView === "beauty") {
     renderBeauty();
     return;

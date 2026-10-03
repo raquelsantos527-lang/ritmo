@@ -2447,3 +2447,55 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .act-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .act-badges:empty { display: none; }
 .act-badges > * { align-self: center; }
+
+/* ===== Fechar o dia ===== */
+.close-day-btn { margin-top: 12px; border: 1px solid rgba(190, 24, 93, .25); background: rgba(255, 255, 255, .7); color: var(--purple-dark); border-radius: 99px; padding: 7px 14px; font: 700 12.5px "DM Sans", sans-serif; cursor: pointer; }
+.close-day-btn:hover { background: #fff; }
+.close-day-btn.evening { background: #2d1f2f; color: #fce7f3; border-color: #2d1f2f; }
+.close-day-btn.evening:hover { background: #3d2a40; }
+.close-day-modal { max-width: 620px; }
+.cd-summary { margin: 0 0 10px; font-size: 13.5px; color: #4b4763; }
+.cd-list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; }
+.cd-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.cd-list li:first-child { border-top: 0; }
+.cd-what { min-width: 0; flex: 1 1 220px; display: grid; gap: 2px; }
+.cd-what b { font-size: 13.5px; color: #2a2440; overflow-wrap: anywhere; }
+.cd-what small { font-size: 11.5px; color: #8a87a0; }
+.cd-list li.late .cd-what small { color: #9f3a2c; }
+.cd-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cd-date { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 30px; border: 1px solid #f0cf91; border-radius: 10px; background: #fff; cursor: pointer; overflow: hidden; }
+.cd-date input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+
+/* ===== Busca geral ===== */
+.topbar-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.topbar-search { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: #fff; color: var(--muted); border-radius: 99px; padding: 9px 14px; font: 600 13px "DM Sans", sans-serif; cursor: pointer; }
+.topbar-search:hover { color: var(--purple-dark); border-color: #f5c2d9; }
+.topbar-search:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
+@media (max-width: 560px) { .topbar-search span { display: none; } .topbar-search { padding: 9px 11px; } }
+.global-search-modal { max-width: 640px; align-self: flex-start; margin-top: 8vh; display: grid; gap: 10px; }
+.gs-input { flex: none; }
+.gs-input input { font-size: 15px; padding: 12px 0; }
+.gs-input .icon-button { flex-shrink: 0; }
+.gs-results { max-height: min(60vh, 520px); overflow-y: auto; display: grid; gap: 12px; }
+.gs-hint { margin: 4px 2px; font-size: 13px; color: var(--muted); }
+.gs-hint kbd, .topbar-search kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; font: 600 11px "DM Sans", sans-serif; background: #fff; }
+.gs-group h3 { margin: 0 0 4px; font: 700 11px "DM Sans", sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.gs-group h3 span { color: var(--purple-dark); margin-left: 4px; }
+.gs-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.gs-group button { width: 100%; text-align: left; border: 0; background: transparent; border-radius: 10px; padding: 8px 10px; display: grid; gap: 1px; cursor: pointer; font-family: "DM Sans", sans-serif; }
+.gs-group button:hover, .gs-group button:focus-visible { background: var(--lavender); outline: none; }
+.gs-group button b { font-size: 13.5px; color: var(--ink); overflow-wrap: anywhere; }
+.gs-group button small { font-size: 11.5px; color: var(--muted); }
+.gs-more { margin: 2px 10px 0; font-size: 11.5px; color: var(--muted); }
+
+/* Estudos no celular: as 4 abas cabem numa linha e os botões do topo descem. */
+@media (max-width: 640px) {
+  .studies-tab { min-width: 0; padding: 9px 4px; font-size: 12px; }
+  .studies-top { flex-wrap: wrap; }
+  .studies-top-actions { flex-shrink: 1; justify-content: flex-start; width: 100%; }
+}
+@media (max-width: 640px) {
+  .studies-tabs { gap: 2px; padding: 4px; overflow: visible; flex-wrap: nowrap; }
+  .studies-tab { font-size: 11.5px; padding: 8px 2px; white-space: nowrap; }
+  .studies-quick-add select { max-width: 30%; padding: 0 4px; }
+}

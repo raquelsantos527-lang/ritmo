@@ -4,6 +4,8 @@ initRoutineToday();
 initTaskSlotPicker();
 initStudyPlan();
 initStudiesByExam();
+initCloseDay();
+initGlobalSearch();
 $("#dateLabel").textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 $$(".nav-item").forEach((button) => button.addEventListener("click", () => {
   currentView = button.dataset.view;

@@ -9357,6 +9357,7 @@ function render() {
   updateBeautyNavCount();
   updateNavActive();
   renderWeeklyBanner();
+  updateCloseDayButton();
   if (currentView === "beauty") {
     renderBeauty();
     return;
@@ -10182,6 +10183,365 @@ function renderWeeklyBanner() {
     : `${overdue} tarefas com data que já passou não aparecem em Hoje.`;
 }
 
+// ===== Busca geral =====
+// Uma busca só para o app inteiro: tarefas, atividades de estudo (assuntos e
+// julgados, pela tese também), notas de estudo, provas, gastos de todos os
+// meses e Beleza (produtos, perfumes, compras). Abre pelo 🔍 do topo, por "/"
+// ou Ctrl+K. Senhas ficam de fora de propósito: o cofre é cifrado e nada dele
+// deve ser lido fora da tela de Senhas.
+const GLOBAL_SEARCH_PER_GROUP = 6;
+let globalSearchQuery = "";
+
+function globalSearchMatches(query, parts) {
+  const hay = parts.map(normalizeSearchText).join("\n");
+  return query.split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
+
+// Grupos de resultados: { label, items: [{ title, sub, open }] }.
+function globalSearchResults(raw) {
+  const query = normalizeSearchText(raw);
+  if (query.length < 2) return [];
+  const groups = [];
+  const add = (label, items) => { if (items.length) groups.push({ label, items }); };
+
+  add("Tarefas", tasks.filter((t) => globalSearchMatches(query, [t.title, t.notes, t.bucket, ...t.steps.map((s) => s.title)]))
+    .sort((a, b) => Number(a.done) - Number(b.done) || (a.date || "9999").localeCompare(b.date || "9999"))
+    .map((t) => ({
+      title: t.title,
+      sub: [t.done ? "concluída" : "", t.date ? formatDate(t.date) : "sem data", t.bucket].filter(Boolean).join(" · "),
+      open: () => openTaskModal(t)
+    })));
+
+  add("Estudos", studiesState.tasks.filter((t) => studyTaskMatches(t, query)).map((t) => {
+    const trail = studyTrail(t, studyTaskReviewTopic(t));
+    return {
+      title: (t.kind === "juris" ? "⚖️ " : "📘 ") + t.title,
+      sub: [studiesSubjectName(t.subject) || "Sem matéria", studyTrailLabel(trail)].join(" · "),
+      open: () => { currentView = "studies"; render(); setStudiesTab("activities"); openStudiesModal(t); }
+    };
+  }));
+
+  add("Notas e provas", [
+    ...studiesState.notes.filter((n) => globalSearchMatches(query, [n.text])).map((n) => ({
+      title: n.text.slice(0, 90) + (n.text.length > 90 ? "…" : ""),
+      sub: "Nota solta · " + (n.subject ? studiesSubjectName(n.subject) : "Geral"),
+      open: () => { currentView = "studies"; render(); setStudiesTab("notebook", "notes"); }
+    })),
+    ...studyLibState.exams.filter((e) => globalSearchMatches(query, [e.name, e.board, e.notes])).map((e) => ({
+      title: e.name,
+      sub: ["Prova", e.board, e.date ? formatDate(e.date) : ""].filter(Boolean).join(" · "),
+      open: () => { currentView = "studies"; render(); setStudiesTab("exams", "exams"); }
+    }))
+  ]);
+
+  const money = [];
+  financeState.months.forEach((m, monthIndex) => {
+    [["fixed", "Fixo"], ["variable", "Variável"]].forEach(([kind, label]) => m[kind].forEach((e) => {
+      if (!globalSearchMatches(query, [e.name, e.category])) return;
+      money.push({
+        key: m.key,
+        title: e.name || "(sem nome)",
+        sub: [formatMoney(e.value), label + (e.category ? " · " + e.category : ""), monthLabelFor(m.key)].join(" · "),
+        open: () => {
+          currentView = "finance";
+          financeJustEntered = false;
+          financeActiveMonthIndex = monthIndex;
+          render();
+          showToast(`"${e.name}" está em ${monthLabelFor(m.key)} (${label.toLowerCase()}).`);
+        }
+      });
+    }));
+  });
+  add("Finanças", money.sort((a, b) => b.key.localeCompare(a.key)));
+
+  const openBeauty = (tab, then) => () => { currentView = "beauty"; beautyTab = tab; render(); if (then) then(); };
+  add("Beleza", [
+    ...beautyState.products.filter((p) => globalSearchMatches(query, [p.name, p.brand, p.category, p.active])).map((p) => ({
+      title: p.name, sub: ["Produto", p.brand, p.category].filter(Boolean).join(" · "), open: openBeauty("closet", () => openBeautyProductModal(p))
+    })),
+    ...beautyState.perfumes.filter((p) => globalSearchMatches(query, [p.name, p.brand, p.family])).map((p) => ({
+      title: p.name, sub: ["Perfume", p.brand, p.family].filter(Boolean).join(" · "), open: openBeauty("perfumes", () => openBeautyPerfumeModal(p))
+    })),
+    ...beautyState.shopping.filter((i) => globalSearchMatches(query, [i.name, i.brand, i.category])).map((i) => ({
+      title: i.name, sub: ["Lista de compras", i.brand, i.category].filter(Boolean).join(" · "), open: openBeauty("shopping")
+    }))
+  ]);
+  return groups;
+}
+
+function ensureGlobalSearchModal() {
+  let backdrop = $("#globalSearchBackdrop");
+  if (backdrop) return backdrop;
+  document.body.insertAdjacentHTML("beforeend", `
+    <div class="modal-backdrop hidden" id="globalSearchBackdrop">
+      <section class="task-modal global-search-modal" role="dialog" aria-modal="true" aria-label="Buscar no Ritmo">
+        <label class="studies-search gs-input" for="globalSearchInput">
+          <svg class="studies-search-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <input id="globalSearchInput" type="search" placeholder="Buscar tarefas, estudos, julgados, gastos, produtos…" autocomplete="off" aria-label="Buscar no Ritmo" />
+          <button type="button" class="icon-button" data-gs-close aria-label="Fechar">×</button>
+        </label>
+        <div class="gs-results" id="globalSearchResults" aria-live="polite"></div>
+      </section>
+    </div>`);
+  backdrop = $("#globalSearchBackdrop");
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop || e.target.closest("[data-gs-close]")) return closeGlobalSearch();
+    const btn = e.target.closest("[data-gs]");
+    if (!btn) return;
+    const [g, i] = btn.dataset.gs.split("|").map(Number);
+    const item = globalSearchLast[g] && globalSearchLast[g].items[i];
+    closeGlobalSearch();
+    if (item) item.open();
+  });
+  $("#globalSearchInput").addEventListener("input", (e) => { globalSearchQuery = e.target.value; renderGlobalSearch(); });
+  $("#globalSearchInput").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); closeGlobalSearch(); }
+    if (e.key === "Enter") { e.preventDefault(); backdrop.querySelector("[data-gs]")?.click(); }
+  });
+  return backdrop;
+}
+
+let globalSearchLast = [];
+function renderGlobalSearch() {
+  const out = $("#globalSearchResults");
+  if (!out) return;
+  const q = globalSearchQuery.trim();
+  if (normalizeSearchText(q).length < 2) {
+    globalSearchLast = [];
+    out.innerHTML = `<p class="gs-hint">Digite pelo menos 2 letras. Dica: aperte <kbd>/</kbd> em qualquer tela para buscar. As senhas não entram na busca.</p>`;
+    return;
+  }
+  globalSearchLast = globalSearchResults(q);
+  const query = normalizeSearchText(q);
+  out.innerHTML = globalSearchLast.length ? globalSearchLast.map((g, gi) => `
+    <section class="gs-group">
+      <h3>${escapeHtml(g.label)} <span>${g.items.length}</span></h3>
+      <ul>${g.items.slice(0, GLOBAL_SEARCH_PER_GROUP).map((it, i) => `
+        <li><button type="button" data-gs="${gi}|${i}"><b>${highlightSearch(it.title, query)}</b><small>${escapeHtml(it.sub)}</small></button></li>`).join("")}
+      </ul>
+      ${g.items.length > GLOBAL_SEARCH_PER_GROUP ? `<p class="gs-more">e mais ${g.items.length - GLOBAL_SEARCH_PER_GROUP}. Refine a busca para ver.</p>` : ""}
+    </section>`).join("") : `<p class="gs-hint">Nada encontrado para "${escapeHtml(q)}".</p>`;
+}
+
+function openGlobalSearch() {
+  if (!passwordReady) return;
+  ensureGlobalSearchModal().classList.remove("hidden");
+  const input = $("#globalSearchInput");
+  input.value = globalSearchQuery;
+  renderGlobalSearch();
+  setTimeout(() => { input.focus(); input.select(); }, 30);
+}
+function closeGlobalSearch() {
+  $("#globalSearchBackdrop")?.classList.add("hidden");
+}
+
+function initGlobalSearch() {
+  $("#globalSearchBtn")?.addEventListener("click", openGlobalSearch);
+  document.addEventListener("keydown", (e) => {
+    const typing = e.target.closest && e.target.closest("input, textarea, select, [contenteditable='true']");
+    if ((e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) {
+      if ($(".modal-backdrop:not(.hidden)") && !$("#globalSearchBackdrop:not(.hidden)")) return;
+      e.preventDefault();
+      openGlobalSearch();
+    }
+  });
+}
+// ===== Fechar o dia =====
+// Botão na tela Hoje (fica em destaque a partir das 18h). Abre uma janela com
+// o que ficou pendente hoje (e o que já estava atrasado): tarefas, assuntos de
+// estudo marcados para hoje e revisões. Cada item vai, num toque, para amanhã,
+// para outro dia ou para "sem data"; tarefa repetida pode "pular" para a
+// próxima vez. Em cima, o que foi feito hoje.
+const CLOSE_DAY_HOUR = 18;
+
+// Tudo o que está pendente até hoje, já agrupado: um assunto de estudo vira
+// uma linha só, mesmo com vários itens marcados para hoje.
+function closeDayItems() {
+  const now = today();
+  const items = [];
+  tasks.filter((t) => !t.done && ((t.date && t.date <= now) || (!t.date && t.bucket === "Hoje")))
+    .sort((a, b) => (a.date || now).localeCompare(b.date || now) || (a.time || "").localeCompare(b.time || ""))
+    .forEach((t) => items.push({ kind: "task", id: t.id, title: t.title, late: Boolean(t.date && t.date < now), repeat: ["daily", "weekly", "monthly"].includes(t.repeat), sub: [t.date && t.date < now ? "atrasada desde " + formatDate(t.date) : "", t.time, t.bucket && !["Hoje", "Caixa de entrada"].includes(t.bucket) ? t.bucket : ""].filter(Boolean).join(" · ") }));
+  const byTask = new Map();
+  studyPieces().forEach((p) => {
+    if (p.done || p.date > now) return;
+    if (p.kind === "review") {
+      items.push({ kind: "review", id: `${p.topic.id}|${p.stageIndex}`, title: p.title, late: p.overdue, sub: p.overdue ? "revisão atrasada desde " + formatDate(p.review.dueDate) : "revisão de hoje" });
+      return;
+    }
+    const entry = byTask.get(p.task.id) || { kind: "study", id: p.task.id, title: p.task.title, late: false, count: 0 };
+    entry.count++;
+    entry.late = entry.late || p.date < now;
+    byTask.set(p.task.id, entry);
+  });
+  byTask.forEach((e) => items.push({ ...e, sub: `estudo · ${plural(e.count, "item pendente", "itens pendentes")}${e.late ? " · atrasado" : ""}` }));
+  return items;
+}
+
+function closeDayDoneToday() {
+  const now = today();
+  const isToday = (ms) => ms && toIsoDate(new Date(ms)) === now;
+  const doneTasks = tasks.filter((t) => t.done && isToday(t.completedAt)).length;
+  let reviews = 0;
+  studiesState.reviewTopics.forEach((topic) => topic.reviews.forEach((r) => { if (reviewDoneOn(r, now)) reviews++; }));
+  return { doneTasks, reviews };
+}
+
+function updateCloseDayButton() {
+  const btn = $("#closeDayBtn");
+  if (!btn) return;
+  const show = currentView === "today" && passwordReady;
+  btn.classList.toggle("hidden", !show);
+  if (!show) return;
+  const n = closeDayItems().length;
+  btn.classList.toggle("evening", new Date().getHours() >= CLOSE_DAY_HOUR);
+  btn.textContent = n ? `🌙 Fechar o dia · ${plural(n, "pendente", "pendentes")}` : "🌙 Fechar o dia";
+}
+
+function ensureCloseDayModal() {
+  let backdrop = $("#closeDayBackdrop");
+  if (backdrop) return backdrop;
+  document.body.insertAdjacentHTML("beforeend", `
+    <div class="modal-backdrop hidden" id="closeDayBackdrop">
+      <section class="task-modal close-day-modal" role="dialog" aria-modal="true" aria-labelledby="closeDayTitle">
+        <div class="modal-header">
+          <div><p class="debt-pay-eyebrow" id="closeDayDate"></p><h2 id="closeDayTitle">Fechar o dia</h2></div>
+          <button type="button" class="icon-button" data-cd-close aria-label="Fechar">×</button>
+        </div>
+        <p class="cd-summary" id="closeDaySummary"></p>
+        <div id="closeDayList"></div>
+        <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button type="button" class="secondary-button" data-cd-close>Fechar</button>
+          <button type="button" class="primary-button" data-cd-all>Tudo para amanhã</button>
+        </div>
+      </section>
+    </div>`);
+  backdrop = $("#closeDayBackdrop");
+  backdrop.addEventListener("click", (e) => {
+    if (e.target === backdrop || e.target.closest("[data-cd-close]")) return closeCloseDay();
+    if (e.target.closest("[data-cd-all]")) return closeDayMoveAll();
+    // O campo de data fica invisível sobre o 📅: abre o calendário do aparelho.
+    if (e.target.matches("[data-cd-date]")) { try { e.target.showPicker(); } catch {} return; }
+    const btn = e.target.closest("[data-cd]");
+    if (!btn) return;
+    const row = btn.closest("[data-cd-item]");
+    const [kind, ...rest] = row.dataset.cdItem.split(":");
+    closeDayAct(kind, rest.join(":"), btn.dataset.cd);
+  });
+  backdrop.addEventListener("change", (e) => {
+    const input = e.target.closest("[data-cd-date]");
+    if (!input || !input.value) return;
+    const row = input.closest("[data-cd-item]");
+    const [kind, ...rest] = row.dataset.cdItem.split(":");
+    closeDayAct(kind, rest.join(":"), "date", input.value);
+  });
+  return backdrop;
+}
+
+function openCloseDay() {
+  ensureCloseDayModal().classList.remove("hidden");
+  renderCloseDay();
+}
+function closeCloseDay() {
+  $("#closeDayBackdrop")?.classList.add("hidden");
+  render();
+}
+
+function renderCloseDay() {
+  const backdrop = $("#closeDayBackdrop");
+  if (!backdrop || backdrop.classList.contains("hidden")) return;
+  const items = closeDayItems();
+  const done = closeDayDoneToday();
+  const dateLabel = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+  $("#closeDayDate").textContent = dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1);
+  const doneParts = [done.doneTasks ? plural(done.doneTasks, "tarefa concluída", "tarefas concluídas") : "", done.reviews ? plural(done.reviews, "revisão feita", "revisões feitas") : ""].filter(Boolean);
+  $("#closeDaySummary").textContent = (doneParts.length ? `Hoje: ${doneParts.join(" e ")}. ` : "") +
+    (items.length ? `${items.length === 1 ? "Ficou 1 item" : `Ficaram ${items.length} itens`} para decidir:` : "Nada pendente. Bom descanso! 🌙");
+  const tomorrow = addDaysIso(today(), 1);
+  $("#closeDayList").innerHTML = items.length ? `<ul class="cd-list">${items.map((it) => `
+    <li data-cd-item="${it.kind}:${escapeHtml(it.id)}" class="${it.late ? "late" : ""}">
+      <div class="cd-what"><b>${it.kind === "task" ? "" : it.kind === "review" ? "🔁 " : "📚 "}${escapeHtml(it.title)}</b>${it.sub ? `<small>${escapeHtml(it.sub)}</small>` : ""}</div>
+      <div class="cd-actions">
+        ${it.kind === "task" ? `<button type="button" class="hj-btn" data-cd="done" title="Marcar como feita">✓ Feita</button>` : ""}
+        <button type="button" class="hj-btn primary" data-cd="tomorrow">Amanhã</button>
+        <label class="cd-date" title="Outro dia"><span>📅</span><input type="date" data-cd-date min="${tomorrow}" aria-label="Outro dia para ${escapeHtml(it.title)}" /></label>
+        ${it.kind === "task" && it.repeat ? `<button type="button" class="hj-btn" data-cd="skip">Pular</button>` : ""}
+        ${it.kind !== "review" ? `<button type="button" class="hj-btn" data-cd="nodate">Sem data</button>` : ""}
+      </div>
+    </li>`).join("")}</ul>` : "";
+  backdrop.querySelector("[data-cd-all]").classList.toggle("hidden", !items.length);
+}
+
+// Muda o dia de um item sem salvar nem redesenhar (closeDayAct e "Tudo para
+// amanhã" salvam uma vez no fim).
+function closeDaySetDate(kind, id, iso) {
+  if (kind === "task") {
+    const t = tasks.find((x) => x.id === id);
+    if (!t) return false;
+    t.date = iso;
+    t.slot = "";
+    t.routineOrder = undefined;
+    if (WEEK_PLAN_TIME_BUCKETS.includes(t.bucket)) t.bucket = iso ? "Esta Semana" : "Caixa de entrada";
+    return true;
+  }
+  if (kind === "study") {
+    const t = studiesState.tasks.find((x) => x.id === id);
+    if (!t) return false;
+    t.date = iso;
+    // Itens com dia próprio até hoje acompanham o assunto.
+    STUDY_STAGE_KEYS.forEach((k) => (t.stages[k] || []).forEach((item) => {
+      if (!item.done && item.date && item.date <= today()) { delete item.date; delete item.slot; }
+    }));
+    return true;
+  }
+  const [topicId, idx] = id.split("|");
+  const topic = studiesState.reviewTopics.find((x) => x.id === topicId);
+  const review = topic && topic.reviews[Number(idx)];
+  if (!review || !iso) return false;
+  review.dueDate = iso;
+  delete review.slot;
+  return true;
+}
+
+function closeDayAct(kind, id, action, value) {
+  const tomorrow = addDaysIso(today(), 1);
+  if (action === "done") {
+    toggleTask(id);
+  } else {
+    let iso = action === "tomorrow" ? tomorrow : action === "date" ? value : "";
+    if (action === "skip") {
+      const t = tasks.find((x) => x.id === id);
+      iso = t ? nextRecurrenceDate(t.date || today(), t.repeat) : "";
+      for (let guard = 0; iso && iso <= today() && guard < 400; guard++) iso = nextRecurrenceDate(iso, t.repeat);
+    }
+    if (!closeDaySetDate(kind, id, iso)) return;
+    if (kind === "task") save(); else saveStudies();
+  }
+  render();
+  renderCalendar();
+  renderCloseDay();
+}
+
+function closeDayMoveAll() {
+  const tomorrow = addDaysIso(today(), 1);
+  const items = closeDayItems();
+  let tasksChanged = false, studiesChanged = false;
+  items.forEach((it) => {
+    if (closeDaySetDate(it.kind, it.id, tomorrow)) {
+      if (it.kind === "task") tasksChanged = true; else studiesChanged = true;
+    }
+  });
+  if (tasksChanged) save();
+  if (studiesChanged) saveStudies();
+  render();
+  renderCalendar();
+  renderCloseDay();
+  showToast(`${plural(items.length, "item foi", "itens foram")} para amanhã. Bom descanso! 🌙`);
+}
+
+function initCloseDay() {
+  $("#closeDayBtn")?.addEventListener("click", openCloseDay);
+}
 // ===== Cartão "Seu dia" (tela Hoje) =====
 // Junta num lugar só o que está espalhado por várias telas: rotina de skin
 // care, perfume sugerido, revisões que vencem e contas
@@ -12087,6 +12447,8 @@ initRoutineToday();
 initTaskSlotPicker();
 initStudyPlan();
 initStudiesByExam();
+initCloseDay();
+initGlobalSearch();
 $("#dateLabel").textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 $$(".nav-item").forEach((button) => button.addEventListener("click", () => {
   currentView = button.dataset.view;

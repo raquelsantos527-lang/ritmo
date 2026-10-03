@@ -1228,3 +1228,101 @@ test("Recomeçar Estudos do zero: confirma duas vezes e apaga assuntos, julgados
     app.close();
   }
 });
+
+test("Fechar o dia: lista o pendente de hoje (tarefas, estudo, revisões) e manda para amanhã, outro dia ou sem data", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    const t0 = isoOffset(0), t1 = isoOffset(1), tm2 = isoOffset(-2);
+    s.tasks = [
+      s.normalizeTask({ id: "a", title: "Pagar boleto", date: t0, bucket: "Hoje" }),
+      s.normalizeTask({ id: "b", title: "Ligar para o banco", date: tm2, bucket: "Trabalho" }),
+      s.normalizeTask({ id: "c", title: "Academia", date: t0, repeat: "daily", bucket: "Casa" }),
+      s.normalizeTask({ id: "d", title: "Já feita", date: t0, done: true, completedAt: Date.now() }),
+      s.normalizeTask({ id: "e", title: "Semana que vem", date: isoOffset(5) })
+    ];
+    s.save();
+    s.studiesState.tasks = [{ id: "st", title: "Contratos administrativos", subject: "", date: t0, done: false, createdAt: 1, stages: { conhecimento: [{ text: "Ler", done: false }], reconhecimento: [{ text: "Resumo", done: false }], solidificacao: [] } }];
+    s.studiesState.reviewTopics = [{ id: "rt", subject: "Penal", title: "Teoria do crime", studyDate: tm2, reviews: [{ stage: "R1", dayOffset: 1, dueDate: isoOffset(-1), done: false }] }];
+    s.saveStudies();
+    doc.querySelector('.nav-item[data-view="today"]').click();
+    const btn = doc.querySelector("#closeDayBtn");
+    assert.ok(!btn.classList.contains("hidden"));
+    assert.match(btn.textContent, /5 pendentes/);
+    btn.click();
+    const rows = () => Array.from(doc.querySelectorAll("#closeDayList [data-cd-item]"));
+    assert.deepEqual(rows().map((r) => r.dataset.cdItem.split(":")[0]).sort(), ["review", "study", "task", "task", "task"]);
+    assert.match(doc.querySelector("#closeDaySummary").textContent, /1 tarefa concluída/);
+    const row = (id) => rows().find((r) => r.dataset.cdItem.endsWith(":" + id));
+
+    // Amanhã: data muda e a lista "Hoje" vira "Esta Semana".
+    row("a").querySelector('[data-cd="tomorrow"]').click();
+    const a = s.tasks.find((t) => t.id === "a");
+    assert.equal(a.date, t1);
+    assert.equal(a.bucket, "Esta Semana");
+    // Repetida: "Pular" vai para a próxima vez.
+    row("c").querySelector('[data-cd="skip"]').click();
+    assert.equal(s.tasks.find((t) => t.id === "c").date, t1);
+    // Sem data.
+    row("b").querySelector('[data-cd="nodate"]').click();
+    assert.equal(s.tasks.find((t) => t.id === "b").date, "");
+    // O resto (estudo e revisão) vai todo para amanhã.
+    assert.equal(rows().length, 2);
+    doc.querySelector("#closeDayBackdrop [data-cd-all]").click();
+    assert.equal(s.studiesState.tasks[0].date, t1);
+    assert.equal(s.studiesState.reviewTopics[0].reviews[0].dueDate, t1);
+    assert.equal(rows().length, 0);
+    assert.match(doc.querySelector("#closeDaySummary").textContent, /Nada pendente/);
+    assert.equal(s.tasks.find((t) => t.id === "e").date, isoOffset(5), "o que é de outro dia não mexe");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Busca geral: acha tarefas, estudos (pela tese), gastos e Beleza, abre o item e não lê as senhas", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    s.tasks = [s.normalizeTask({ id: "a", title: "Renovar passaporte", date: isoOffset(3), bucket: "Casa" })];
+    s.save();
+    s.studiesState.tasks = [{ id: "j", kind: "juris", jurisId: "jx", title: "STF · Súmula Vinculante 13", subject: "", date: "", done: false, createdAt: 1, stages: { conhecimento: [{ text: "Ler", done: false }], reconhecimento: [], solidificacao: [] } }];
+    s.studyLibState.jurisprudence.push({ id: "jx", court: "STF", type: "Súmula vinculante", reference: "Súmula Vinculante 13", thesis: "Vedação ao nepotismo", keywords: [] });
+    s.saveStudies();
+    s.financeActiveMonth().variable.push({ id: "g1", name: "Passagem de ônibus", value: 5, paid: false, category: "" });
+    s.saveFinance();
+    s.beautyState.products.push({ id: "p1", name: "Protetor solar passa fácil", brand: "X", category: "Outro", active: "" });
+    s.saveBeauty();
+
+    doc.dispatchEvent(new app.window.KeyboardEvent("keydown", { key: "/", bubbles: true }));
+    const backdrop = doc.querySelector("#globalSearchBackdrop");
+    assert.ok(backdrop && !backdrop.classList.contains("hidden"), "atalho / abre a busca");
+    const input = doc.querySelector("#globalSearchInput");
+    input.value = "pass";
+    input.dispatchEvent(new app.window.Event("input", { bubbles: true }));
+    const groups = Array.from(doc.querySelectorAll(".gs-group h3"), (h) => h.textContent.replace(/\s*\d+$/, "").trim());
+    assert.deepEqual(groups, ["Tarefas", "Finanças", "Beleza"]);
+
+    input.value = "nepotismo";
+    input.dispatchEvent(new app.window.Event("input", { bubbles: true }));
+    assert.match(doc.querySelector("#globalSearchResults").textContent, /Súmula Vinculante 13/);
+    doc.querySelector("#globalSearchResults [data-gs]").click();
+    assert.ok(backdrop.classList.contains("hidden"));
+    assert.equal(s.currentView, "studies");
+    assert.ok(!doc.querySelector("#jurisBackdrop").classList.contains("hidden"), "abre o julgado");
+    doc.querySelector("#jurisClose").click();
+
+    doc.querySelector("#globalSearchBtn").click();
+    input.value = "passaporte";
+    input.dispatchEvent(new app.window.Event("input", { bubbles: true }));
+    input.dispatchEvent(new app.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    assert.ok(!doc.querySelector("#modalBackdrop").classList.contains("hidden"), "Enter abre a tarefa");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});

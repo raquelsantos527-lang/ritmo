@@ -68,7 +68,10 @@
             <p class="eyebrow" id="dateLabel"></p>
             <h1 id="pageTitle">Seu foco de hoje</h1>
           </div>
-          <button class="primary-button new-task-trigger">+ Nova tarefa</button>
+          <div class="topbar-actions">
+            <button type="button" class="topbar-search" id="globalSearchBtn" title="Buscar em tudo (atalho: /)"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Buscar</span></button>
+            <button class="primary-button new-task-trigger">+ Nova tarefa</button>
+          </div>
         </header>
 
         <section class="focus-card" id="focusCard">
@@ -76,6 +79,7 @@
             <span class="focus-label">RITMO DO DIA</span>
             <h2><span id="completedToday">0</span> de <span id="plannedToday">0</span> tarefas concluídas</h2>
             <p id="encouragement">Escolha uma tarefa importante e comece com poucos minutos.</p>
+            <button type="button" class="close-day-btn hidden" id="closeDayBtn">🌙 Fechar o dia</button>
           </div>
           <div class="progress-ring" id="progressRing" aria-label="Progresso de hoje"><span id="progressPercent">0%</span></div>
         </section>
