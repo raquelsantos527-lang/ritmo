@@ -26,7 +26,7 @@ const EXPOSE = `
   get stateHydrated() { return stateHydrated; },
   get financeUnlockedMonthKey() { return financeUnlockedMonthKey; },
   set financeActiveMonthIndex(v) { financeActiveMonthIndex = v; },
-  createStudyPlan, replanStudyPlan, studyPlanStatus, studyPlanFor, renderStudies, get studyLibState() { return studyLibState; }, financePerDay, renderFinanceSummary, buildMorningSummaryReminders, set userPreferences(v) { userPreferences = v; }, get userPreferences() { return userPreferences; }, exportAllData, beautyShoppingToggle, beautyPriceInfo, renderBeauty, save, saveFinance, saveStudies, saveBeauty, render, renderFinance,
+  createStudyPlan, replanStudyPlan, studyPlanStatus, studyPlanFor, renderStudies, get studyLibState() { return studyLibState; }, financePerDay, renderFinanceSummary, parseMoney, moneyInputDisplay, buildMorningSummaryReminders, set userPreferences(v) { userPreferences = v; }, get userPreferences() { return userPreferences; }, exportAllData, beautyShoppingToggle, beautyPriceInfo, renderBeauty, save, saveFinance, saveStudies, saveBeauty, render, renderFinance,
   isMonthEditable, financeActiveMonth, latestFinanceMonthKey,
   mergeValue, itemIdentity, stableStringify, loadSyncBase, pendingDocs,
   reviewsForView, addEditalPack, EDITAL_PACKS, studyTrail, studySubjectGroups, get studiesTab() { return studiesTab; }, setStudiesTab, get calSelectedDate() { return calSelectedDate; }, set calSelectedDate(v) { calSelectedDate = v; },

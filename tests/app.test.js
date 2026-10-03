@@ -1377,3 +1377,27 @@ test("Busca geral: acha tarefas, estudos (pela tese), gastos e Beleza, abre o it
     app.close();
   }
 });
+
+test("Finanças: valores digitados não são arredondados (ponto ou vírgula, gastos e investimentos)", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const cases = { "12,90": 12.9, "12.90": 12.9, "23.5": 23.5, "1.500": 1500, "1.500,75": 1500.75, "1,234.56": 1234.56,
+      "R$ 1.234,56": 1234.56, "0,5": 0.5, "100": 100, "1.234.567": 1234567, "": 0 };
+    for (const [text, value] of Object.entries(cases)) assert.equal(s.parseMoney(text), value, text);
+    assert.equal(s.moneyInputDisplay(1500.5), "1.500,50");
+
+    app.document.querySelector('.nav-item[data-view="finance"]').click();
+    await wait(20);
+    const field = app.document.querySelector("#investGrid .invest-num");
+    assert.equal(field.type, "text");
+    field.value = "1.250,75";
+    field.dispatchEvent(new app.window.Event("input"));
+    assert.equal(s.financeState.investments.emergency.saved, 1250.75);
+    field.dispatchEvent(new app.window.Event("blur"));
+    assert.equal(field.value, "1.250,75");
+  } finally {
+    app.close();
+  }
+});

@@ -377,17 +377,19 @@ function renderFinanceChart() {
   document.getElementById("donutTotalLabel").textContent = formatMoney(t.total).replace(/^R\$\s*/, "");
 }
 function numberField(value, cls, cb) {
+  // Campo de texto, não "number": o numérico lia "1.500" como 1,5 e recusava
+  // a vírgula. O valor passa pelo mesmo leitor dos gastos (parseMoney).
   const input = document.createElement("input");
-  input.type = "number";
+  input.type = "text";
   input.inputMode = "decimal";
   input.className = "invest-num " + cls;
-  input.value = value || "";
-  input.placeholder = "0";
+  input.value = moneyInputDisplay(value);
+  input.placeholder = "0,00";
   // Só atualiza o estado e salva (com debounce). NÃO redesenha o cartão aqui:
   // redesenhar durante a digitação destruía o próprio campo em foco, fazendo
   // os números "sumirem" a cada tecla.
-  input.addEventListener("input", () => { cb(parseFloat(input.value) || 0); saveFinanceSoon(); });
-  input.addEventListener("blur", () => saveFinanceSoon());
+  input.addEventListener("input", () => { cb(parseMoney(input.value)); saveFinanceSoon(); });
+  input.addEventListener("blur", () => { input.value = moneyInputDisplay(parseMoney(input.value)); saveFinanceSoon(); });
   return input;
 }
 

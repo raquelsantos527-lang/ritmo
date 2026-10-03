@@ -2943,10 +2943,20 @@ function isMonthEditable(m) {
   if (m && financeUnlockedMonthKey && m.key === financeUnlockedMonthKey) return true;
   return latest ? m.key === latest : true;
 }
+// Aceita "1.234,56", "1234,56", "12.90" e "1,234.56". O teclado numérico do
+// celular muitas vezes só tem ponto: um único ponto seguido de 1 ou 2 dígitos
+// é o separador dos centavos ("12.90" = 12,90); com 3 dígitos é milhar ("1.500").
 function parseMoney(text) {
   if (text == null) return 0;
-  const digits = String(text).replace(/[^\d,.-]/g, "").replace(/\./g, "").replace(",", ".");
-  const v = parseFloat(digits);
+  const s = String(text).replace(/[^\d,.-]/g, "");
+  const lastComma = s.lastIndexOf(",");
+  const lastDot = s.lastIndexOf(".");
+  let sep = -1;
+  if (lastComma >= 0 && lastDot >= 0) sep = Math.max(lastComma, lastDot);
+  else if (lastComma >= 0 && s.indexOf(",") === lastComma) sep = lastComma;
+  else if (lastDot >= 0 && s.indexOf(".") === lastDot && /\.\d{1,2}$/.test(s)) sep = lastDot;
+  const digits = (str) => str.replace(/[.,]/g, "");
+  const v = parseFloat(sep >= 0 ? digits(s.slice(0, sep)) + "." + digits(s.slice(sep + 1)) : digits(s));
   return isNaN(v) ? 0 : Math.round(v * 100) / 100;
 }
 function formatMoney(value) {
@@ -2955,7 +2965,7 @@ function formatMoney(value) {
 }
 function moneyInputDisplay(value) {
   if (value == null || value === 0) return "";
-  return formatMoney(value).replace("R$ ", "");
+  return formatMoney(value).replace(/^R\$\s*/, "");
 }
 function sumEntries(entries) {
   return (entries || []).reduce((acc, e) => acc + (Number(e.value) || 0), 0);
@@ -6852,17 +6862,19 @@ function renderFinanceChart() {
   document.getElementById("donutTotalLabel").textContent = formatMoney(t.total).replace(/^R\$\s*/, "");
 }
 function numberField(value, cls, cb) {
+  // Campo de texto, não "number": o numérico lia "1.500" como 1,5 e recusava
+  // a vírgula. O valor passa pelo mesmo leitor dos gastos (parseMoney).
   const input = document.createElement("input");
-  input.type = "number";
+  input.type = "text";
   input.inputMode = "decimal";
   input.className = "invest-num " + cls;
-  input.value = value || "";
-  input.placeholder = "0";
+  input.value = moneyInputDisplay(value);
+  input.placeholder = "0,00";
   // Só atualiza o estado e salva (com debounce). NÃO redesenha o cartão aqui:
   // redesenhar durante a digitação destruía o próprio campo em foco, fazendo
   // os números "sumirem" a cada tecla.
-  input.addEventListener("input", () => { cb(parseFloat(input.value) || 0); saveFinanceSoon(); });
-  input.addEventListener("blur", () => saveFinanceSoon());
+  input.addEventListener("input", () => { cb(parseMoney(input.value)); saveFinanceSoon(); });
+  input.addEventListener("blur", () => { input.value = moneyInputDisplay(parseMoney(input.value)); saveFinanceSoon(); });
   return input;
 }
 
