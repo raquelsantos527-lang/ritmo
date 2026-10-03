@@ -147,7 +147,7 @@ function renderRoutineToday(container) {
     // Tarefas e estudo marcados neste bloco, na ordem do horário.
     blockTasks.map((task) => ({ task })).concat(blockPieces.map((piece) => ({ piece })))
       .sort(routineMixedSort)
-      .forEach((e) => { if (e.task) body.appendChild(buildTaskNode(e.task)); else body.insertAdjacentHTML("beforeend", studyPieceHtml(e.piece)); });
+      .forEach((e) => { if (e.task) body.appendChild(buildTaskNode(e.task)); else body.insertAdjacentHTML("beforeend", studyPieceHtml(e.piece, { moveTo: blocks })); });
     if (!total) body.insertAdjacentHTML("beforeend", `<p class="rt-empty">Nada neste bloco hoje.</p>`);
     timeline.appendChild(el);
   });
@@ -188,7 +188,7 @@ function routineStudyPanel(pieces = []) {
   const body = panel.querySelector(".rt-study-body");
   // Itens de outros assuntos trazidos para hoje, ainda sem bloco.
   const brought = pieces.filter((p) => p.kind === "item" && !p.slot && p.task.date !== today());
-  if (brought.length) body.insertAdjacentHTML("beforeend", `<div class="sp-list">${brought.map((p) => studyPieceHtml(p)).join("")}</div>`);
+  if (brought.length) body.insertAdjacentHTML("beforeend", `<div class="sp-list">${brought.map((p) => studyPieceHtml(p, { moveTo: routineBlocksFor(today()) })).join("")}</div>`);
   renderStudiesList(body);
   renderReviewsList(body);
   if (!body.children.length) body.innerHTML = `<p class="rt-empty">Nada de estudo marcado para hoje.</p>`;
