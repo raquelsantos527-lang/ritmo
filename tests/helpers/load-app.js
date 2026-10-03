@@ -116,6 +116,21 @@ async function loadApp({ cloud = new Map(), storage = {}, url = "http://localhos
   if (!window.crypto || !window.crypto.subtle) Object.defineProperty(window, "crypto", { value: require("crypto").webcrypto });
   window.structuredClone = window.structuredClone || structuredClone;
 
+  // Temporizadores do app ficam anotados para serem cancelados no close():
+  // sem isso, um salvamento atrasado podia disparar depois do fim do teste,
+  // com a janela já fechada ("localStorage is not defined"), e derrubar a
+  // rodada inteira de forma intermitente.
+  const timers = new Set();
+  const { setTimeout: st, setInterval: si, clearTimeout: ct, clearInterval: ci } = window;
+  window.setTimeout = (fn, ms, ...args) => {
+    const id = st.call(window, (...a) => { timers.delete(id); if (typeof fn === "function") fn(...a); }, ms, ...args);
+    timers.add(id);
+    return id;
+  };
+  window.setInterval = (fn, ms, ...args) => { const id = si.call(window, fn, ms, ...args); timers.add(id); return id; };
+  window.clearTimeout = (id) => { timers.delete(id); ct.call(window, id); };
+  window.clearInterval = (id) => { timers.delete(id); ci.call(window, id); };
+
   const fb = fakeFirebase(cloud);
   window.__fbModular = fb;
   window.__fbReady = Promise.resolve();
@@ -140,7 +155,11 @@ async function loadApp({ cloud = new Map(), storage = {}, url = "http://localhos
       }
       return out;
     },
-    close() { window.close(); }
+    close() {
+      timers.forEach((id) => { ct.call(window, id); ci.call(window, id); });
+      timers.clear();
+      window.close();
+    }
   };
 }
 
