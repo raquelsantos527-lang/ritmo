@@ -1,5 +1,5 @@
 // ==================== Estudos · Tela ====================
-// Quatro abas: Hoje (estudar), Atividades (organizar assuntos e julgados),
+// Cinco abas: Hoje (estudar), Cronograma (3 h por dia, 16-estudos-cronograma.js), Atividades (organizar assuntos e julgados),
 // Provas (provas, progresso por matéria e editais) e Caderno (consultar teses,
 // erros e notas soltas). Os nomes antigos das abas ainda funcionam em
 // setStudiesTab (atalhos do ícone, botões antigos).
@@ -47,10 +47,12 @@ function renderStudies() {
   updateReviewTabBadge();
   $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === studiesTab));
   $("#studiesPanelToday")?.classList.toggle("hidden", studiesTab !== "today");
+  $("#studiesPanelSchedule")?.classList.toggle("hidden", studiesTab !== "schedule");
   $("#studiesPanelActivities")?.classList.toggle("hidden", studiesTab !== "activities");
   $("#studiesPanelExams")?.classList.toggle("hidden", studiesTab !== "exams");
   $("#studiesPanelNotebook")?.classList.toggle("hidden", studiesTab !== "notebook");
   if (studiesTab === "today") return renderStudiesToday();
+  if (studiesTab === "schedule") return renderStudySchedule();
   if (studiesTab === "exams") return renderExamsTab();
   if (studiesTab === "notebook") return renderNotebook();
   renderActivities();
@@ -375,7 +377,7 @@ function addQuickStudyTask() {
 function setStudiesTab(tab, sub) {
   const alias = STUDIES_TAB_ALIASES[tab];
   if (alias) { tab = alias[0]; sub = sub || alias[1]; }
-  studiesTab = ["today", "activities", "exams", "notebook"].includes(tab) ? tab : "today";
+  studiesTab = ["today", "schedule", "activities", "exams", "notebook"].includes(tab) ? tab : "today";
   if (sub && studiesTab === "exams") examsSub = sub;
   if (sub && studiesTab === "notebook") notebookSub = sub;
   renderStudies();

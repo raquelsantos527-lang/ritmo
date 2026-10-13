@@ -31,6 +31,7 @@ const EXPOSE = `
   mergeValue, itemIdentity, stableStringify, loadSyncBase, pendingDocs,
   reviewsForView, addEditalPack, EDITAL_PACKS, studyTrail, studySubjectGroups, get studiesTab() { return studiesTab; }, setStudiesTab, get calSelectedDate() { return calSelectedDate; }, set calSelectedDate(v) { calSelectedDate = v; },
   SYNCED_DOC_IDS, BACKUP_SECTIONS, STATE_ROW_ID, FINANCE_ROW_ID,
+  createStudySchedule, scheduleDayBlocks, schedulePhases, replanStudySchedule, addDaysIso,
   routineBlocksFor, resolveTaskSlot, reorderTaskInList, reorderRoutineTask, reorderRoutineStep, planTaskTo, studyExamLabel, moveStudyPiece, setStudyPieceWhen, openStudiesModal, suggestTaskSlot, openTaskModal, normalizeTask, today
 `;
 

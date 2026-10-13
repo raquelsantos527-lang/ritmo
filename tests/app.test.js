@@ -1250,7 +1250,7 @@ test("Recomeçar Estudos do zero: confirma duas vezes e apaga assuntos, julgados
     await app.login("A");
     const s = app.state;
     const doc = app.document;
-    s.addEditalPack("pack-anpd-2025-base");
+    s.addEditalPack("pack-anpd-2027-simulado");
     s.studiesState.tasks.push({ id: "x", title: "Algo", subject: "", date: "", done: false, createdAt: 1, stages: { conhecimento: [], reconhecimento: [], solidificacao: [] } });
     s.studiesState.notes.push({ id: "n", subject: "", text: "nota", updatedAt: 1 });
     s.studyLibState.exams.push({ id: "e", status: "realizada", kind: "Simulado", name: "Simulado 1", total: 10, correct: 5, wrong: 5, subjects: [] });
@@ -1397,6 +1397,74 @@ test("Finanças: valores digitados não são arredondados (ponto ou vírgula, ga
     assert.equal(s.financeState.investments.emergency.saved, 1250.75);
     field.dispatchEvent(new app.window.Event("blur"));
     assert.equal(field.value, "1.250,75");
+  } finally {
+    app.close();
+  }
+});
+
+test("Cronograma: Transpetro + ANPD simulada em 3 blocos por dia, com assuntos datados, Hoje, replanejar e desfazer", async () => {
+  const cloud = new Map();
+  const app = await loadApp({ cloud });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    if (s.today() > "2026-11-20") return; // os editais prontos têm datas fixas
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("schedule");
+    const panel = doc.querySelector("#studiesPanelSchedule");
+    assert.ok(!panel.classList.contains("hidden"));
+    panel.querySelector("[data-cr-create]").click();
+
+    const sched = s.studiesState.schedule;
+    assert.ok(sched, "cronograma criado");
+    const tp = s.EDITAL_PACKS.find((p) => p.id === "pack-transpetro-2026-advocacia");
+    const an = s.EDITAL_PACKS.find((p) => p.id === "pack-anpd-2027-simulado");
+    assert.equal(s.studiesState.tasks.length, tp.topics.length + an.topics.length, "cada tema vira um assunto");
+    assert.equal(s.studyLibState.exams.length, 2, "as duas provas entram em Provas");
+    assert.equal(s.studiesState.studyPlans.length, 2);
+    const tpTasks = s.studiesState.tasks.filter((t) => t.planId === sched.tracks[0].planId);
+    const anTasks = s.studiesState.tasks.filter((t) => t.planId === sched.tracks[1].planId);
+    assert.ok(tpTasks.filter((t) => t.date).every((t) => t.date < "2026-11-29"), "Transpetro antes da reta final");
+    const high = new Set(tp.topics.filter((t) => t[2] === "alta").map((t) => t[1]));
+    assert.ok(tpTasks.filter((t) => high.has(t.title)).every((t) => t.date), "prioridade alta tem data");
+    assert.ok(anTasks.every((t) => t.date && t.date < "2027-03-14"), "ANPD toda com data, antes da prova");
+
+    assert.equal(s.scheduleDayBlocks(s.today()).length, 3);
+    assert.equal(s.scheduleDayBlocks("2026-12-06").length, 0, "dia da prova sem blocos");
+    const jan = s.scheduleDayBlocks("2027-01-12");
+    assert.equal(jan.length, 3);
+    assert.ok(jan.every((b) => b.track === "an" || b.track === "rv"), "depois da Transpetro, só ANPD");
+    assert.ok(s.scheduleDayBlocks("2026-12-02").some((b) => /Simulado/.test(b.title)), "simulado na reta final");
+
+    panel.querySelector('[data-cr-block$="|1"]').click();
+    assert.deepEqual(Array.from(s.studiesState.schedule.done[s.today()]), [1]);
+    assert.equal(panel.querySelector(".cr-block").classList.contains("done"), true);
+
+    panel.querySelector('[data-cr-view="week"]').click();
+    assert.equal(panel.querySelectorAll(".cr-week tbody tr").length, 7);
+    panel.querySelector('[data-cr-view="phases"]').click();
+    assert.ok(panel.textContent.includes("Prova ANPD"));
+
+    s.setStudiesTab("today");
+    assert.ok(doc.querySelector("#studiesPanelToday .cr-today"), "cartão do cronograma em Hoje");
+
+    await wait(50);
+    assert.equal(cloud.get("users/A/ritmo_state/4").data.schedule.tracks.length, 2, "vai para a nuvem");
+
+    // Tema atrasado volta para hoje em diante.
+    const late = tpTasks.filter((t) => t.date).sort((a, b) => a.date.localeCompare(b.date))[0];
+    late.date = s.addDaysIso(s.today(), -1);
+    assert.ok(s.replanStudySchedule() > 0);
+    assert.ok(late.date >= s.today());
+
+    s.setStudiesTab("schedule");
+    app.window.confirm = () => true;
+    panel.querySelector("[data-cr-remove]").click();
+    assert.equal(s.studiesState.schedule, null);
+    assert.equal(s.studiesState.tasks.length, 0, "assuntos pendentes saem");
+    assert.equal(s.studiesState.studyPlans.length, 0);
+    assert.deepEqual(app.errors, []);
   } finally {
     app.close();
   }

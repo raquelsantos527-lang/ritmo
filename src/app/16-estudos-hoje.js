@@ -178,6 +178,7 @@ function renderStudiesToday() {
       </div>
     </div>
     ${examsHtml}
+    ${scheduleTodayCardHtml()}
     <div class="hj-grid">
       <section class="hj-card">
         <div class="hj-card-head"><h3>🔁 Revisões</h3><span>${reviews.length ? reviews.length + (reviews.length === 1 ? " para hoje" : " para hoje") : ""}</span></div>

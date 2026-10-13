@@ -152,6 +152,7 @@ function defaultStudiesState() {
     editalActiveId: "",
     reviewTopics: [],
     studyPlans: [],
+    schedule: null,
     reviewReminderTime: "08:00"
   };
 }
@@ -247,8 +248,11 @@ function normalizeStudies(raw) {
       weekdays: (Array.isArray(p && p.weekdays) ? p.weekdays : [1, 2, 3, 4, 5, 6]).map(Number).filter((d) => d >= 0 && d <= 6),
       reserve: Boolean(p && p.reserve),
       includeLow: p && p.includeLow === false ? false : true,
+      // Plano criado pelo cronograma (16-estudos-cronograma.js).
+      scheduleId: String((p && p.scheduleId) || ""),
       createdAt: Number((p && p.createdAt) || Date.now())
     })).filter((p) => p.examId),
+    schedule: normalizeStudySchedule(raw.schedule),
     // Horário do aviso diário das revisões ("" = desligado). Contas antigas,
     // sem o campo, começam com 08:00.
     reviewReminderTime: raw.reviewReminderTime === undefined ? "08:00"

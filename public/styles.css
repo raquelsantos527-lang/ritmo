@@ -2504,3 +2504,79 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
   .studies-tab { font-size: 11.5px; padding: 8px 2px; white-space: nowrap; }
   .studies-quick-add select { max-width: 30%; padding: 0 4px; }
 }
+
+/* Cronograma de estudos (3 blocos de 1 h por dia) */
+#studiesPanelSchedule, .cr-today { --cr-tp: #0f8f86; --cr-an: #7c4dcc; --cr-an-soft: #f0e9fb; --cr-rv: #c2410c; --cr-rv-soft: #fdeee4; }
+.cr-exams { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.cr-exam { background: #fff; border: 1px solid #f3e3c3; border-left: 4px solid var(--cr-tp); border-radius: 14px; padding: 12px 14px; display: grid; gap: 5px; min-width: 0; }
+.cr-exam.t-an { border-left-color: var(--cr-an); }
+.cr-exam small { color: #8a87a0; font-size: 12px; }
+.cr-exam-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.cr-exam-top strong { font: 700 17px "Fraunces", serif; color: #1d1b2e; }
+.cr-exam-top b { font-variant-numeric: tabular-nums; color: #1d1b2e; }
+.cr-sim { background: var(--cr-an-soft); color: var(--cr-an); border-radius: 999px; padding: 1px 7px; font-weight: 700; font-size: 11px; }
+.cr-views { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+.cr-views button { border: 1px solid #f0cf91; background: #fff; color: #8a6d3b; border-radius: 999px; padding: 6px 14px; font: 700 12.5px "DM Sans", sans-serif; cursor: pointer; }
+.cr-views button[aria-selected="true"] { background: #f59e0b; border-color: #f59e0b; color: #fff; }
+.cr-daynav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cr-daynav h3 { margin: 0; font: 700 16px "Fraunces", serif; color: #1d1b2e; flex: 1 1 auto; text-align: center; }
+.cr-hours { font-size: 12px; color: #8a87a0; font-variant-numeric: tabular-nums; }
+.cr-blocks { display: grid; gap: 8px; }
+.cr-block { display: grid; grid-template-columns: 56px 1fr auto; gap: 12px; align-items: start; border: 1px solid #f1e6d2; border-left: 4px solid var(--cr-tp); border-radius: 12px; padding: 10px 12px; background: #fff; }
+.cr-block.t-an { border-left-color: var(--cr-an); }
+.cr-block.t-rv { border-left-color: var(--cr-rv); }
+.cr-slot { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #8a87a0; font-weight: 700; display: grid; }
+.cr-slot b { font: 600 20px "Fraunces", serif; color: #1d1b2e; letter-spacing: 0; }
+.cr-slot small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.cr-body { display: grid; gap: 3px; min-width: 0; justify-items: start; }
+.cr-mat { font-size: 12px; font-weight: 700; color: var(--cr-tp); }
+.t-an .cr-mat { color: var(--cr-an); }
+.t-rv .cr-mat { color: var(--cr-rv); }
+.cr-body strong { font-weight: 600; color: #1d1b2e; overflow-wrap: anywhere; }
+.cr-check { width: 30px; height: 30px; border-radius: 9px; border: 2px solid #e8dcc5; background: #fff; color: transparent; font-weight: 800; cursor: pointer; }
+.cr-check[aria-pressed="true"] { background: #5a9e78; border-color: #5a9e78; color: #fff; }
+.cr-check:focus-visible, .cr-views button:focus-visible { outline: 2px solid #f59e0b; outline-offset: 2px; }
+.cr-block.done strong { text-decoration: line-through; color: #8a87a0; }
+.cr-note { margin: 0; font-size: 12px; color: #8a87a0; }
+.cr-examday { margin: 0; padding: 12px; border-radius: 12px; background: var(--cr-rv-soft); color: #7c2d12; font-weight: 600; }
+.cr-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: #8a87a0; }
+.cr-legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--cr-tp); }
+.cr-legend .t-an::before { background: var(--cr-an); }
+.cr-legend .t-rv::before { background: var(--cr-rv); }
+.cr-week { overflow-x: auto; }
+.cr-week table { border-collapse: collapse; width: 100%; min-width: 600px; font-size: 12.5px; }
+.cr-week th, .cr-week td { padding: 8px; text-align: left; vertical-align: top; border-bottom: 1px solid #f3ead8; }
+.cr-week thead th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #8a87a0; }
+.cr-week tbody th { white-space: nowrap; font-weight: 700; color: #1d1b2e; }
+.cr-week tr.today { background: #fffbeb; }
+.cr-cell { border-left: 3px solid var(--cr-tp); padding-left: 7px; color: #3b3850; }
+.cr-cell.t-an { border-color: var(--cr-an); }
+.cr-cell.t-rv { border-color: var(--cr-rv); }
+.cr-phases { display: grid; gap: 8px; }
+.cr-phase { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 10px 12px; border: 1px solid #f1e6d2; border-radius: 12px; }
+.cr-phase.now { border-color: #f59e0b; background: #fffbeb; }
+.cr-phase > div { display: grid; gap: 5px; min-width: 0; }
+.cr-phase strong { font: 600 15px "Fraunces", serif; color: #1d1b2e; }
+.cr-phase p { margin: 0; font-size: 12.5px; color: #6b6880; }
+.cr-when { font-size: 12px; font-weight: 700; color: #8a87a0; font-variant-numeric: tabular-nums; }
+.cr-split { display: flex; height: 8px; border-radius: 4px; overflow: hidden; }
+.cr-split i { display: block; height: 100%; background: var(--cr-tp); }
+.cr-split i.t-an { background: var(--cr-an); }
+.cr-split i.t-rv { background: var(--cr-rv); }
+.cr-milestone { display: flex; align-items: center; gap: 10px; font-weight: 700; color: #1d1b2e; padding: 2px 12px; }
+.cr-milestone i { width: 11px; height: 11px; transform: rotate(45deg); background: var(--cr-tp); }
+.cr-milestone.t-an i { background: var(--cr-an); }
+.cr-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.cr-intro-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; color: #4b4763; font-size: 13px; }
+.cr-today { margin-bottom: 12px; }
+.cr-today-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; color: #3b3850; }
+.cr-today-list b { color: var(--cr-tp); }
+.cr-today-list .t-an b { color: var(--cr-an); }
+.cr-today-list .t-rv b { color: var(--cr-rv); }
+.cr-today-list .done { text-decoration: line-through; color: #8a87a0; }
+@media (max-width: 520px) {
+  .cr-block { grid-template-columns: 1fr auto; }
+  .cr-slot { grid-column: 1 / -1; display: flex; gap: 6px; align-items: baseline; }
+  .cr-slot b { font-size: 16px; }
+  .cr-phase { grid-template-columns: 1fr; }
+}

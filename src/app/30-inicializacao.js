@@ -3,6 +3,7 @@ initYourDay();
 initRoutineToday();
 initTaskSlotPicker();
 initStudyPlan();
+initStudySchedule();
 initStudiesByExam();
 initCloseDay();
 initGlobalSearch();

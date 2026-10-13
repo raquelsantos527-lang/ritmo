@@ -124,6 +124,20 @@ function studyPlanExamHtml(exam) {
       : `<div class="exam-plan muted">Ligue um edital a esta prova (em Editar) para montar um plano de estudos até a data.</div>`;
   }
   const s = studyPlanStatus(plan);
+  if (plan.scheduleId) {
+    return `
+    <div class="exam-plan">
+      <div class="exam-plan-line">
+        <span>🗓 Cronograma: <b>${s.done}/${s.total}</b> assuntos</span>
+        <span class="exam-plan-state ${s.behind ? "behind" : "ok"}">${s.behind ? plural(s.behind, "tópico atrasado", "tópicos atrasados") : "em dia"}</span>
+      </div>
+      <div class="exam-plan-bar"><span style="width:${s.total ? Math.round((s.done / s.total) * 100) : 0}%"></span></div>
+      <div class="exam-plan-actions">
+        <button type="button" class="exam-link" data-exam="plan-tasks">Ver assuntos</button>
+        <button type="button" class="secondary-button" data-exam="plan-schedule">Abrir cronograma</button>
+      </div>
+    </div>`;
+  }
   const pct = s.total ? Math.round((s.done / s.total) * 100) : 0;
   return `
     <div class="exam-plan">
@@ -202,6 +216,8 @@ function handleStudyPlanExamAction(action, exam) {
   const plan = studyPlanFor(exam.id);
   if (action === "plan") return openStudyPlanModal(exam);
   if (!plan) return;
+  if (action === "plan-schedule") return setStudiesTab("schedule");
+  if (plan.scheduleId && action !== "plan-tasks") return setStudiesTab("schedule");
   if (action === "plan-tasks") { actFilters.exam = exam.id; return setStudiesTab("activities"); }
   if (action === "plan-redo") {
     try {

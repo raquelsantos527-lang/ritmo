@@ -1,8 +1,8 @@
 // ==================== Estudos · Editais prontos ====================
-// Conteúdo programático dos editais que a usuária mandou (Transpetro 2026 e o
-// PSS 2025 da ANPD; o do TCE-SP saiu em out/2026), já separado por matéria e
-// com a prioridade de cada tema. Entram como um edital salvo comum (Provas ›
-// Editais) e,
+// Conteúdo programático dos editais: Transpetro 2026 (o que a usuária mandou)
+// e ANPD 2027, simulado a partir do PSS 2025 (o do TCE-SP saiu em out/2026),
+// já separados por matéria e com a prioridade de cada tema. Entram como um
+// edital salvo comum (Provas › Editais) e,
 // quando há data, como prova agendada ligada a ele. A prioridade é uma
 // estimativa pelo peso no edital e pelo histórico da banca.
 const EDITAL_PACKS = [
@@ -76,36 +76,48 @@ const EDITAL_PACKS = [
     ]
   },
   {
-    id: "pack-anpd-2025-base",
+    id: "pack-anpd-2027-simulado",
     short: "ANPD",
-    examName: "ANPD · base de estudo (edital do PSS 2025)",
-    banca: "IADES",
-    exam: null,
-    summary: "Base para o concurso previsto: edital do Processo Seletivo Simplificado 1/2025 (IADES). 50 questões: Português e Redação Oficial (8), Legislação Administrativa (8), Cidadania (4) e Conhecimentos Específicos (30, peso 2). O edital do concurso pode trazer outro conteúdo.",
+    examName: "ANPD 2027 · Especialista em Regulação (edital simulado)",
+    banca: "Cebraspe (simulado)",
+    exam: { name: "ANPD · Especialista (simulado)", board: "Cebraspe (simulado)", date: "2027-03-14", time: "", place: "" },
+    summary: "Edital simulado em out/2026, a partir do PSS 2025 (IADES), da transformação da ANPD em agência reguladora e dos editais recentes de agências federais. Formato estimado: 120 itens certo/errado (50 de conhecimentos gerais e 70 de específicos) e uma discursiva. Banca e data são palpites: troque quando o edital real sair.",
     topics: [
-      ["Proteção de Dados (LGPD)", "LGPD: conceitos, princípios e hipóteses legais de tratamento", "alta", "Núcleo dos conhecimentos específicos."],
-      ["Proteção de Dados (LGPD)", "Direitos dos titulares e obrigações de controladores e operadores", "alta", ""],
-      ["Proteção de Dados (LGPD)", "Encarregado, governança de privacidade e RIPD", "alta", ""],
-      ["Proteção de Dados (LGPD)", "Incidentes de segurança e comunicação à ANPD e aos titulares", "alta", ""],
-      ["Proteção de Dados (LGPD)", "Transferência internacional de dados e cláusulas-padrão", "alta", ""],
-      ["Proteção de Dados (LGPD)", "Tratamento de dados pelo Poder Público", "alta", ""],
-      ["Proteção de Dados (LGPD)", "Sanções, dosimetria e processo fiscalizatório e sancionador da ANPD", "alta", ""],
-      ["Proteção de Dados (LGPD)", "Competências da ANPD, resoluções e guias orientativos", "alta", ""],
-      ["Proteção de Dados (LGPD)", "Agentes de tratamento de pequeno porte", "media", ""],
-      ["Proteção de Dados (LGPD)", "Marco Civil da Internet, LAI e CDC na interface com a LGPD", "media", ""],
-      ["Regulação", "Teoria da regulação, captura e análise de impacto regulatório", "media", ""],
-      ["Regulação", "Lei 13.460/2017: direitos dos usuários de serviços públicos", "baixa", ""],
-      ["Segurança da Informação", "ISO/IEC 27001, 27002 e 29151, criptografia e resposta a incidentes", "media", ""],
-      ["Segurança da Informação", "Gestão de riscos", "baixa", ""],
-      ["Inteligência Artificial", "Inteligência artificial e proteção de dados pessoais", "media", ""],
-      ["Políticas Públicas", "Ciclo de políticas públicas, indicadores e uso de evidências", "baixa", ""],
-      ["Políticas Públicas", "Estatística básica e análise de dados", "baixa", ""],
-      ["Língua Portuguesa", "Interpretação, reescrita e coesão", "media", ""],
-      ["Língua Portuguesa", "Redação oficial (Manual da Presidência da República)", "media", ""],
-      ["Legislação Administrativa", "Lei 9.784/1999 e Lei 8.112/1990", "media", ""],
-      ["Legislação Administrativa", "Lei 14.133/2021 e Decretos 11.246/2022 e 10.024/2019", "media", ""],
-      ["Cidadania", "CF, Títulos I e II", "baixa", ""],
-      ["Cidadania", "Ética, integridade, assédio e discriminação no serviço público federal", "baixa", ""]
+      ["Proteção de Dados (LGPD)", "LGPD: fundamentos, princípios e conceitos", "alta", "Núcleo dos conhecimentos específicos."],
+      ["Proteção de Dados (LGPD)", "Hipóteses legais de tratamento, dados sensíveis e dados de crianças e adolescentes", "alta", ""],
+      ["Proteção de Dados (LGPD)", "Direitos dos titulares", "alta", ""],
+      ["Proteção de Dados (LGPD)", "Controlador, operador e encarregado (Resolução CD/ANPD 18/2024)", "alta", ""],
+      ["Proteção de Dados (LGPD)", "Segurança e comunicação de incidentes (Resolução CD/ANPD 15/2024)", "alta", ""],
+      ["Proteção de Dados (LGPD)", "Transferência internacional e cláusulas-padrão (Resolução CD/ANPD 19/2024)", "alta", ""],
+      ["Proteção de Dados (LGPD)", "Fiscalização, processo sancionador e dosimetria (Resoluções CD/ANPD 1/2021 e 4/2023)", "alta", ""],
+      ["Proteção de Dados (LGPD)", "Tratamento pelo Poder Público e compartilhamento de dados (ADI 6.387 e ADI 6.649)", "alta", ""],
+      ["Proteção de Dados (LGPD)", "ECA Digital (Lei 15.211/2025): crianças e adolescentes em ambiente digital", "alta", "Tema novo e ligado à ANPD."],
+      ["Proteção de Dados (LGPD)", "RIPD, governança e privacidade desde a concepção", "media", ""],
+      ["Proteção de Dados (LGPD)", "Agentes de tratamento de pequeno porte (Resolução CD/ANPD 2/2022)", "media", ""],
+      ["Proteção de Dados (LGPD)", "Agenda regulatória e guias orientativos da ANPD", "media", ""],
+      ["Proteção de Dados (LGPD)", "Marco Civil da Internet, LAI, CDC e Cadastro Positivo na interface com a LGPD", "media", ""],
+      ["Proteção de Dados (LGPD)", "Jurisprudência do STF e do STJ sobre dados pessoais", "media", ""],
+      ["Proteção de Dados (LGPD)", "GDPR e Convenção 108+ em comparação com a LGPD", "baixa", ""],
+      ["Regulação", "Lei Geral das Agências Reguladoras (Lei 13.848/2019)", "alta", ""],
+      ["Regulação", "ANPD como agência reguladora: estrutura, Conselho Diretor e CNPD", "alta", ""],
+      ["Regulação", "AIR e ARR (Decreto 10.411/2020) e Lei de Liberdade Econômica (Lei 13.874/2019)", "alta", ""],
+      ["Regulação", "Teoria da regulação: falhas de mercado, captura e regulação responsiva", "media", ""],
+      ["Tecnologia e Segurança", "Segurança da informação: ISO 27001, 27002 e 27701, criptografia e anonimização", "alta", ""],
+      ["Tecnologia e Segurança", "IA e dados pessoais: decisões automatizadas (art. 20), PL 2.338/2023 e sandbox regulatório", "alta", ""],
+      ["Tecnologia e Segurança", "Noções de TI: bancos de dados, computação em nuvem, cookies e rastreamento", "media", ""],
+      ["Tecnologia e Segurança", "Ciência de dados e estatística descritiva", "baixa", ""],
+      ["Direito Constitucional", "Direitos fundamentais e proteção de dados como direito fundamental (EC 115/2022)", "alta", ""],
+      ["Direito Administrativo", "Processo administrativo federal (Lei 9.784/1999)", "alta", ""],
+      ["Direito Constitucional", "Administração Pública na Constituição (arts. 37 a 41)", "media", ""],
+      ["Direito Administrativo", "Atos, poderes, agentes públicos e Lei 8.112/1990", "media", ""],
+      ["Língua Portuguesa", "Interpretação, reescrita e coesão no estilo Cebraspe", "media", ""],
+      ["Língua Inglesa", "Compreensão de textos técnicos em inglês", "media", ""],
+      ["Direito Administrativo", "Licitações e contratos (Lei 14.133/2021)", "baixa", ""],
+      ["Direito Administrativo", "Improbidade administrativa (Lei 8.429/1992)", "baixa", ""],
+      ["Língua Portuguesa", "Redação oficial (Manual da Presidência da República)", "baixa", ""],
+      ["Raciocínio Lógico", "Proposições, conectivos e equivalências lógicas", "baixa", ""],
+      ["Ética no Serviço Público", "Ética e integridade no serviço público federal", "baixa", ""],
+      ["Discursiva", "Discursiva: estudo de caso sobre tratamento de dados ou incidente", "alta", "Treino semanal."]
     ]
   }
 ];
