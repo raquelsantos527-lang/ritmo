@@ -2606,3 +2606,8 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .cr-edit-list li.t-ag, .cr-edit-list li.t-an { border-left: 4px solid var(--cr-tp); }
 .cr-edit-list li.t-an { --cr-tp: var(--cr-an); }
 .cr-intro-list + .cr-intro-list { margin-top: 0; }
+.cr-items { display: grid; gap: 4px; margin-top: 4px; }
+.cr-item { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #3b3850; cursor: pointer; }
+.cr-item input { width: 18px; height: 18px; accent-color: #f59e0b; flex-shrink: 0; }
+.cr-items-note { font-size: 11.5px; color: #8a87a0; }
+.cr-cell small { display: block; font-size: 10.5px; color: #8a87a0; }

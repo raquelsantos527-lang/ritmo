@@ -835,6 +835,29 @@ test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns u
 
     assert.equal(s.scheduleDayBlocks(s.today()).length, 3);
     assert.ok(s.scheduleDayBlocks("2027-03-03").length === 3, "reta final da AGU");
+
+    // Um tema em 3 dias: leitura, resumo (2 dias de estudo depois) e questões.
+    const t0 = content[0];
+    const stageDay = (stage) => Array.from(t0.stages[stage], (i) => i.date)[0];
+    const r = stageDay("reconhecimento"), q = stageDay("solidificacao");
+    assert.ok(t0.date < r && r < q, "etapas em dias diferentes");
+    assert.deepEqual(Array.from(s.scheduleDayBlocks(r).filter((b) => b.taskId === t0.id), (b) => b.stage), ["reconhecimento"]);
+    assert.deepEqual(Array.from(s.scheduleDayBlocks(q).filter((b) => b.taskId === t0.id), (b) => b.stage), ["solidificacao"]);
+    // Marcar a atividade do bloco já conta o bloco do dia.
+    panel.querySelector('[data-cr-view="day"]').click();
+    const box = panel.querySelector(`[data-cr-item^="${s.today()}|1|${t0.id}|conhecimento"]`);
+    assert.ok(box, "bloco 1 de hoje mostra a leitura do tema com caixinha");
+    box.checked = true;
+    box.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    assert.ok(Array.from(s.studiesState.schedule.done[s.today()] || []).includes(1), "bloco 1 feito");
+    assert.ok(t0.stages.conhecimento[0].done);
+    // Cronograma da v123 (sem os dias das etapas) ganha os dias ao abrir.
+    const t1 = content[1];
+    t1.stages.reconhecimento.forEach((i) => { delete i.date; });
+    delete s.studiesState.schedule.stageDates;
+    s.setStudiesTab("schedule");
+    assert.ok(t1.stages.reconhecimento[0].date > t1.date);
+    assert.equal(s.studiesState.schedule.stageDates, 1);
     assert.equal(s.scheduleDayBlocks("2027-03-07").length, 0, "dia da prova da AGU");
     panel.querySelector('[data-cr-view="week"]').click();
     panel.querySelector('[data-cr-view="phases"]').click();
