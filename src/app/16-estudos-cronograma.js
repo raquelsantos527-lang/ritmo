@@ -23,9 +23,12 @@ function normalizeStudySchedule(raw) {
     examId: String((t && t.examId) || ""),
     editalId: String((t && t.editalId) || ""),
     short: String((t && t.short) || "").slice(0, 30),
-    examDate: iso(t && t.examDate)
+    examDate: iso(t && t.examDate),
+    key: t && (t.key === "tp" || t.key === "an") ? t.key : ""
   })).filter((t) => t.planId && t.examDate).slice(0, 2);
-  if (tracks.length !== 2 || !iso(raw.start)) return null;
+  if (!tracks.length || !iso(raw.start)) return null;
+  // A cor de cada prova (tp/an) fica guardada para não trocar quando uma sai.
+  tracks.forEach((t, i) => { if (!t.key) t.key = i ? "an" : "tp"; });
   const done = {};
   Object.entries(raw.done && typeof raw.done === "object" ? raw.done : {}).forEach(([day, list]) => {
     if (!iso(day) || !Array.isArray(list)) return;
@@ -41,14 +44,24 @@ function scheduleExamDate(track) {
   return (exam && exam.date) || track.examDate;
 }
 // Provas em ordem de data: a primeira divide o dia com a segunda até a reta
-// final dela; depois do dia da prova, a segunda fica com as 3 horas.
+// final dela; depois do dia da prova, a segunda fica com as 3 horas. Com uma
+// prova só (a outra foi excluída), ela fica com as 3 horas desde o início.
 function scheduleTracks(sched = studiesState.schedule) {
-  return sched.tracks.map((t, i) => ({ ...t, key: i ? "an" : "tp", date: scheduleExamDate(t) }))
+  return sched.tracks.map((t, i) => ({ ...t, key: t.key || (i ? "an" : "tp"), date: scheduleExamDate(t) }))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
+// [primeira, segunda]; com uma prova só, a primeira é null.
+function schedulePair(sched = studiesState.schedule) {
+  const list = scheduleTracks(sched);
+  return list.length > 1 ? list : [null, list[0]];
+}
 function schedulePhases(sched = studiesState.schedule) {
-  const [a, b] = scheduleTracks(sched);
-  const list = [
+  const [a, b] = schedulePair(sched);
+  const list = !a ? [
+    { key: "only", start: sched.start, end: addDaysIso(b.date, -SCHEDULE_FINAL_DAYS - 1), main: b },
+    { key: "finalB", start: addDaysIso(b.date, -SCHEDULE_FINAL_DAYS), end: addDaysIso(b.date, -1), main: b },
+    { key: "examB", start: b.date, end: b.date, main: b }
+  ] : [
     { key: "both", start: sched.start, end: addDaysIso(a.date, -SCHEDULE_FINAL_DAYS - 1), main: a, other: b },
     { key: "finalA", start: addDaysIso(a.date, -SCHEDULE_FINAL_DAYS), end: addDaysIso(a.date, -1), main: a },
     { key: "examA", start: a.date, end: a.date, main: a },
@@ -147,7 +160,7 @@ function createStudySchedule() {
     if (!pack || !edital || !exam || !exam.date) throw new Error("Não achei o edital " + ((pack && pack.short) || packId) + ".");
     if (exam.date <= today()) throw new Error(`A prova ${pack.short} já passou: ajuste a data em Provas.`);
     editais.set(edital.id, edital);
-    return { planId: makeId(), examId: exam.id, editalId: edital.id, short: pack.short, examDate: exam.date };
+    return { planId: makeId(), examId: exam.id, editalId: edital.id, short: pack.short, examDate: exam.date, key: packId === SCHEDULE_PACK_IDS[0] ? "tp" : "an" };
   });
   const sched = { id: makeId(), createdAt: Date.now(), start: today(), tracks, done: {} };
   const dates = scheduleTopicDates(sched, editais);
@@ -200,7 +213,7 @@ function replanStudySchedule() {
   const iso = today();
   const phases = schedulePhases(sched);
   const both = phases.find((p) => p.key === "both"), only = phases.find((p) => p.key === "only");
-  const [a, b] = scheduleTracks(sched);
+  const [a, b] = schedulePair(sched);
   let moved = 0;
   const pending = (track, filter) => studiesState.tasks
     .filter((t) => t.planId === track.planId && !t.done && t.date && filter(t))
@@ -218,7 +231,7 @@ function replanStudySchedule() {
   }
   if (only) move(pending(b, (t) => !skill(t) && t.date > cut), scheduleStudyDays(only.start, only.end, iso));
   // Treino atrasado vai para o próximo dia da semana dele.
-  [a, b].forEach((track) => pending(track, (t) => skill(t) && t.date < iso).forEach((t) => {
+  [a, b].filter(Boolean).forEach((track) => pending(track, (t) => skill(t) && t.date < iso).forEach((t) => {
     const next = studyPlanDays(iso, addDaysIso(iso, 6), [SCHEDULE_SKILL_WEEKDAY[studiesSubjectName(t.subject)]])[0];
     if (next) { t.date = next; moved++; }
   }));
@@ -335,6 +348,107 @@ function toggleScheduleBlock(iso, n) {
   saveStudies();
 }
 
+// ---- Editar: excluir uma prova e reorganizar as matérias ----
+function scheduleTrackByPlan(planId) {
+  return studiesState.schedule ? scheduleTracks().find((t) => t.planId === planId) || null : null;
+}
+function scheduleTrackOfExam(examId) {
+  return studiesState.schedule ? scheduleTracks().find((t) => t.examId === examId) || null : null;
+}
+// Temas novos ainda por fazer, de hoje em diante (treinos ficam nos dias fixos).
+function scheduleMovableTasks(track) {
+  const iso = today();
+  return scheduleTrackTasks(track).filter((t) => !t.done && t.date >= iso && !scheduleIsSkill({ subject: studiesSubjectName(t.subject) }));
+}
+// Matérias na ordem em que aparecem no cronograma (pelo primeiro tema).
+function scheduleSubjectOrder(track) {
+  const order = [];
+  scheduleMovableTasks(track).forEach((t) => { if (!order.includes(t.subject)) order.push(t.subject); });
+  return order;
+}
+// Põe as matérias na ordem pedida usando os mesmos dias que os temas já
+// ocupavam: o ritmo não muda, só o que cai em cada dia.
+function reorderScheduleSubjects(track, order) {
+  const list = scheduleMovableTasks(track);
+  const slots = list.map((t) => t.date).sort();
+  const pos = (t) => { const i = order.indexOf(t.subject); return i < 0 ? order.length : i; };
+  let moved = 0;
+  list.slice().sort((x, y) => pos(x) - pos(y) || x.date.localeCompare(y.date) || x.createdAt - y.createdAt)
+    .forEach((t, i) => { if (t.date !== slots[i]) { t.date = slots[i]; moved++; } });
+  saveStudies();
+  return moved;
+}
+function moveScheduleSubject(track, subject, step) {
+  const order = scheduleSubjectOrder(track);
+  const i = order.indexOf(subject);
+  const j = i + step;
+  if (i < 0 || j < 0 || j >= order.length) return 0;
+  [order[i], order[j]] = [order[j], order[i]];
+  return reorderScheduleSubjects(track, order);
+}
+
+// Tira uma prova do cronograma: o plano dela sai (assuntos pendentes saem;
+// concluídos e revisões ficam) e a outra prova passa a ter as 3 horas, com os
+// temas dela espalhados pelos dias que ficaram livres.
+function removeScheduleTrack(planId) {
+  const sched = studiesState.schedule;
+  if (!sched) return;
+  const plan = (studiesState.studyPlans || []).find((p) => p.id === planId);
+  if (plan) removeStudyPlan(plan);
+  sched.tracks.forEach((t, i) => { if (!t.key) t.key = i ? "an" : "tp"; });
+  sched.tracks = sched.tracks.filter((t) => t.planId !== planId);
+  if (!sched.tracks.length) studiesState.schedule = null;
+  else {
+    const [, rest] = schedulePair(sched);
+    const only = schedulePhases(sched).find((p) => p.key === "only");
+    const list = scheduleMovableTasks(rest);
+    const days = only ? scheduleStudyDays(only.start, only.end, today()) : [];
+    if (list.length && days.length) {
+      const dates = scheduleAssign(list.length, days, "stack");
+      list.forEach((t, i) => { t.date = dates[i]; });
+    }
+  }
+  saveStudies();
+}
+// Excluir a prova pelo cronograma também a tira de Provas (o edital fica).
+function deleteScheduleExam(planId) {
+  const track = scheduleTrackByPlan(planId);
+  if (!track) return false;
+  const pending = studiesState.tasks.filter((t) => t.planId === planId && !t.done).length;
+  const others = scheduleTracks().filter((t) => t.planId !== planId);
+  const rest = others.length ? ` ${others[0].short} passa a ter as 3 horas por dia.` : " O cronograma fica vazio.";
+  if (!confirm(`Excluir a prova ${track.short}? ${plural(pending, "assunto pendente dela sai", "assuntos pendentes dela saem")} do cronograma; os concluídos, as revisões e o edital ficam.${rest}`)) return false;
+  removeScheduleTrack(planId);
+  studyLibState.exams = studyLibState.exams.filter((e) => e.id !== track.examId);
+  studiesState.tasks.forEach((t) => { if (t.examId === track.examId) t.examId = ""; });
+  saveStudyLib();
+  saveStudies();
+  return true;
+}
+
+function scheduleEditHtml() {
+  const arrow = (track, subject, step, off) => `<button type="button" class="hj-btn" data-cr-move="${escapeHtml(track.planId)}|${escapeHtml(subject)}|${step}"${off ? " disabled" : ""} aria-label="${step < 0 ? "Subir" : "Descer"} matéria">${step < 0 ? "↑" : "↓"}</button>`;
+  return `<div class="cr-edit">${scheduleTracks().map((track) => {
+    const order = scheduleSubjectOrder(track);
+    const tasks = scheduleMovableTasks(track);
+    const rows = order.map((subject, i) => {
+      const mine = tasks.filter((t) => t.subject === subject);
+      return `<li>
+        <span class="cr-edit-mat"><b>${escapeHtml(studiesSubjectName(subject) || "Sem matéria")}</b><small>${plural(mine.length, "tema", "temas")} · a partir de ${escapeHtml(formatShortDateBR(mine[0].date).slice(0, 5))}</small></span>
+        <span class="cr-edit-arrows">${arrow(track, subject, -1, i === 0)}${arrow(track, subject, 1, i === order.length - 1)}</span>
+      </li>`;
+    }).join("");
+    return `<section class="cr-edit-track t-${track.key}">
+      <div class="cr-edit-head">
+        <strong>${escapeHtml(track.short)}</strong><small>prova em ${escapeHtml(formatShortDateBR(track.date))}</small>
+        <button type="button" class="exam-link danger" data-cr-del-track="${escapeHtml(track.planId)}">Excluir prova</button>
+      </div>
+      ${rows ? `<p class="cr-note">Ordem das matérias nos próximos dias. Use as setas para estudar uma matéria antes de outra: os temas trocam de dia, o ritmo continua o mesmo.</p><ol class="cr-edit-list">${rows}</ol>`
+        : `<p class="hj-empty">Nenhum tema pendente com data daqui para a frente.</p>`}
+    </section>`;
+  }).join("")}</div>`;
+}
+
 // ---- Tela ----
 const SCHEDULE_PHASE_TEXT = {
   both: (p) => `2 h de ${p.main.short} (tema novo e questões) e 1 h de ${p.other.short}. Domingo: revisão da semana e uma discursiva.`,
@@ -395,7 +509,7 @@ function scheduleWeekHtml(iso) {
       <button type="button" class="hj-btn" data-cr-day="7" aria-label="Próxima semana">›</button>
       ${iso !== today() ? `<button type="button" class="exam-link" data-cr-day="0">Voltar para hoje</button>` : ""}
     </div>
-    <div class="cr-legend"><span class="t-tp">Transpetro</span><span class="t-an">ANPD</span><span class="t-rv">Revisão</span></div>
+    <div class="cr-legend">${scheduleTracks().map((t) => `<span class="t-${t.key}">${escapeHtml(t.short)}</span>`).join("")}<span class="t-rv">Revisão</span></div>
     <div class="cr-week"><table><thead><tr><th>Dia</th><th>Bloco 1</th><th>Bloco 2</th><th>Bloco 3</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
@@ -435,9 +549,10 @@ function renderStudySchedule() {
   const panel = $("#studiesPanelSchedule");
   if (!panel) return;
   const sched = studiesState.schedule;
+  const names = sched ? scheduleTracks().map((t) => t.short).join(" e ") : "a Transpetro e a ANPD";
   const head = `
     <div class="studies-top"><div class="studies-brand"><span class="studies-r lg">r</span><div>
-      <h2>Cronograma</h2><p>3 horas por dia em 3 blocos de 1 hora, para a Transpetro e a ANPD.</p>
+      <h2>Cronograma</h2><p>3 horas por dia em 3 blocos de 1 hora, para ${escapeHtml(names)}.</p>
     </div></div></div>`;
   if (!sched) {
     const packs = SCHEDULE_PACK_IDS.map((id) => EDITAL_PACKS.find((p) => p.id === id)).filter(Boolean);
@@ -455,10 +570,10 @@ function renderStudySchedule() {
   }
   const iso = scheduleDate || today();
   const behind = scheduleBehind();
-  const views = [["day", "Dia"], ["week", "Semana"], ["phases", "Fases"]];
+  const views = [["day", "Dia"], ["week", "Semana"], ["phases", "Fases"], ["edit", "Editar"]];
   panel.innerHTML = head + scheduleExamCardsHtml() + `
     <div class="cr-views" role="tablist">${views.map(([k, l]) => `<button type="button" role="tab" data-cr-view="${k}" aria-selected="${scheduleView === k}">${l}</button>`).join("")}</div>
-    <section class="hj-card">${scheduleView === "week" ? scheduleWeekHtml(iso) : scheduleView === "phases" ? schedulePhasesHtml() : scheduleDayHtml(iso)}</section>
+    <section class="hj-card">${scheduleView === "week" ? scheduleWeekHtml(iso) : scheduleView === "phases" ? schedulePhasesHtml() : scheduleView === "edit" ? scheduleEditHtml() : scheduleDayHtml(iso)}</section>
     <div class="cr-actions">
       ${behind ? `<button type="button" class="hj-btn primary" data-cr-replan>Replanejar ${plural(behind, "tema atrasado", "temas atrasados")}</button>` : ""}
       <button type="button" class="exam-link" data-cr-edital>Ver os editais</button>
@@ -525,6 +640,20 @@ function initStudySchedule() {
       const moved = replanStudySchedule();
       scheduleRerender();
       return showToast(moved ? `${plural(moved, "tema mudou", "temas mudaram")} de data, a partir de hoje.` : "Nada para replanejar.");
+    }
+    if (d.crMove) {
+      const [planId, subject, step] = d.crMove.split("|");
+      const track = scheduleTrackByPlan(planId);
+      if (!track) return;
+      const moved = moveScheduleSubject(track, subject, Number(step));
+      scheduleRerender();
+      return showToast(moved ? `${studiesSubjectName(subject) || "Matéria"} ${Number(step) < 0 ? "subiu" : "desceu"}: ${plural(moved, "tema mudou", "temas mudaram")} de dia.` : "A ordem já era essa.");
+    }
+    if (d.crDelTrack) {
+      if (!deleteScheduleExam(d.crDelTrack)) return;
+      if (!studiesState.schedule) scheduleView = "day";
+      scheduleRerender();
+      return showToast("Prova excluída do cronograma.");
     }
     if (d.crEdital !== undefined) return setStudiesTab("exams", "edital");
     if (d.crRemove !== undefined) {

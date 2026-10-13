@@ -1469,3 +1469,61 @@ test("Cronograma: Transpetro + ANPD simulada em 3 blocos por dia, com assuntos d
     app.close();
   }
 });
+
+test("Cronograma · Editar: reorganizar matérias troca os dias e excluir uma prova deixa a outra com as 3 horas", async () => {
+  const cloud = new Map();
+  const app = await loadApp({ cloud });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    if (s.today() > "2026-11-20") return; // os editais prontos têm datas fixas
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("schedule");
+    const panel = doc.querySelector("#studiesPanelSchedule");
+    panel.querySelector("[data-cr-create]").click();
+    const sched = s.studiesState.schedule;
+    const [tpTrack, anTrack] = s.scheduleTracks();
+
+    panel.querySelector('[data-cr-view="edit"]').click();
+    assert.equal(panel.querySelectorAll(".cr-edit-track").length, 2);
+    const before = Array.from(s.scheduleSubjectOrder(tpTrack));
+    assert.ok(before.length >= 2);
+    const slots = Array.from(s.scheduleMovableTasks(tpTrack), (t) => t.date).sort();
+    panel.querySelector(`[data-cr-move="${tpTrack.planId}|${before[1]}|-1"]`).click();
+    const after = Array.from(s.scheduleSubjectOrder(tpTrack));
+    assert.equal(after[0], before[1], "a segunda matéria passou para o começo");
+    assert.deepEqual(Array.from(s.scheduleMovableTasks(tpTrack), (t) => t.date).sort(), slots, "mesmos dias, só a ordem muda");
+    const first = s.scheduleMovableTasks(tpTrack)[0];
+    assert.equal(first.subject, before[1]);
+
+    // Exclui a Transpetro: os assuntos pendentes saem, a ANPD fica com tudo.
+    const tpExam = tpTrack.examId;
+    const doneTask = s.studiesState.tasks.find((t) => t.planId === tpTrack.planId);
+    doneTask.done = true;
+    app.window.confirm = () => true;
+    panel.querySelector(`[data-cr-del-track="${tpTrack.planId}"]`).click();
+    assert.equal(s.studiesState.schedule.tracks.length, 1);
+    assert.ok(!s.studyLibState.exams.some((e) => e.id === tpExam), "a prova sai de Provas");
+    assert.ok(s.studiesState.tasks.includes(doneTask), "concluído fica");
+    assert.ok(!s.studiesState.tasks.some((t) => t.planId === tpTrack.planId && !t.done), "pendentes da Transpetro saem");
+    const blocks = s.scheduleDayBlocks(s.addDaysIso(s.today(), 1));
+    assert.ok(blocks.length === 3 && blocks.every((b) => b.track === "an" || b.track === "rv"), "3 horas de ANPD");
+    assert.equal(s.schedulePhases()[0].key, "only");
+    panel.querySelector('[data-cr-view="week"]').click();
+    panel.querySelector('[data-cr-view="phases"]').click();
+
+    // Recarrega da nuvem com uma prova só.
+    await wait(50);
+    assert.equal(cloud.get("users/A/ritmo_state/4").data.schedule.tracks.length, 1);
+    assert.ok(s.normalizeStudySchedule(cloud.get("users/A/ritmo_state/4").data.schedule), "cronograma de uma prova é válido");
+
+    // Excluir a última pela aba Provas desfaz o cronograma.
+    s.deleteExam(anTrack.examId);
+    assert.equal(s.studiesState.schedule, null);
+    assert.equal(sched.tracks.length >= 0, true);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
