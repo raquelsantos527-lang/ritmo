@@ -2598,3 +2598,11 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .cr-edit-arrows { display: flex; gap: 6px; flex-shrink: 0; }
 .cr-edit-arrows .hj-btn { min-width: 38px; }
 .cr-edit-arrows .hj-btn:disabled { opacity: .35; cursor: default; }
+
+/* Cronograma mesclado: cor de cada prova (AGU azul, ANPD roxo) */
+#studiesPanelSchedule, .cr-today { --cr-ag: #2563eb; }
+.t-ag { --cr-tp: var(--cr-ag); }
+.cr-edit-track.mix { border-left-color: #f0cf91; }
+.cr-edit-list li.t-ag, .cr-edit-list li.t-an { border-left: 4px solid var(--cr-tp); }
+.cr-edit-list li.t-an { --cr-tp: var(--cr-an); }
+.cr-intro-list + .cr-intro-list { margin-top: 0; }

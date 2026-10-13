@@ -24,8 +24,8 @@ function normalizeStudySchedule(raw) {
     editalId: String((t && t.editalId) || ""),
     short: String((t && t.short) || "").slice(0, 30),
     examDate: iso(t && t.examDate),
-    key: t && (t.key === "tp" || t.key === "an") ? t.key : ""
-  })).filter((t) => t.planId && t.examDate).slice(0, 2);
+    key: t && ["tp", "an", "ag"].includes(t.key) ? t.key : ""
+  })).filter((t) => t.planId && t.examDate).slice(0, raw.mode === "mix" ? 3 : 2);
   if (!tracks.length || !iso(raw.start)) return null;
   // A cor de cada prova (tp/an) fica guardada para não trocar quando uma sai.
   tracks.forEach((t, i) => { if (!t.key) t.key = i ? "an" : "tp"; });
@@ -35,7 +35,7 @@ function normalizeStudySchedule(raw) {
     const blocks = [...new Set(list.map(Number).filter((n) => n >= 1 && n <= 3))].sort();
     if (blocks.length) done[day] = blocks;
   });
-  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), tracks, done };
+  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(raw.mode === "mix" ? { mode: "mix" } : {}), tracks, done };
 }
 
 // ---- Fases ----
@@ -56,6 +56,7 @@ function schedulePair(sched = studiesState.schedule) {
   return list.length > 1 ? list : [null, list[0]];
 }
 function schedulePhases(sched = studiesState.schedule) {
+  if (isMixSchedule(sched)) return mixSchedulePhases(sched);
   const [a, b] = schedulePair(sched);
   const list = !a ? [
     { key: "only", start: sched.start, end: addDaysIso(b.date, -SCHEDULE_FINAL_DAYS - 1), main: b },
@@ -209,6 +210,7 @@ function removeStudySchedule() {
 // Temas atrasados (e os que vêm depois) andam para a frente a partir de hoje,
 // dentro da fase de cada um.
 function replanStudySchedule() {
+  if (isMixSchedule()) return mixReplan();
   const sched = studiesState.schedule;
   const iso = today();
   const phases = schedulePhases(sched);
@@ -300,6 +302,7 @@ function scheduleFinalBlocks(phase, iso) {
 
 function scheduleDayBlocks(iso, sched = studiesState.schedule) {
   if (!sched) return [];
+  if (isMixSchedule(sched)) return mixDayBlocks(iso, sched);
   const phase = schedulePhaseOn(iso, sched);
   if (!phase || phase.key === "examA" || phase.key === "examB") return [];
   if (phase.key === "finalA" || phase.key === "finalB") return scheduleFinalBlocks(phase, iso);
@@ -358,7 +361,9 @@ function scheduleTrackOfExam(examId) {
 // Temas novos ainda por fazer, de hoje em diante (treinos ficam nos dias fixos).
 function scheduleMovableTasks(track) {
   const iso = today();
-  return scheduleTrackTasks(track).filter((t) => !t.done && t.date >= iso && !scheduleIsSkill({ subject: studiesSubjectName(t.subject) }));
+  const list = track ? scheduleTrackTasks(track) : studiesState.tasks.filter((t) => t.date && studiesState.schedule.tracks.some((x) => x.planId === t.planId))
+    .sort((x, y) => x.date.localeCompare(y.date) || x.createdAt - y.createdAt);
+  return list.filter((t) => !t.done && t.date >= iso && !scheduleIsSkill({ subject: studiesSubjectName(t.subject) }));
 }
 // Matérias na ordem em que aparecem no cronograma (pelo primeiro tema).
 function scheduleSubjectOrder(track) {
@@ -393,6 +398,7 @@ function moveScheduleSubject(track, subject, step) {
 function removeScheduleTrack(planId) {
   const sched = studiesState.schedule;
   if (!sched) return;
+  if (isMixSchedule(sched)) { mixRemoveTrack(planId); saveStudies(); return; }
   const plan = (studiesState.studyPlans || []).find((p) => p.id === planId);
   if (plan) removeStudyPlan(plan);
   sched.tracks.forEach((t, i) => { if (!t.key) t.key = i ? "an" : "tp"; });
@@ -416,8 +422,11 @@ function deleteScheduleExam(planId) {
   if (!track) return false;
   const pending = studiesState.tasks.filter((t) => t.planId === planId && !t.done).length;
   const others = scheduleTracks().filter((t) => t.planId !== planId);
-  const rest = others.length ? ` ${others[0].short} passa a ter as 3 horas por dia.` : " O cronograma fica vazio.";
-  if (!confirm(`Excluir a prova ${track.short}? ${plural(pending, "assunto pendente dela sai", "assuntos pendentes dela saem")} do cronograma; os concluídos, as revisões e o edital ficam.${rest}`)) return false;
+  const mix = isMixSchedule();
+  const rest = !others.length ? " O cronograma fica vazio."
+    : mix ? ` Os temas que também caem em ${others.map((t) => t.short).join(" ou ")} continuam; a fila usa os dias que ficaram livres.`
+      : ` ${others[0].short} passa a ter as 3 horas por dia.`;
+  if (!confirm(`Excluir a prova ${track.short}? ${mix ? "Os assuntos pendentes só dela saem" : plural(pending, "assunto pendente dela sai", "assuntos pendentes dela saem")} do cronograma; os concluídos, as revisões e o edital ficam.${rest}`)) return false;
   removeScheduleTrack(planId);
   studyLibState.exams = studyLibState.exams.filter((e) => e.id !== track.examId);
   studiesState.tasks.forEach((t) => { if (t.examId === track.examId) t.examId = ""; });
@@ -427,6 +436,7 @@ function deleteScheduleExam(planId) {
 }
 
 function scheduleEditHtml() {
+  if (isMixSchedule()) return mixEditHtml();
   const arrow = (track, subject, step, off) => `<button type="button" class="hj-btn" data-cr-move="${escapeHtml(track.planId)}|${escapeHtml(subject)}|${step}"${off ? " disabled" : ""} aria-label="${step < 0 ? "Subir" : "Descer"} matéria">${step < 0 ? "↑" : "↓"}</button>`;
   return `<div class="cr-edit">${scheduleTracks().map((track) => {
     const order = scheduleSubjectOrder(track);
@@ -499,7 +509,7 @@ function scheduleWeekHtml(iso) {
     const phase = schedulePhaseOn(d);
     const wd = new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(dateOfIsoSafe(d)).replace(".", "");
     const body = blocks.length ? blocks.map((b) => `<td>${cell(b)}</td>`).join("")
-      : `<td colspan="3"><div class="cr-cell t-rv">${phase && (phase.key === "examA" || phase.key === "examB") ? "📝 Prova " + escapeHtml(phase.main.short) : "—"}</div></td>`;
+      : `<td colspan="3"><div class="cr-cell t-rv">${phase && /^exam/.test(phase.key) ? "📝 Prova " + escapeHtml(phase.main.short) : "—"}</div></td>`;
     return `<tr class="${d === today() ? "today" : ""}"><th scope="row">${escapeHtml(wd)} ${escapeHtml(formatShortDateBR(d).slice(0, 5))}</th>${body}</tr>`;
   }).join("");
   return `
@@ -514,6 +524,7 @@ function scheduleWeekHtml(iso) {
 }
 
 function schedulePhasesHtml() {
+  if (isMixSchedule()) return mixPhasesHtml();
   const iso = today();
   return `<div class="cr-phases">${schedulePhases().map((p) => {
     const exam = p.key === "examA" || p.key === "examB";
@@ -529,6 +540,7 @@ function schedulePhasesHtml() {
 }
 
 function scheduleExamCardsHtml() {
+  if (isMixSchedule()) return mixExamCardsHtml();
   return `<div class="cr-exams">${scheduleTracks().map((t) => {
     const list = studiesState.tasks.filter((x) => x.planId === t.planId);
     const done = list.filter((x) => x.done).length;
@@ -549,23 +561,13 @@ function renderStudySchedule() {
   const panel = $("#studiesPanelSchedule");
   if (!panel) return;
   const sched = studiesState.schedule;
-  const names = sched ? scheduleTracks().map((t) => t.short).join(" e ") : "a Transpetro e a ANPD";
+  const names = sched ? (isMixSchedule() ? mixTracks() : scheduleTracks()).map((t) => t.short).join(", ").replace(/, ([^,]*)$/, " e $1") : "a AGU e a ANPD";
   const head = `
     <div class="studies-top"><div class="studies-brand"><span class="studies-r lg">r</span><div>
       <h2>Cronograma</h2><p>3 horas por dia em 3 blocos de 1 hora, para ${escapeHtml(names)}.</p>
     </div></div></div>`;
   if (!sched) {
-    const packs = SCHEDULE_PACK_IDS.map((id) => EDITAL_PACKS.find((p) => p.id === id)).filter(Boolean);
-    panel.innerHTML = head + `
-      <section class="hj-card cr-intro">
-        <div class="hj-card-head"><h3>Montar o cronograma</h3><span>Transpetro + ANPD (edital simulado)</span></div>
-        <ul class="cr-intro-list">
-          ${packs.map((p) => `<li><b>${escapeHtml(p.short)}</b>: ${plural(p.topics.length, "tema", "temas")}, prova em ${escapeHtml(formatShortDateBR(p.exam.date))}${p.exam.board ? " · " + escapeHtml(p.exam.board) : ""}</li>`).join("")}
-          <li>Até a reta final da Transpetro: 2 h de Transpetro e 1 h de ANPD por dia. Depois da prova, 3 h de ANPD.</li>
-          <li>Cada tema vira um assunto com as 3 etapas e uma data. Os editais e as provas entram em Provas.</li>
-        </ul>
-        <button type="button" class="hj-btn primary" data-cr-create>Criar cronograma</button>
-      </section>`;
+    panel.innerHTML = head + mixIntroHtml(false);
     return;
   }
   const iso = scheduleDate || today();
@@ -578,7 +580,7 @@ function renderStudySchedule() {
       ${behind ? `<button type="button" class="hj-btn primary" data-cr-replan>Replanejar ${plural(behind, "tema atrasado", "temas atrasados")}</button>` : ""}
       <button type="button" class="exam-link" data-cr-edital>Ver os editais</button>
       <button type="button" class="exam-link" data-cr-remove>Desfazer cronograma</button>
-    </div>`;
+    </div>${isMixSchedule() ? "" : mixIntroHtml(true)}`;
 }
 
 // Cartão curto na aba Hoje.
@@ -608,9 +610,10 @@ function initStudySchedule() {
     const btn = e.target.closest("button");
     if (!btn) return;
     const d = btn.dataset;
-    if (d.crCreate !== undefined) {
+    if (d.crCreateMix !== undefined || d.crSwitch !== undefined || d.crCreate !== undefined) {
+      if (d.crSwitch !== undefined && !confirm("Trocar o cronograma atual pelo de AGU + ANPD? Os assuntos já começados ficam.")) return;
       try {
-        const r = createStudySchedule();
+        const r = d.crSwitch !== undefined ? switchToMixSchedule() : d.crCreate !== undefined ? createStudySchedule() : createMixSchedule();
         scheduleView = "day";
         scheduleDate = "";
         scheduleRerender();
@@ -641,10 +644,16 @@ function initStudySchedule() {
       scheduleRerender();
       return showToast(moved ? `${plural(moved, "tema mudou", "temas mudaram")} de data, a partir de hoje.` : "Nada para replanejar.");
     }
+    if (d.crRank) {
+      const [planId, step] = d.crRank.split("|");
+      const moved = mixMoveTrack(planId, Number(step));
+      scheduleRerender();
+      return showToast(`Ordem das provas: ${mixTracks().map((t) => t.short).join(", ")}.${moved ? " " + plural(moved, "tema mudou", "temas mudaram") + " de dia." : ""}`);
+    }
     if (d.crMove) {
       const [planId, subject, step] = d.crMove.split("|");
-      const track = scheduleTrackByPlan(planId);
-      if (!track) return;
+      const track = planId === "all" ? null : scheduleTrackByPlan(planId);
+      if (!track && planId !== "all") return;
       const moved = moveScheduleSubject(track, subject, Number(step));
       scheduleRerender();
       return showToast(moved ? `${studiesSubjectName(subject) || "Matéria"} ${Number(step) < 0 ? "subiu" : "desceu"}: ${plural(moved, "tema mudou", "temas mudaram")} de dia.` : "A ordem já era essa.");

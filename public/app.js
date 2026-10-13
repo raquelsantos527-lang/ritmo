@@ -4970,7 +4970,9 @@ function initNotebook() {
 }
 // ==================== Estudos · Editais prontos ====================
 // Conteúdo programático dos editais: Transpetro 2026 (o que a usuária mandou)
-// e ANPD 2027, simulado a partir do PSS 2025 (o do TCE-SP saiu em out/2026),
+// e os simulados de ANPD (a partir do PSS 2025) e AGU (concursos de
+// 2022/2023), com os temas comuns escritos do mesmo jeito para o cronograma
+// mesclado juntar (o do TCE-SP saiu em out/2026),
 // já separados por matéria e com a prioridade de cada tema. Entram como um
 // edital salvo comum (Provas › Editais) e,
 // quando há data, como prova agendada ligada a ele. A prioridade é uma
@@ -5050,7 +5052,7 @@ const EDITAL_PACKS = [
     short: "ANPD",
     examName: "ANPD 2027 · Especialista em Regulação (edital simulado)",
     banca: "Cebraspe (simulado)",
-    exam: { name: "ANPD · Especialista (simulado)", board: "Cebraspe (simulado)", date: "2027-03-14", time: "", place: "" },
+    exam: { name: "ANPD · Especialista (simulado)", board: "Cebraspe (simulado)", date: "2027-04-18", time: "", place: "" },
     summary: "Edital simulado em out/2026, a partir do PSS 2025 (IADES), da transformação da ANPD em agência reguladora e dos editais recentes de agências federais. Formato estimado: 120 itens certo/errado (50 de conhecimentos gerais e 70 de específicos) e uma discursiva. Banca e data são palpites: troque quando o edital real sair.",
     topics: [
       ["Proteção de Dados (LGPD)", "LGPD: fundamentos, princípios e conceitos", "alta", "Núcleo dos conhecimentos específicos."],
@@ -5088,6 +5090,56 @@ const EDITAL_PACKS = [
       ["Raciocínio Lógico", "Proposições, conectivos e equivalências lógicas", "baixa", ""],
       ["Ética no Serviço Público", "Ética e integridade no serviço público federal", "baixa", ""],
       ["Discursiva", "Discursiva: estudo de caso sobre tratamento de dados ou incidente", "alta", "Treino semanal."]
+    ]
+  },
+  {
+    id: "pack-agu-2026-simulado",
+    short: "AGU",
+    examName: "AGU 2026/2027 · Carreiras jurídicas: Advogado da União, PGFN, Procurador Federal e Procurador do BC (edital simulado)",
+    banca: "Cebraspe (simulado)",
+    exam: { name: "AGU · Carreiras jurídicas (simulado)", board: "Cebraspe (simulado)", date: "2027-03-07", time: "", place: "" },
+    summary: "Edital simulado em out/2026 a partir dos concursos de 2022/2023 (Cebraspe) das carreiras da AGU e do último de Procurador do Banco Central. Concurso autorizado com 170 vagas (previsão: 50 Advogado da União, 50 PGFN, 50 Procurador Federal e 20 Procurador do BC) e edital esperado até o fim de 2026. Formato estimado: objetiva certo/errado, depois discursiva (peça e questões) e oral. Banca e data são palpites: troque quando o edital real sair.",
+    topics: [
+      ["Legislação da AGU", "Lei Orgânica da AGU (LC 73/1993), PGF (Lei 10.480/2002) e PGFN", "alta", "Cai em todas as carreiras."],
+      ["Direito Constitucional", "Controle de constitucionalidade", "alta", ""],
+      ["Direito Constitucional", "Organização dos Poderes e funções essenciais à Justiça", "alta", "AGU (art. 131) e Ministério Público."],
+      ["Direito Constitucional", "Direitos e garantias fundamentais e remédios constitucionais", "alta", ""],
+      ["Direito Constitucional", "Organização do Estado e repartição de competências", "alta", ""],
+      ["Direito Constitucional", "Administração Pública na Constituição (arts. 37 a 41)", "media", ""],
+      ["Direito Constitucional", "Ordem econômica, financeira e Sistema Financeiro Nacional", "media", "Procurador do BC."],
+      ["Direito Administrativo", "Licitações e contratos (Lei 14.133/2021)", "alta", ""],
+      ["Direito Administrativo", "Responsabilidade civil do Estado", "alta", ""],
+      ["Direito Administrativo", "Improbidade administrativa (Lei 8.429/1992)", "alta", ""],
+      ["Direito Administrativo", "Processo administrativo federal (Lei 9.784/1999)", "alta", ""],
+      ["Direito Administrativo", "Atos, poderes, agentes públicos e Lei 8.112/1990", "media", ""],
+      ["Direito Administrativo", "Serviços públicos, concessões e PPP", "media", ""],
+      ["Direito Administrativo", "Intervenção do Estado na propriedade e desapropriação", "media", ""],
+      ["Direito Administrativo", "Controle da Administração e TCU", "media", ""],
+      ["Direito Tributário", "Sistema tributário nacional, limitações ao poder de tributar e imunidades", "alta", ""],
+      ["Direito Tributário", "Obrigação e crédito tributário, lançamento, prescrição e decadência", "alta", ""],
+      ["Direito Tributário", "Execução fiscal (Lei 6.830/1980), dívida ativa e transação tributária", "alta", "PGFN."],
+      ["Direito Tributário", "Reforma tributária (EC 132/2023 e LC 214/2025): IBS, CBS e Imposto Seletivo", "alta", "Tema novo."],
+      ["Direito Tributário", "Tributos federais em espécie e contribuições sociais", "media", ""],
+      ["Direito Financeiro", "Orçamento público, LRF e precatórios", "media", ""],
+      ["Direito Econômico", "Defesa da concorrência (Lei 12.529/2011) e regulação bancária", "media", "Procurador do BC."],
+      ["Direito Civil", "Parte geral: negócio jurídico, prescrição e decadência", "media", ""],
+      ["Direito Civil", "Obrigações, contratos e responsabilidade civil", "media", ""],
+      ["Direito Civil", "Bens públicos, posse e propriedade", "baixa", ""],
+      ["Direito Processual Civil", "Fazenda Pública em juízo: prerrogativas, prazos e remessa necessária", "alta", ""],
+      ["Direito Processual Civil", "Precedentes, IRDR e recursos nos tribunais superiores", "alta", ""],
+      ["Direito Processual Civil", "Tutela provisória e execução contra a Fazenda Pública (precatórios e RPV)", "alta", ""],
+      ["Direito Processual Civil", "Ações coletivas: ação civil pública, ação popular e mandado de segurança", "alta", ""],
+      ["Direito Processual Civil", "Juizados Especiais Federais e da Fazenda Pública", "media", ""],
+      ["Direito Previdenciário", "Seguridade social e benefícios do RGPS", "alta", "Procurador Federal (INSS)."],
+      ["Direito Previdenciário", "Previdência dos servidores públicos (EC 103/2019)", "media", ""],
+      ["Direito do Trabalho", "Terceirização, responsabilidade da Administração e processo do trabalho", "media", ""],
+      ["Direito Penal", "Crimes contra a Administração Pública", "media", ""],
+      ["Direito Penal", "Lavagem de dinheiro e crimes contra o sistema financeiro e a ordem tributária", "baixa", ""],
+      ["Direito Internacional", "Tratados, imunidade de jurisdição e cooperação jurídica internacional", "media", ""],
+      ["Direito Ambiental", "Competências, licenciamento e responsabilidade ambiental", "media", ""],
+      ["Direito Empresarial", "Recuperação judicial e falência: créditos públicos", "baixa", ""],
+      ["Direitos Humanos", "Sistema interamericano e controle de convencionalidade", "baixa", ""],
+      ["Discursiva", "Discursiva: parecer ou peça judicial da Fazenda Pública", "alta", "Treino semanal: a 2ª fase é peça e questões."]
     ]
   }
 ];
@@ -5462,6 +5514,418 @@ function addSelectedEditalTopics() {
   showToast(addedCount + (addedCount === 1 ? " tema virou assunto" : " temas viraram assuntos") + " com as 3 etapas. Para espalhar pelos dias até a prova, use \"Montar plano\" em Provas.");
 }
 
+// ==================== Estudos · Cronograma mesclado ====================
+// Cronograma de 3 horas por dia para provas sem edital publicado (AGU e
+// ANPD, com editais simulados), na ordem de probabilidade de o edital sair
+// primeiro. Os temas dos editais viram uma fila só: o tema que cai nas duas
+// provas entra uma vez e conta para as duas; a nota de cada tema soma o peso
+// da prova (1ª mais provável = 2, 2ª = 1) vezes
+// a prioridade dele naquela prova (alta 3, média 2, baixa 1). Um tema novo
+// por dia de segunda a sábado, alternando as matérias, até a reta final de
+// cada prova. Fica em studiesState.schedule com mode "mix"; a ordem das
+// provas em tracks é a ordem de probabilidade. O tema pertence ao plano da
+// prova mais provável que o tem (planId); as outras aparecem como "também".
+const SCHEDULE_MIX_PACKS = [
+  { packId: "pack-agu-2026-simulado", key: "ag" },
+  { packId: "pack-anpd-2027-simulado", key: "an" }
+];
+// A prova da ANPD que veio do edital simulado antigo (14/03/2027) passa para
+// a data estimada nova, se a usuária não tiver mudado.
+const SCHEDULE_MIX_OLD_DATES = { "pack-anpd-2027-simulado": "2027-03-14" };
+const SCHEDULE_MIX_PRIORITY = { alta: 3, media: 2, baixa: 1 };
+
+function isMixSchedule(sched = studiesState.schedule) {
+  return Boolean(sched && sched.mode === "mix");
+}
+// Provas na ordem de probabilidade, com a data atual de cada uma.
+function mixTracks(sched = studiesState.schedule) {
+  return sched.tracks.map((t) => ({ ...t, date: scheduleExamDate(t) }));
+}
+function mixTrackWeight(index, count) {
+  return count - index;
+}
+function mixEditalOf(track) {
+  return studiesState.editalHistory.find((h) => h.id === track.editalId) || null;
+}
+function mixTitleSet(track) {
+  const edital = mixEditalOf(track);
+  return new Set(edital ? edital.topics.map((t) => normalizeSearchText(t.title)) : []);
+}
+
+// ---- Fila mesclada ----
+function mixMergedTopics(tracks, editais) {
+  const merged = new Map();
+  tracks.forEach((track, rank) => {
+    const weight = mixTrackWeight(rank, tracks.length);
+    editais.get(track.editalId).topics.forEach((topic, index) => {
+      const key = normalizeSearchText(topic.title);
+      const item = merged.get(key) || { title: topic.title, subject: topic.subject, ranks: [], score: 0, firstRank: rank, index };
+      item.ranks.push(rank);
+      item.score += weight * (SCHEDULE_MIX_PRIORITY[topic.priority] || 1);
+      merged.set(key, item);
+    });
+  });
+  return [...merged.values()];
+}
+// Maior nota primeiro; entre as primeiras da fila, evita repetir a matéria
+// do dia anterior.
+function mixOrderTopics(list) {
+  const rest = list.slice().sort((a, b) => b.score - a.score || a.firstRank - b.firstRank || a.index - b.index);
+  const out = [];
+  while (rest.length) {
+    const last = out.length ? out[out.length - 1].subject : "";
+    const i = rest.slice(0, 4).findIndex((t) => t.subject !== last);
+    out.push(rest.splice(i < 0 ? 0 : i, 1)[0]);
+  }
+  return out;
+}
+
+// ---- Fases: base mesclada até a reta final de cada prova ----
+function mixSchedulePhases(sched = studiesState.schedule) {
+  const tracks = mixTracks(sched).sort((a, b) => a.date.localeCompare(b.date));
+  const list = [];
+  let cursor = sched.start;
+  tracks.forEach((track) => {
+    const finalStart = addDaysIso(track.date, -SCHEDULE_FINAL_DAYS);
+    if (cursor < finalStart) list.push({ key: "mix", start: cursor, end: addDaysIso(finalStart, -1), main: track });
+    list.push({ key: "final", start: finalStart < cursor ? cursor : finalStart, end: addDaysIso(track.date, -1), main: track });
+    list.push({ key: "exam", start: track.date, end: track.date, main: track });
+    cursor = cursor > track.date ? cursor : addDaysIso(track.date, 1);
+  });
+  return list.filter((p) => p.start <= p.end);
+}
+// Dias de tema novo (segunda a sábado nas fases de base) a partir de `from`.
+function mixBaseDays(sched, from) {
+  return mixSchedulePhases(sched).filter((p) => p.key === "mix")
+    .flatMap((p) => scheduleStudyDays(p.start, p.end, from));
+}
+// Um tema por dia desde o primeiro dia; se não couber, mais de um por dia.
+function mixAssignFront(count, days) {
+  if (!days.length) return Array(count).fill("");
+  return count <= days.length ? days.slice(0, count) : studyPlanSpread(count, days);
+}
+function mixSkillDates(topics, days) {
+  const used = {};
+  return topics.map((t) => {
+    const wd = SCHEDULE_SKILL_WEEKDAY[t.subject];
+    const mine = days.filter((d) => dateOfIsoSafe(d).getDay() === wd);
+    const n = used[t.subject] || 0;
+    used[t.subject] = n + 1;
+    return mine.length ? mine[Math.min(n * 2, mine.length - 1)] : "";
+  });
+}
+
+function createMixSchedule() {
+  if (studiesState.schedule) throw new Error("O cronograma já existe. Desfaça o atual para montar de novo.");
+  const editais = new Map();
+  const tracks = SCHEDULE_MIX_PACKS.map(({ packId, key }) => {
+    const pack = EDITAL_PACKS.find((p) => p.id === packId);
+    addEditalPack(packId);
+    const edital = studiesState.editalHistory.find((h) => h.id === packId);
+    const exam = studyLibState.exams.find((e) => e.editalId === packId);
+    if (!pack || !edital || !exam) throw new Error("Não achei o edital " + ((pack && pack.short) || packId) + ".");
+    if (exam.date === SCHEDULE_MIX_OLD_DATES[packId]) exam.date = pack.exam.date;
+    if (!exam.date || exam.date <= today()) throw new Error(`A prova ${pack.short} está sem data ou já passou: ajuste a data em Provas.`);
+    editais.set(edital.id, edital);
+    return { planId: makeId(), examId: exam.id, editalId: edital.id, short: pack.short, examDate: exam.date, key };
+  });
+  saveStudyLib();
+  const sched = { id: makeId(), createdAt: Date.now(), start: today(), mode: "mix", tracks, done: {} };
+  tracks.forEach((track) => {
+    for (let old = studyPlanFor(track.examId); old; old = studyPlanFor(track.examId)) removeStudyPlan(old);
+    studiesState.studyPlans = [...(studiesState.studyPlans || []), { id: track.planId, examId: track.examId, editalId: track.editalId, scheduleId: sched.id, weekdays: [0, 1, 2, 3, 4, 5, 6], reserve: true, includeLow: true, createdAt: Date.now() }];
+  });
+  const merged = mixMergedTopics(tracks, editais);
+  const content = mixOrderTopics(merged.filter((t) => !scheduleIsSkill(t)));
+  const skills = merged.filter(scheduleIsSkill).sort((a, b) => a.firstRank - b.firstRank || a.index - b.index);
+  const days = mixBaseDays(sched, sched.start);
+  const dates = new Map();
+  mixAssignFront(content.length, days).forEach((d, i) => dates.set(content[i], d));
+  mixSkillDates(skills, days).forEach((d, i) => dates.set(skills[i], d));
+
+  let total = 0, dated = 0;
+  [...content, ...skills].forEach((topic) => {
+    const date = dates.get(topic) || "";
+    const planId = tracks[topic.ranks[0]].planId;
+    const subjectId = ensureStudySubject(topic.subject);
+    const same = (t) => normalizeSearchText(t.title) === normalizeSearchText(topic.title);
+    if (studiesState.tasks.some((t) => t.done && same(t))) return;
+    total++;
+    if (date) dated++;
+    const existing = studiesState.tasks.find((t) => !t.done && same(t));
+    if (existing) {
+      existing.date = date || existing.date;
+      existing.planId = planId;
+      return;
+    }
+    studiesState.tasks.push({
+      id: makeId(), title: topic.title, subject: subjectId, date, done: false, createdAt: Date.now(),
+      planId, reviewTopicId: "", stages: editalTopicStages(topic.title)
+    });
+  });
+  editais.forEach((edital) => edital.topics.forEach((t) => { t.added = true; }));
+  studiesState.schedule = sched;
+  setActiveEdital(studiesState.editalActiveId);
+  saveStudies();
+  return { total, dated };
+}
+
+// Troca o cronograma antigo (Transpetro + ANPD) pelo mesclado sem perder o
+// que já foi começado: assuntos pendentes com o mesmo tema são reaproveitados;
+// os que não entram no novo saem, menos os que já têm algum item marcado.
+function switchToMixSchedule() {
+  const old = studiesState.schedule;
+  const ids = new Set(old ? old.tracks.map((t) => t.planId) : []);
+  const leftovers = studiesState.tasks.filter((t) => ids.has(t.planId) && !t.done);
+  leftovers.forEach((t) => { t.planId = ""; });
+  studiesState.studyPlans = (studiesState.studyPlans || []).filter((p) => !ids.has(p.id));
+  studiesState.schedule = null;
+  const result = createMixSchedule();
+  const drop = new Set(leftovers.filter((t) => !t.planId && !studyTaskStarted(t)).map((t) => t.id));
+  leftovers.forEach((t) => { if (!t.planId && !drop.has(t.id)) t.date = ""; });
+  studiesState.tasks = studiesState.tasks.filter((t) => !drop.has(t.id));
+  saveStudies();
+  return result;
+}
+
+// ---- Tarefas do cronograma ----
+function mixScheduleTasks(sched = studiesState.schedule) {
+  const ids = new Set(sched.tracks.map((t) => t.planId));
+  return studiesState.tasks.filter((t) => ids.has(t.planId))
+    .sort((x, y) => (x.date || "9999").localeCompare(y.date || "9999") || x.createdAt - y.createdAt);
+}
+function mixContentTasks(sched = studiesState.schedule) {
+  return mixScheduleTasks(sched).filter((t) => t.date && !scheduleIsSkill({ subject: studiesSubjectName(t.subject) }));
+}
+function mixTrackOfTask(task, sched = studiesState.schedule) {
+  return mixTracks(sched).find((t) => t.planId === task.planId) || null;
+}
+// Todos os assuntos do cronograma que caem numa prova (para o progresso dela).
+function mixTasksOfTrack(track, sched = studiesState.schedule) {
+  const titles = mixTitleSet(track);
+  return mixScheduleTasks(sched).filter((t) => titles.has(normalizeSearchText(t.title)));
+}
+function mixAlsoIn(task, sched = studiesState.schedule) {
+  const key = normalizeSearchText(task.title);
+  return mixTracks(sched).filter((t) => t.planId !== task.planId && mixTitleSet(t).has(key)).map((t) => t.short);
+}
+// Prova em foco num dia: a mais provável que ainda não aconteceu.
+function mixFocusOn(iso, sched = studiesState.schedule) {
+  const list = mixTracks(sched);
+  return list.find((t) => t.date >= iso) || list[list.length - 1];
+}
+
+// ---- Blocos do dia ----
+// O bloco leva o nome da prova mais provável do tema que ainda não passou.
+function mixTaskBlock(task, kind, title, sub, iso = today()) {
+  const key = normalizeSearchText(task.title);
+  const live = mixTracks().filter((t) => t.date >= iso && (t.planId === task.planId || mixTitleSet(t).has(key)));
+  const track = live[0] || mixTrackOfTask(task);
+  const also = live.slice(1).map((t) => t.short);
+  return scheduleBlock(track, kind, title, sub + (also.length ? " · também " + also.join(", ") : ""), task);
+}
+// Treino de uma matéria (português, inglês, discursiva) das provas que ainda
+// não aconteceram.
+function mixSkillBlock(iso, subject, text) {
+  const live = new Set(mixTracks().filter((t) => t.date >= iso).map((t) => normalizeSearchText(t.short)));
+  const alive = (task) => [mixTrackOfTask(task), ...mixTracks().filter((t) => mixTitleSet(t).has(normalizeSearchText(task.title)))]
+    .some((t) => t && live.has(normalizeSearchText(t.short)));
+  const list = mixScheduleTasks().filter((t) => studiesSubjectName(t.subject) === subject && t.date && t.date <= iso && alive(t));
+  const task = list.filter((t) => !t.done)[0] || list[list.length - 1] || null;
+  if (task) return mixTaskBlock(task, "skill", text, task.title, iso);
+  return null;
+}
+function mixDayBlocks(iso, sched = studiesState.schedule) {
+  const phase = schedulePhaseOn(iso, sched);
+  if (!phase || phase.key === "exam") return [];
+  if (phase.key === "final") return scheduleFinalBlocks(phase, iso);
+  const focus = mixFocusOn(iso, sched);
+  const board = (studyLibState.exams.find((e) => e.id === focus.examId) || {}).board || "";
+  const wd = dateOfIsoSafe(iso).getDay();
+  if (wd === 0) {
+    return [
+      scheduleBlock(null, "week", "Revisão da semana", "Revisões atrasadas e flashcards dos temas da semana"),
+      scheduleBlock(focus, "mixed", "Questões mistas da semana", board ? "estilo " + board.replace(/\s*\(simulado\)/i, "") : focus.short),
+      scheduleBlock(null, "week", "Caderno de erros", "Releia os erros da semana e anote o que repetiu")
+    ];
+  }
+  const content = mixContentTasks(sched);
+  const todays = content.filter((t) => t.date === iso);
+  const before = content.filter((t) => t.date < iso);
+  const edital = mixEditalOf(focus);
+  const subjects = edital ? [...new Set(edital.topics.filter((t) => t.priority === "alta" && !scheduleIsSkill(t)).map((t) => t.subject))] : [];
+  const k = Math.round((dateOfIsoSafe(iso) - dateOfIsoSafe(sched.start)) / 86400000);
+  const first = todays[0]
+    ? mixTaskBlock(todays[0], "new", todays[0].title, scheduleTaskSubject(todays[0]) + " · tema novo", iso)
+    : scheduleBlock(focus, "practice", "Questões de " + (subjects.length ? subjects[k % subjects.length] : "matérias 🔥"), "revisão por matéria, foco " + focus.short);
+  const due = reviewEntries((r) => !r.done && r.dueDate <= iso).length;
+  const reviews = due ? plural(due, "revisão para hoje", "revisões para hoje") : "sem revisão vencida";
+  // Sem tema novo (a fila já acabou), o bloco 2 gira pelos temas já vistos da
+  // prova em foco, um por dia.
+  const focusTitles = mixTitleSet(focus);
+  const pool = before.filter((t) => focusTitles.has(normalizeSearchText(t.title)));
+  const prev = todays.length || !pool.length ? before[before.length - 1] : pool[k % pool.length];
+  const second = !prev ? scheduleBlock(null, "review", "Revisões do dia", reviews)
+    : todays.length ? mixTaskBlock(prev, "review", "Questões e revisões: " + prev.title, reviews, iso)
+      : mixTaskBlock(prev, "review", "Revisão ativa: " + prev.title, "resumo de memória e questões · " + reviews, iso);
+  const third = (wd === 2 && mixSkillBlock(iso, "Língua Portuguesa", "Português: 1 texto e as questões"))
+    || (wd === 4 && mixSkillBlock(iso, "Língua Inglesa", "Inglês: 1 texto técnico e as questões"))
+    || (wd === 6 && mixSkillBlock(iso, "Discursiva", "Discursiva: 1 peça, parecer ou caso prático"))
+    || (todays[1] && mixTaskBlock(todays[1], "new", todays[1].title, scheduleTaskSubject(todays[1]) + " · tema novo", iso))
+    || (todays[0] ? mixTaskBlock(todays[0], "law", "Lei seca e jurisprudência: " + todays[0].title, "artigos, súmulas e informativos do tema", iso)
+      : k % 2 && pool.length > 1 ? mixTaskBlock(pool[(k + Math.ceil(pool.length / 2)) % pool.length], "law", "Lei seca e jurisprudência: " + pool[(k + Math.ceil(pool.length / 2)) % pool.length].title, "artigos, súmulas e informativos", iso)
+        : scheduleBlock(focus, "mixed", "Questões da banca", board ? "estilo " + board.replace(/\s*\(simulado\)/i, "") : focus.short));
+  return [first, second, third];
+}
+
+// ---- Replanejar, reorganizar e excluir ----
+function mixRespread(sched = studiesState.schedule, { onlyIfLate = false } = {}) {
+  const iso = today();
+  const list = mixContentTasks(sched).filter((t) => !t.done && t.date >= (onlyIfLate ? "" : iso));
+  if (!list.length || (onlyIfLate && !list.some((t) => t.date < iso))) return 0;
+  const dates = mixAssignFront(list.length, mixBaseDays(sched, iso));
+  let moved = 0;
+  list.forEach((t, i) => { if (dates[i] && t.date !== dates[i]) { t.date = dates[i]; moved++; } });
+  return moved;
+}
+function mixReplan() {
+  const sched = studiesState.schedule;
+  const iso = today();
+  let moved = mixRespread(sched, { onlyIfLate: true });
+  mixScheduleTasks(sched).filter((t) => !t.done && t.date && t.date < iso && scheduleIsSkill({ subject: studiesSubjectName(t.subject) })).forEach((t) => {
+    const next = studyPlanDays(iso, addDaysIso(iso, 6), [SCHEDULE_SKILL_WEEKDAY[studiesSubjectName(t.subject)]])[0];
+    if (next) { t.date = next; moved++; }
+  });
+  saveStudies();
+  return moved;
+}
+// Nova ordem de probabilidade: refaz a fila dos temas pendentes com os pesos
+// novos, usando os dias de hoje em diante.
+function mixMoveTrack(planId, step) {
+  const sched = studiesState.schedule;
+  const i = sched.tracks.findIndex((t) => t.planId === planId);
+  const j = i + step;
+  if (i < 0 || j < 0 || j >= sched.tracks.length) return 0;
+  [sched.tracks[i], sched.tracks[j]] = [sched.tracks[j], sched.tracks[i]];
+  return mixRequeue(sched);
+}
+function mixRequeue(sched = studiesState.schedule) {
+  const tracks = mixTracks(sched);
+  const editais = new Map(tracks.map((t) => [t.editalId, mixEditalOf(t) || { topics: [] }]));
+  const order = mixOrderTopics(mixMergedTopics(tracks, editais).filter((t) => !scheduleIsSkill(t)));
+  const pos = new Map(order.map((t, i) => [normalizeSearchText(t.title), { i, planId: tracks[t.ranks[0]].planId }]));
+  const iso = today();
+  const list = mixContentTasks(sched).filter((t) => !t.done && t.date >= iso);
+  list.forEach((t) => { const p = pos.get(normalizeSearchText(t.title)); if (p) t.planId = p.planId; });
+  const at = (t) => (pos.has(normalizeSearchText(t.title)) ? pos.get(normalizeSearchText(t.title)).i : order.length);
+  const dates = mixAssignFront(list.length, mixBaseDays(sched, iso));
+  let moved = 0;
+  list.slice().sort((a, b) => at(a) - at(b)).forEach((t, n) => { if (dates[n] && t.date !== dates[n]) { t.date = dates[n]; moved++; } });
+  saveStudies();
+  return moved;
+}
+// Excluir uma prova: o tema que também cai em outra passa para ela; o que só
+// era dela sai (pendente). Os dias que ficaram livres são usados pela fila.
+function mixRemoveTrack(planId) {
+  const sched = studiesState.schedule;
+  const rest = mixTracks(sched).filter((t) => t.planId !== planId);
+  studiesState.tasks = studiesState.tasks.filter((t) => {
+    if (t.planId !== planId || t.done) return true;
+    const key = normalizeSearchText(t.title);
+    const other = rest.find((r) => mixTitleSet(r).has(key));
+    if (other) { t.planId = other.planId; return true; }
+    return false;
+  });
+  studiesState.studyPlans = (studiesState.studyPlans || []).filter((p) => p.id !== planId);
+  sched.tracks = sched.tracks.filter((t) => t.planId !== planId);
+  if (!sched.tracks.length) studiesState.schedule = null;
+  else mixRespread(sched);
+}
+
+// ---- Tela ----
+function mixPhasesHtml() {
+  const iso = today();
+  const tracks = mixTracks();
+  const total = tracks.reduce((n, t, i) => n + mixTrackWeight(i, tracks.length), 0);
+  return `<div class="cr-phases">${mixSchedulePhases().map((p) => {
+    if (p.key === "exam") return `<div class="cr-milestone t-${p.main.key}"><i></i>${escapeHtml(formatShortDateBR(p.start))} · Prova ${escapeHtml(p.main.short)} (estimada)</div>`;
+    const live = tracks.filter((t) => t.date >= p.start);
+    const liveTotal = live.reduce((n, t) => n + mixTrackWeight(tracks.indexOf(t), tracks.length), 0) || total;
+    const split = p.key === "final" ? `<i class="t-rv" style="width:100%"></i>`
+      : live.map((t) => `<i class="t-${t.key}" style="width:${(mixTrackWeight(tracks.indexOf(t), tracks.length) / liveTotal * 100).toFixed(1)}%"></i>`).join("");
+    const title = p.key === "final" ? `Reta final ${p.main.short}` : `Base mesclada: ${live.map((t) => t.short).join(" + ")}`;
+    const text = p.key === "final"
+      ? `3 h só de ${p.main.short}: revisão geral, questões da banca, discursiva e dois simulados completos.`
+      : `Um tema novo por dia (segunda a sábado) na ordem de probabilidade: ${live.map((t) => t.short).join(", ")}. Tema comum às provas entra uma vez e conta para todas. Domingo: revisão da semana.`;
+    return `<div class="cr-phase${iso >= p.start && iso <= p.end ? " now" : ""}">
+      <span class="cr-when">${escapeHtml(formatShortDateBR(p.start).slice(0, 5))} – ${escapeHtml(formatShortDateBR(p.end).slice(0, 5))}</span>
+      <div><strong>${escapeHtml(title)}</strong><div class="cr-split">${split}</div><p>${escapeHtml(text)}</p></div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
+function mixExamCardsHtml() {
+  return `<div class="cr-exams">${mixTracks().map((t, i) => {
+    const list = mixTasksOfTrack(t);
+    const done = list.filter((x) => x.done).length;
+    const days = daysUntil(t.date);
+    return `<div class="cr-exam t-${t.key}">
+      <div class="cr-exam-top"><strong>${escapeHtml(t.short)}</strong><b>${days > 0 ? plural(days, "dia", "dias") : days === 0 ? "hoje" : "feita"}</b></div>
+      <small>${i + 1}ª mais provável · prova estimada em ${escapeHtml(formatShortDateBR(t.date))} <span class="cr-sim">edital simulado</span></small>
+      <div class="exam-plan-bar"><span style="width:${list.length ? Math.round((done / list.length) * 100) : 0}%"></span></div>
+      <small>${done} de ${plural(list.length, "assunto", "assuntos")} desta prova</small>
+    </div>`;
+  }).join("")}</div>`;
+}
+
+function mixEditHtml() {
+  const tracks = mixTracks();
+  const arrow = (attr, value, step, off, what) => `<button type="button" class="hj-btn" ${attr}="${escapeHtml(value)}|${step}"${off ? " disabled" : ""} aria-label="${step < 0 ? "Subir" : "Descer"} ${what}">${step < 0 ? "↑" : "↓"}</button>`;
+  const examRows = tracks.map((t, i) => `<li class="t-${t.key}">
+      <span class="cr-edit-mat"><b>${i + 1}º · ${escapeHtml(t.short)}</b><small>prova estimada em ${escapeHtml(formatShortDateBR(t.date))} · peso ${mixTrackWeight(i, tracks.length)}</small></span>
+      <span class="cr-edit-arrows">${arrow("data-cr-rank", t.planId, -1, i === 0, "prova")}${arrow("data-cr-rank", t.planId, 1, i === tracks.length - 1, "prova")}
+        <button type="button" class="exam-link danger" data-cr-del-track="${escapeHtml(t.planId)}">Excluir</button></span>
+    </li>`).join("");
+  const order = scheduleSubjectOrder(null);
+  const tasks = scheduleMovableTasks(null);
+  const rows = order.map((subject, i) => {
+    const mine = tasks.filter((t) => t.subject === subject);
+    return `<li>
+      <span class="cr-edit-mat"><b>${escapeHtml(studiesSubjectName(subject) || "Sem matéria")}</b><small>${plural(mine.length, "tema", "temas")} · a partir de ${escapeHtml(formatShortDateBR(mine[0].date).slice(0, 5))}</small></span>
+      <span class="cr-edit-arrows">${arrow("data-cr-move", "all|" + subject, -1, i === 0, "matéria")}${arrow("data-cr-move", "all|" + subject, 1, i === order.length - 1, "matéria")}</span>
+    </li>`;
+  }).join("");
+  return `<div class="cr-edit">
+    <section class="cr-edit-track mix">
+      <div class="cr-edit-head"><strong>Provas</strong><small>ordem de probabilidade do edital sair</small></div>
+      <p class="cr-note">Quando um edital for publicado, ajuste a data da prova em Provas e suba a prova para o 1º lugar: a fila dos temas pendentes é refeita com os pesos novos.</p>
+      <ol class="cr-edit-list">${examRows}</ol>
+    </section>
+    <section class="cr-edit-track mix">
+      <div class="cr-edit-head"><strong>Matérias</strong><small>as duas provas juntas</small></div>
+      ${rows ? `<p class="cr-note">Ordem das matérias nos próximos dias. Use as setas para estudar uma matéria antes de outra: os temas trocam de dia, o ritmo continua o mesmo.</p><ol class="cr-edit-list">${rows}</ol>`
+        : `<p class="hj-empty">Nenhum tema pendente com data daqui para a frente.</p>`}
+    </section>
+  </div>`;
+}
+
+function mixIntroHtml(replacing) {
+  const packs = SCHEDULE_MIX_PACKS.map(({ packId }) => EDITAL_PACKS.find((p) => p.id === packId)).filter(Boolean);
+  return `
+    <section class="hj-card cr-intro">
+      <div class="hj-card-head"><h3>${replacing ? "Novo: cronograma AGU + ANPD" : "Montar o cronograma"}</h3><span>editais simulados, na ordem de probabilidade</span></div>
+      <ol class="cr-intro-list">
+        ${packs.map((p, i) => `<li><b>${escapeHtml(p.short)}</b> (peso ${packs.length - i}): ${plural(p.topics.length, "tema", "temas")}, prova estimada em ${escapeHtml(formatShortDateBR(p.exam.date))} · ${escapeHtml(p.banca)}</li>`).join("")}
+      </ol>
+      <ul class="cr-intro-list">
+        <li>Os temas das duas provas viram uma fila só: o que cai nas duas é estudado uma vez e vem antes; a prova mais provável pesa mais.</li>
+        <li>3 blocos de 1 hora por dia: tema novo, questões e revisões, e um treino (português, inglês, discursiva ou lei seca). Domingo: revisão da semana.</li>
+        <li>Uma semana de reta final antes de cada prova. As datas são estimativas: ajuste em Provas quando o edital sair.</li>
+        ${replacing ? `<li>O cronograma atual sai. Os assuntos já começados ficam, e os que se repetem no novo continuam de onde pararam.</li>` : ""}
+      </ul>
+      <button type="button" class="hj-btn primary" data-cr-${replacing ? "switch" : "create-mix"}>${replacing ? "Trocar pelo cronograma novo" : "Criar cronograma"}</button>
+    </section>`;
+}
 // ==================== Estudos · Cronograma ====================
 // Cronograma de 3 horas por dia (3 blocos de 1 hora, sem cronômetro) para duas
 // provas ao mesmo tempo: Transpetro (06/12/2026) e ANPD (edital simulado,
@@ -5488,8 +5952,8 @@ function normalizeStudySchedule(raw) {
     editalId: String((t && t.editalId) || ""),
     short: String((t && t.short) || "").slice(0, 30),
     examDate: iso(t && t.examDate),
-    key: t && (t.key === "tp" || t.key === "an") ? t.key : ""
-  })).filter((t) => t.planId && t.examDate).slice(0, 2);
+    key: t && ["tp", "an", "ag"].includes(t.key) ? t.key : ""
+  })).filter((t) => t.planId && t.examDate).slice(0, raw.mode === "mix" ? 3 : 2);
   if (!tracks.length || !iso(raw.start)) return null;
   // A cor de cada prova (tp/an) fica guardada para não trocar quando uma sai.
   tracks.forEach((t, i) => { if (!t.key) t.key = i ? "an" : "tp"; });
@@ -5499,7 +5963,7 @@ function normalizeStudySchedule(raw) {
     const blocks = [...new Set(list.map(Number).filter((n) => n >= 1 && n <= 3))].sort();
     if (blocks.length) done[day] = blocks;
   });
-  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), tracks, done };
+  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(raw.mode === "mix" ? { mode: "mix" } : {}), tracks, done };
 }
 
 // ---- Fases ----
@@ -5520,6 +5984,7 @@ function schedulePair(sched = studiesState.schedule) {
   return list.length > 1 ? list : [null, list[0]];
 }
 function schedulePhases(sched = studiesState.schedule) {
+  if (isMixSchedule(sched)) return mixSchedulePhases(sched);
   const [a, b] = schedulePair(sched);
   const list = !a ? [
     { key: "only", start: sched.start, end: addDaysIso(b.date, -SCHEDULE_FINAL_DAYS - 1), main: b },
@@ -5673,6 +6138,7 @@ function removeStudySchedule() {
 // Temas atrasados (e os que vêm depois) andam para a frente a partir de hoje,
 // dentro da fase de cada um.
 function replanStudySchedule() {
+  if (isMixSchedule()) return mixReplan();
   const sched = studiesState.schedule;
   const iso = today();
   const phases = schedulePhases(sched);
@@ -5764,6 +6230,7 @@ function scheduleFinalBlocks(phase, iso) {
 
 function scheduleDayBlocks(iso, sched = studiesState.schedule) {
   if (!sched) return [];
+  if (isMixSchedule(sched)) return mixDayBlocks(iso, sched);
   const phase = schedulePhaseOn(iso, sched);
   if (!phase || phase.key === "examA" || phase.key === "examB") return [];
   if (phase.key === "finalA" || phase.key === "finalB") return scheduleFinalBlocks(phase, iso);
@@ -5822,7 +6289,9 @@ function scheduleTrackOfExam(examId) {
 // Temas novos ainda por fazer, de hoje em diante (treinos ficam nos dias fixos).
 function scheduleMovableTasks(track) {
   const iso = today();
-  return scheduleTrackTasks(track).filter((t) => !t.done && t.date >= iso && !scheduleIsSkill({ subject: studiesSubjectName(t.subject) }));
+  const list = track ? scheduleTrackTasks(track) : studiesState.tasks.filter((t) => t.date && studiesState.schedule.tracks.some((x) => x.planId === t.planId))
+    .sort((x, y) => x.date.localeCompare(y.date) || x.createdAt - y.createdAt);
+  return list.filter((t) => !t.done && t.date >= iso && !scheduleIsSkill({ subject: studiesSubjectName(t.subject) }));
 }
 // Matérias na ordem em que aparecem no cronograma (pelo primeiro tema).
 function scheduleSubjectOrder(track) {
@@ -5857,6 +6326,7 @@ function moveScheduleSubject(track, subject, step) {
 function removeScheduleTrack(planId) {
   const sched = studiesState.schedule;
   if (!sched) return;
+  if (isMixSchedule(sched)) { mixRemoveTrack(planId); saveStudies(); return; }
   const plan = (studiesState.studyPlans || []).find((p) => p.id === planId);
   if (plan) removeStudyPlan(plan);
   sched.tracks.forEach((t, i) => { if (!t.key) t.key = i ? "an" : "tp"; });
@@ -5880,8 +6350,11 @@ function deleteScheduleExam(planId) {
   if (!track) return false;
   const pending = studiesState.tasks.filter((t) => t.planId === planId && !t.done).length;
   const others = scheduleTracks().filter((t) => t.planId !== planId);
-  const rest = others.length ? ` ${others[0].short} passa a ter as 3 horas por dia.` : " O cronograma fica vazio.";
-  if (!confirm(`Excluir a prova ${track.short}? ${plural(pending, "assunto pendente dela sai", "assuntos pendentes dela saem")} do cronograma; os concluídos, as revisões e o edital ficam.${rest}`)) return false;
+  const mix = isMixSchedule();
+  const rest = !others.length ? " O cronograma fica vazio."
+    : mix ? ` Os temas que também caem em ${others.map((t) => t.short).join(" ou ")} continuam; a fila usa os dias que ficaram livres.`
+      : ` ${others[0].short} passa a ter as 3 horas por dia.`;
+  if (!confirm(`Excluir a prova ${track.short}? ${mix ? "Os assuntos pendentes só dela saem" : plural(pending, "assunto pendente dela sai", "assuntos pendentes dela saem")} do cronograma; os concluídos, as revisões e o edital ficam.${rest}`)) return false;
   removeScheduleTrack(planId);
   studyLibState.exams = studyLibState.exams.filter((e) => e.id !== track.examId);
   studiesState.tasks.forEach((t) => { if (t.examId === track.examId) t.examId = ""; });
@@ -5891,6 +6364,7 @@ function deleteScheduleExam(planId) {
 }
 
 function scheduleEditHtml() {
+  if (isMixSchedule()) return mixEditHtml();
   const arrow = (track, subject, step, off) => `<button type="button" class="hj-btn" data-cr-move="${escapeHtml(track.planId)}|${escapeHtml(subject)}|${step}"${off ? " disabled" : ""} aria-label="${step < 0 ? "Subir" : "Descer"} matéria">${step < 0 ? "↑" : "↓"}</button>`;
   return `<div class="cr-edit">${scheduleTracks().map((track) => {
     const order = scheduleSubjectOrder(track);
@@ -5963,7 +6437,7 @@ function scheduleWeekHtml(iso) {
     const phase = schedulePhaseOn(d);
     const wd = new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(dateOfIsoSafe(d)).replace(".", "");
     const body = blocks.length ? blocks.map((b) => `<td>${cell(b)}</td>`).join("")
-      : `<td colspan="3"><div class="cr-cell t-rv">${phase && (phase.key === "examA" || phase.key === "examB") ? "📝 Prova " + escapeHtml(phase.main.short) : "—"}</div></td>`;
+      : `<td colspan="3"><div class="cr-cell t-rv">${phase && /^exam/.test(phase.key) ? "📝 Prova " + escapeHtml(phase.main.short) : "—"}</div></td>`;
     return `<tr class="${d === today() ? "today" : ""}"><th scope="row">${escapeHtml(wd)} ${escapeHtml(formatShortDateBR(d).slice(0, 5))}</th>${body}</tr>`;
   }).join("");
   return `
@@ -5978,6 +6452,7 @@ function scheduleWeekHtml(iso) {
 }
 
 function schedulePhasesHtml() {
+  if (isMixSchedule()) return mixPhasesHtml();
   const iso = today();
   return `<div class="cr-phases">${schedulePhases().map((p) => {
     const exam = p.key === "examA" || p.key === "examB";
@@ -5993,6 +6468,7 @@ function schedulePhasesHtml() {
 }
 
 function scheduleExamCardsHtml() {
+  if (isMixSchedule()) return mixExamCardsHtml();
   return `<div class="cr-exams">${scheduleTracks().map((t) => {
     const list = studiesState.tasks.filter((x) => x.planId === t.planId);
     const done = list.filter((x) => x.done).length;
@@ -6013,23 +6489,13 @@ function renderStudySchedule() {
   const panel = $("#studiesPanelSchedule");
   if (!panel) return;
   const sched = studiesState.schedule;
-  const names = sched ? scheduleTracks().map((t) => t.short).join(" e ") : "a Transpetro e a ANPD";
+  const names = sched ? (isMixSchedule() ? mixTracks() : scheduleTracks()).map((t) => t.short).join(", ").replace(/, ([^,]*)$/, " e $1") : "a AGU e a ANPD";
   const head = `
     <div class="studies-top"><div class="studies-brand"><span class="studies-r lg">r</span><div>
       <h2>Cronograma</h2><p>3 horas por dia em 3 blocos de 1 hora, para ${escapeHtml(names)}.</p>
     </div></div></div>`;
   if (!sched) {
-    const packs = SCHEDULE_PACK_IDS.map((id) => EDITAL_PACKS.find((p) => p.id === id)).filter(Boolean);
-    panel.innerHTML = head + `
-      <section class="hj-card cr-intro">
-        <div class="hj-card-head"><h3>Montar o cronograma</h3><span>Transpetro + ANPD (edital simulado)</span></div>
-        <ul class="cr-intro-list">
-          ${packs.map((p) => `<li><b>${escapeHtml(p.short)}</b>: ${plural(p.topics.length, "tema", "temas")}, prova em ${escapeHtml(formatShortDateBR(p.exam.date))}${p.exam.board ? " · " + escapeHtml(p.exam.board) : ""}</li>`).join("")}
-          <li>Até a reta final da Transpetro: 2 h de Transpetro e 1 h de ANPD por dia. Depois da prova, 3 h de ANPD.</li>
-          <li>Cada tema vira um assunto com as 3 etapas e uma data. Os editais e as provas entram em Provas.</li>
-        </ul>
-        <button type="button" class="hj-btn primary" data-cr-create>Criar cronograma</button>
-      </section>`;
+    panel.innerHTML = head + mixIntroHtml(false);
     return;
   }
   const iso = scheduleDate || today();
@@ -6042,7 +6508,7 @@ function renderStudySchedule() {
       ${behind ? `<button type="button" class="hj-btn primary" data-cr-replan>Replanejar ${plural(behind, "tema atrasado", "temas atrasados")}</button>` : ""}
       <button type="button" class="exam-link" data-cr-edital>Ver os editais</button>
       <button type="button" class="exam-link" data-cr-remove>Desfazer cronograma</button>
-    </div>`;
+    </div>${isMixSchedule() ? "" : mixIntroHtml(true)}`;
 }
 
 // Cartão curto na aba Hoje.
@@ -6072,9 +6538,10 @@ function initStudySchedule() {
     const btn = e.target.closest("button");
     if (!btn) return;
     const d = btn.dataset;
-    if (d.crCreate !== undefined) {
+    if (d.crCreateMix !== undefined || d.crSwitch !== undefined || d.crCreate !== undefined) {
+      if (d.crSwitch !== undefined && !confirm("Trocar o cronograma atual pelo de AGU + ANPD? Os assuntos já começados ficam.")) return;
       try {
-        const r = createStudySchedule();
+        const r = d.crSwitch !== undefined ? switchToMixSchedule() : d.crCreate !== undefined ? createStudySchedule() : createMixSchedule();
         scheduleView = "day";
         scheduleDate = "";
         scheduleRerender();
@@ -6105,10 +6572,16 @@ function initStudySchedule() {
       scheduleRerender();
       return showToast(moved ? `${plural(moved, "tema mudou", "temas mudaram")} de data, a partir de hoje.` : "Nada para replanejar.");
     }
+    if (d.crRank) {
+      const [planId, step] = d.crRank.split("|");
+      const moved = mixMoveTrack(planId, Number(step));
+      scheduleRerender();
+      return showToast(`Ordem das provas: ${mixTracks().map((t) => t.short).join(", ")}.${moved ? " " + plural(moved, "tema mudou", "temas mudaram") + " de dia." : ""}`);
+    }
     if (d.crMove) {
       const [planId, subject, step] = d.crMove.split("|");
-      const track = scheduleTrackByPlan(planId);
-      if (!track) return;
+      const track = planId === "all" ? null : scheduleTrackByPlan(planId);
+      if (!track && planId !== "all") return;
       const moved = moveScheduleSubject(track, subject, Number(step));
       scheduleRerender();
       return showToast(moved ? `${studiesSubjectName(subject) || "Matéria"} ${Number(step) < 0 ? "subiu" : "desceu"}: ${plural(moved, "tema mudou", "temas mudaram")} de dia.` : "A ordem já era essa.");
