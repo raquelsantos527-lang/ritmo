@@ -1,6 +1,8 @@
 // ==================== Estudos · Editais prontos ====================
 // Conteúdo programático dos editais: Transpetro 2026 (o que a usuária mandou)
-// e ANPD 2027, simulado a partir do PSS 2025 (o do TCE-SP saiu em out/2026),
+// e os simulados de ANPD (a partir do PSS 2025) e AGU (concursos de
+// 2022/2023), com os temas comuns escritos do mesmo jeito para o cronograma
+// mesclado juntar (o do TCE-SP saiu em out/2026),
 // já separados por matéria e com a prioridade de cada tema. Entram como um
 // edital salvo comum (Provas › Editais) e,
 // quando há data, como prova agendada ligada a ele. A prioridade é uma
@@ -80,7 +82,7 @@ const EDITAL_PACKS = [
     short: "ANPD",
     examName: "ANPD 2027 · Especialista em Regulação (edital simulado)",
     banca: "Cebraspe (simulado)",
-    exam: { name: "ANPD · Especialista (simulado)", board: "Cebraspe (simulado)", date: "2027-03-14", time: "", place: "" },
+    exam: { name: "ANPD · Especialista (simulado)", board: "Cebraspe (simulado)", date: "2027-04-18", time: "", place: "" },
     summary: "Edital simulado em out/2026, a partir do PSS 2025 (IADES), da transformação da ANPD em agência reguladora e dos editais recentes de agências federais. Formato estimado: 120 itens certo/errado (50 de conhecimentos gerais e 70 de específicos) e uma discursiva. Banca e data são palpites: troque quando o edital real sair.",
     topics: [
       ["Proteção de Dados (LGPD)", "LGPD: fundamentos, princípios e conceitos", "alta", "Núcleo dos conhecimentos específicos."],
@@ -118,6 +120,56 @@ const EDITAL_PACKS = [
       ["Raciocínio Lógico", "Proposições, conectivos e equivalências lógicas", "baixa", ""],
       ["Ética no Serviço Público", "Ética e integridade no serviço público federal", "baixa", ""],
       ["Discursiva", "Discursiva: estudo de caso sobre tratamento de dados ou incidente", "alta", "Treino semanal."]
+    ]
+  },
+  {
+    id: "pack-agu-2026-simulado",
+    short: "AGU",
+    examName: "AGU 2026/2027 · Carreiras jurídicas: Advogado da União, PGFN, Procurador Federal e Procurador do BC (edital simulado)",
+    banca: "Cebraspe (simulado)",
+    exam: { name: "AGU · Carreiras jurídicas (simulado)", board: "Cebraspe (simulado)", date: "2027-03-07", time: "", place: "" },
+    summary: "Edital simulado em out/2026 a partir dos concursos de 2022/2023 (Cebraspe) das carreiras da AGU e do último de Procurador do Banco Central. Concurso autorizado com 170 vagas (previsão: 50 Advogado da União, 50 PGFN, 50 Procurador Federal e 20 Procurador do BC) e edital esperado até o fim de 2026. Formato estimado: objetiva certo/errado, depois discursiva (peça e questões) e oral. Banca e data são palpites: troque quando o edital real sair.",
+    topics: [
+      ["Legislação da AGU", "Lei Orgânica da AGU (LC 73/1993), PGF (Lei 10.480/2002) e PGFN", "alta", "Cai em todas as carreiras."],
+      ["Direito Constitucional", "Controle de constitucionalidade", "alta", ""],
+      ["Direito Constitucional", "Organização dos Poderes e funções essenciais à Justiça", "alta", "AGU (art. 131) e Ministério Público."],
+      ["Direito Constitucional", "Direitos e garantias fundamentais e remédios constitucionais", "alta", ""],
+      ["Direito Constitucional", "Organização do Estado e repartição de competências", "alta", ""],
+      ["Direito Constitucional", "Administração Pública na Constituição (arts. 37 a 41)", "media", ""],
+      ["Direito Constitucional", "Ordem econômica, financeira e Sistema Financeiro Nacional", "media", "Procurador do BC."],
+      ["Direito Administrativo", "Licitações e contratos (Lei 14.133/2021)", "alta", ""],
+      ["Direito Administrativo", "Responsabilidade civil do Estado", "alta", ""],
+      ["Direito Administrativo", "Improbidade administrativa (Lei 8.429/1992)", "alta", ""],
+      ["Direito Administrativo", "Processo administrativo federal (Lei 9.784/1999)", "alta", ""],
+      ["Direito Administrativo", "Atos, poderes, agentes públicos e Lei 8.112/1990", "media", ""],
+      ["Direito Administrativo", "Serviços públicos, concessões e PPP", "media", ""],
+      ["Direito Administrativo", "Intervenção do Estado na propriedade e desapropriação", "media", ""],
+      ["Direito Administrativo", "Controle da Administração e TCU", "media", ""],
+      ["Direito Tributário", "Sistema tributário nacional, limitações ao poder de tributar e imunidades", "alta", ""],
+      ["Direito Tributário", "Obrigação e crédito tributário, lançamento, prescrição e decadência", "alta", ""],
+      ["Direito Tributário", "Execução fiscal (Lei 6.830/1980), dívida ativa e transação tributária", "alta", "PGFN."],
+      ["Direito Tributário", "Reforma tributária (EC 132/2023 e LC 214/2025): IBS, CBS e Imposto Seletivo", "alta", "Tema novo."],
+      ["Direito Tributário", "Tributos federais em espécie e contribuições sociais", "media", ""],
+      ["Direito Financeiro", "Orçamento público, LRF e precatórios", "media", ""],
+      ["Direito Econômico", "Defesa da concorrência (Lei 12.529/2011) e regulação bancária", "media", "Procurador do BC."],
+      ["Direito Civil", "Parte geral: negócio jurídico, prescrição e decadência", "media", ""],
+      ["Direito Civil", "Obrigações, contratos e responsabilidade civil", "media", ""],
+      ["Direito Civil", "Bens públicos, posse e propriedade", "baixa", ""],
+      ["Direito Processual Civil", "Fazenda Pública em juízo: prerrogativas, prazos e remessa necessária", "alta", ""],
+      ["Direito Processual Civil", "Precedentes, IRDR e recursos nos tribunais superiores", "alta", ""],
+      ["Direito Processual Civil", "Tutela provisória e execução contra a Fazenda Pública (precatórios e RPV)", "alta", ""],
+      ["Direito Processual Civil", "Ações coletivas: ação civil pública, ação popular e mandado de segurança", "alta", ""],
+      ["Direito Processual Civil", "Juizados Especiais Federais e da Fazenda Pública", "media", ""],
+      ["Direito Previdenciário", "Seguridade social e benefícios do RGPS", "alta", "Procurador Federal (INSS)."],
+      ["Direito Previdenciário", "Previdência dos servidores públicos (EC 103/2019)", "media", ""],
+      ["Direito do Trabalho", "Terceirização, responsabilidade da Administração e processo do trabalho", "media", ""],
+      ["Direito Penal", "Crimes contra a Administração Pública", "media", ""],
+      ["Direito Penal", "Lavagem de dinheiro e crimes contra o sistema financeiro e a ordem tributária", "baixa", ""],
+      ["Direito Internacional", "Tratados, imunidade de jurisdição e cooperação jurídica internacional", "media", ""],
+      ["Direito Ambiental", "Competências, licenciamento e responsabilidade ambiental", "media", ""],
+      ["Direito Empresarial", "Recuperação judicial e falência: créditos públicos", "baixa", ""],
+      ["Direitos Humanos", "Sistema interamericano e controle de convencionalidade", "baixa", ""],
+      ["Discursiva", "Discursiva: parecer ou peça judicial da Fazenda Pública", "alta", "Treino semanal: a 2ª fase é peça e questões."]
     ]
   }
 ];

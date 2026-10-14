@@ -308,10 +308,13 @@ function deleteExam(id) {
   const plan = studyPlanFor(exam.id);
   const pending = plan ? studyPlanTasks(plan).filter((t) => !t.done).length : 0;
   const planNote = plan ? ` O plano de estudos dela também sai${pending ? ` (${plural(pending, "tarefa pendente", "tarefas pendentes")})` : ""}; as tarefas concluídas ficam.` : "";
-  if (!confirm(`Excluir "${exam.name}"?${planNote} Não dá para desfazer.`)) return false;
+  const track = scheduleTrackOfExam(exam.id);
+  const schedNote = track ? " Ela também sai do cronograma." : "";
+  if (!confirm(`Excluir "${exam.name}"?${planNote}${schedNote} Não dá para desfazer.`)) return false;
   studyLibState.exams = studyLibState.exams.filter((e) => e.id !== id);
   const linked = studiesState.tasks.some((t) => t.examId === id);
-  if (plan) removeStudyPlan(plan);
+  if (track) removeScheduleTrack(track.planId);
+  else if (plan) removeStudyPlan(plan);
   studiesState.tasks.forEach((t) => { if (t.examId === id) t.examId = ""; });
   saveStudyLib();
   if (plan || linked) { saveStudies(); renderCalendar(); }

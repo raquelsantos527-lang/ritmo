@@ -802,6 +802,157 @@ test("Plano de estudos: botão no cartão da prova abre a janela com a prévia",
   }
 });
 
+test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns uma vez, editar e excluir", async () => {
+  const cloud = new Map();
+  const app = await loadApp({ cloud });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    if (s.today() > "2027-01-31") return; // os editais simulados têm datas fixas
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("schedule");
+    const panel = doc.querySelector("#studiesPanelSchedule");
+    panel.querySelector("[data-cr-create-mix]").click();
+    const sched = s.studiesState.schedule;
+    assert.equal(sched.mode, "mix");
+    assert.deepEqual(Array.from(sched.tracks, (t) => t.short), ["AGU", "ANPD"]);
+    assert.equal(s.studyLibState.exams.length, 2);
+
+    // Tema comum (está nos dois editais) vira um assunto só, no plano da AGU.
+    const lic = s.studiesState.tasks.filter((t) => t.title === "Licitações e contratos (Lei 14.133/2021)");
+    assert.equal(lic.length, 1);
+    assert.equal(lic[0].planId, sched.tracks[0].planId);
+    const titles = new Set();
+    s.EDITAL_PACKS.filter((p) => /agu|anpd-2027/.test(p.id)).forEach((p) => p.topics.forEach((t) => titles.add(s.normalizeSearchText(t[1]))));
+    assert.equal(s.studiesState.tasks.length, titles.size, "um assunto por tema distinto");
+
+    // A fila começa pelo que mais pesa: tema comum e da AGU antes de tema só da ANPD.
+    const content = Array.from(s.mixContentTasks());
+    const firstOnlyAnpd = content.findIndex((t) => t.planId === sched.tracks[1].planId);
+    assert.ok(firstOnlyAnpd >= 3, "tema só da ANPD não abre a fila");
+    assert.ok(content.filter((t) => t.planId === sched.tracks[0].planId).every((t) => t.date < "2027-02-28"), "temas da AGU antes da reta final da AGU");
+
+    assert.equal(s.scheduleDayBlocks(s.today()).length, 3);
+    assert.ok(s.scheduleDayBlocks("2027-03-03").length === 3, "reta final da AGU");
+
+    // Um tema em 3 dias: leitura, resumo (2 dias de estudo depois) e questões.
+    const t0 = content[0];
+    const stageDay = (stage) => Array.from(t0.stages[stage], (i) => i.date)[0];
+    const r = stageDay("reconhecimento"), q = stageDay("solidificacao");
+    assert.ok(t0.date < r && r < q, "etapas em dias diferentes");
+    assert.deepEqual(Array.from(s.scheduleDayBlocks(r).filter((b) => b.taskId === t0.id), (b) => b.stage), ["reconhecimento"]);
+    assert.deepEqual(Array.from(s.scheduleDayBlocks(q).filter((b) => b.taskId === t0.id), (b) => b.stage), ["solidificacao"]);
+    // Marcar a atividade do bloco já conta o bloco do dia.
+    panel.querySelector('[data-cr-view="day"]').click();
+    const box = panel.querySelector(`[data-cr-item^="${s.today()}|1|${t0.id}|conhecimento"]`);
+    assert.ok(box, "bloco 1 de hoje mostra a leitura do tema com caixinha");
+    box.checked = true;
+    box.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    assert.ok(Array.from(s.studiesState.schedule.done[s.today()] || []).includes(1), "bloco 1 feito");
+    assert.ok(t0.stages.conhecimento[0].done);
+    // Cronograma da v123 (sem os dias das etapas) ganha os dias ao abrir.
+    const t1 = content[1];
+    t1.stages.reconhecimento.forEach((i) => { delete i.date; });
+    delete s.studiesState.schedule.stageDates;
+    s.setStudiesTab("schedule");
+    assert.ok(t1.stages.reconhecimento[0].date > t1.date);
+    assert.equal(s.studiesState.schedule.stageDates, 1);
+
+    const openResched = (key, iso) => {
+      panel.querySelector('[data-cr-view="day"]').click();
+      panel.querySelector('[data-cr-day="0"]')?.click();
+      for (let i = 0; i < 90 && !panel.querySelector(`[data-cr-resched="${key}"]`); i++) panel.querySelector('[data-cr-day="1"]').click();
+      panel.querySelector(`[data-cr-resched="${key}"]`).click();
+    };
+    const t2 = content[2];
+    const leitura = t2.date;
+    openResched(`${t2.id}|conhecimento`);
+    panel.querySelector(`[data-cr-move-to^="${t2.id}|conhecimento|"]`).click();
+    assert.ok(t2.date > leitura && new Date(t2.date + "T12:00").getDay() !== 0, "leitura no próximo dia de estudo");
+    assert.ok(t2.stages.reconhecimento[0].date > t2.date && t2.stages.solidificacao[0].date > t2.stages.reconhecimento[0].date, "as etapas andam junto");
+
+    const resumo = t1.stages.reconhecimento[0].date;
+    const leitura1 = t1.date;
+    openResched(`${t1.id}|reconhecimento`);
+    const only = panel.querySelector(`[data-cr-move-date="${t1.id}|reconhecimento"]`);
+    assert.ok(!panel.querySelector(`[data-cr-push="${t1.id}|reconhecimento"]`), "etapa sozinha não adia a fila");
+    only.value = s.addDaysIso(resumo, 3);
+    only.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    assert.equal(t1.stages.reconhecimento[0].date, s.addDaysIso(resumo, 3));
+    assert.equal(t1.date, leitura1, "a leitura não muda");
+    assert.ok(t1.stages.solidificacao[0].date > t1.stages.reconhecimento[0].date, "questões depois do resumo");
+
+    const t3 = content[3];
+    const queue = Array.from(s.mixContentTasks()).filter((t) => !t.done && t.date >= t3.date).map((t) => [t, t.date]);
+    openResched(`${t3.id}|conhecimento`);
+    panel.querySelector(`[data-cr-push="${t3.id}|conhecimento"]`).click();
+    assert.ok(queue.length > 3 && queue.every(([t, d]) => t.date > d), "o tema e os seguintes andaram");
+    panel.querySelector('[data-cr-day="0"]')?.click();
+    assert.equal(s.scheduleDayBlocks("2027-03-07").length, 0, "dia da prova da AGU");
+    panel.querySelector('[data-cr-view="week"]').click();
+    panel.querySelector('[data-cr-view="phases"]').click();
+    assert.ok(panel.textContent.includes("Base mesclada"));
+    assert.equal(panel.querySelectorAll(".cr-exam").length, 2);
+
+    // Editar: subir a ANPD para o 1º lugar refaz a fila; matérias andam.
+    panel.querySelector('[data-cr-view="edit"]').click();
+    const anpd = sched.tracks[1].planId;
+    panel.querySelector(`[data-cr-rank="${anpd}|-1"]`).click();
+    assert.equal(s.studiesState.schedule.tracks[0].short, "ANPD");
+    assert.equal(lic[0].planId, anpd, "o tema comum passa para a prova mais provável");
+    const order = Array.from(s.scheduleSubjectOrder(null));
+    panel.querySelector(`[data-cr-move="all|${order[1]}|-1"]`).click();
+    assert.equal(s.scheduleSubjectOrder(null)[0], order[1]);
+
+    // Excluir a ANPD: tema comum fica (passa para a AGU), tema só da ANPD sai.
+    app.window.confirm = () => true;
+    const an = s.studiesState.schedule.tracks.find((t) => t.short === "ANPD");
+    panel.querySelector(`[data-cr-del-track="${an.planId}"]`).click();
+    assert.equal(s.studiesState.schedule.tracks.length, 1);
+    assert.equal(lic[0].planId, s.studiesState.schedule.tracks[0].planId, "tema comum passa para a AGU");
+    assert.ok(!s.studiesState.tasks.some((t) => t.title === "LGPD: fundamentos, princípios e conceitos"));
+    assert.ok(!s.studyLibState.exams.some((e) => e.id === an.examId));
+    assert.equal(s.scheduleDayBlocks(s.addDaysIso(s.today(), 1)).length === 3 || s.scheduleDayBlocks(s.addDaysIso(s.today(), 2)).length === 3, true);
+
+    await wait(50);
+    const saved = s.normalizeStudySchedule(cloud.get("users/A/ritmo_state/4").data.schedule);
+    assert.equal(saved.mode, "mix");
+    assert.equal(saved.tracks.length, 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Cronograma: trocar o antigo (Transpetro + ANPD) pelo mesclado mantém o que já foi começado", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    if (s.today() > "2026-11-20") return;
+    s.createStudySchedule();
+    const tpPlan = s.studiesState.schedule.tracks[0].planId;
+    const started = s.studiesState.tasks.find((t) => t.planId === tpPlan && !/Língua|Discursiva/.test(t.title));
+    started.stages.conhecimento[0].done = true;
+    const lgpd = s.studiesState.tasks.find((t) => t.title === "LGPD: fundamentos, princípios e conceitos");
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("schedule");
+    app.window.confirm = () => true;
+    doc.querySelector("#studiesPanelSchedule [data-cr-switch]").click();
+    assert.equal(s.studiesState.schedule.mode, "mix");
+    assert.ok(s.studiesState.tasks.includes(started), "assunto começado da Transpetro fica");
+    assert.equal(started.date, "");
+    assert.ok(s.studiesState.tasks.includes(lgpd), "assunto da ANPD é reaproveitado");
+    assert.ok(lgpd.planId && lgpd.date);
+    assert.equal(s.studyLibState.exams.find((e) => e.editalId === "pack-anpd-2027-simulado").date, "2027-04-18", "data estimada nova da ANPD");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
 const isoOffset = (days) => {
   const d = new Date();
   d.setDate(d.getDate() + days);
@@ -1414,7 +1565,8 @@ test("Cronograma: Transpetro + ANPD simulada em 3 blocos por dia, com assuntos d
     s.setStudiesTab("schedule");
     const panel = doc.querySelector("#studiesPanelSchedule");
     assert.ok(!panel.classList.contains("hidden"));
-    panel.querySelector("[data-cr-create]").click();
+    s.createStudySchedule(); // o cronograma antigo continua funcionando para quem já tem
+    s.setStudiesTab("schedule");
 
     const sched = s.studiesState.schedule;
     assert.ok(sched, "cronograma criado");
@@ -1428,7 +1580,7 @@ test("Cronograma: Transpetro + ANPD simulada em 3 blocos por dia, com assuntos d
     assert.ok(tpTasks.filter((t) => t.date).every((t) => t.date < "2026-11-29"), "Transpetro antes da reta final");
     const high = new Set(tp.topics.filter((t) => t[2] === "alta").map((t) => t[1]));
     assert.ok(tpTasks.filter((t) => high.has(t.title)).every((t) => t.date), "prioridade alta tem data");
-    assert.ok(anTasks.every((t) => t.date && t.date < "2027-03-14"), "ANPD toda com data, antes da prova");
+    assert.ok(anTasks.every((t) => t.date && t.date < "2027-04-18"), "ANPD toda com data, antes da prova");
 
     assert.equal(s.scheduleDayBlocks(s.today()).length, 3);
     assert.equal(s.scheduleDayBlocks("2026-12-06").length, 0, "dia da prova sem blocos");
@@ -1447,24 +1599,25 @@ test("Cronograma: Transpetro + ANPD simulada em 3 blocos por dia, com assuntos d
     const day = s.studiesState.tasks.find((t) => t.planId === sched.tracks[0].planId && !skillIds.has(t.subject) && t.date > s.today() && new Date(t.date + "T12:00").getDay() !== 0);
     const viewTo = (task) => {
       panel.querySelector('[data-cr-day="0"]')?.click();
-      for (let i = 0; i < 60 && !panel.querySelector(`[data-cr-move="${task.id}"]`); i++) panel.querySelector('[data-cr-day="1"]').click();
-      panel.querySelector(`[data-cr-move="${task.id}"]`).click();
+      for (let i = 0; i < 60 && !panel.querySelector(`[data-cr-resched="${task.id}|"]`); i++) panel.querySelector('[data-cr-day="1"]').click();
+      panel.querySelector(`[data-cr-resched="${task.id}|"]`).click();
     };
     const viewed = day.date;
     viewTo(day);
     panel.querySelector(`[data-cr-move-to^="${day.id}|"]`).click();
-    assert.equal(day.date, s.addDaysIso(viewed, 1), "foi para o dia seguinte");
+    const nextDay = new Date(s.addDaysIso(viewed, 1) + "T12:00").getDay() ? s.addDaysIso(viewed, 1) : s.addDaysIso(viewed, 2);
+    assert.equal(day.date, nextDay, "foi para o próximo dia de estudo");
 
     const target = s.addDaysIso(day.date, 2);
     viewTo(day);
-    const input = panel.querySelector(`[data-cr-move-date="${day.id}"]`);
+    const input = panel.querySelector(`[data-cr-move-date="${day.id}|"]`);
     input.value = target;
     input.dispatchEvent(new app.window.Event("change", { bubbles: true }));
     assert.equal(day.date, target, "foi para o dia escolhido");
 
     const later = s.studiesState.tasks.filter((t) => t.planId === day.planId && !skillIds.has(t.subject) && t.date && t.date >= day.date).map((t) => [t, t.date]);
     viewTo(day);
-    panel.querySelector(`[data-cr-push="${day.id}"]`).click();
+    panel.querySelector(`[data-cr-push="${day.id}|"]`).click();
     assert.ok(later.length > 1 && later.every(([t, d]) => t.date > d && new Date(t.date + "T12:00").getDay() !== 0), "este e os seguintes andaram, sem cair no domingo");
     panel.querySelector('[data-cr-day="0"]')?.click();
 
@@ -1491,6 +1644,65 @@ test("Cronograma: Transpetro + ANPD simulada em 3 blocos por dia, com assuntos d
     assert.equal(s.studiesState.schedule, null);
     assert.equal(s.studiesState.tasks.length, 0, "assuntos pendentes saem");
     assert.equal(s.studiesState.studyPlans.length, 0);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Cronograma · Editar: reorganizar matérias troca os dias e excluir uma prova deixa a outra com as 3 horas", async () => {
+  const cloud = new Map();
+  const app = await loadApp({ cloud });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    if (s.today() > "2026-11-20") return; // os editais prontos têm datas fixas
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("schedule");
+    const panel = doc.querySelector("#studiesPanelSchedule");
+    s.createStudySchedule(); // o cronograma antigo continua funcionando para quem já tem
+    s.setStudiesTab("schedule");
+    const sched = s.studiesState.schedule;
+    const [tpTrack, anTrack] = s.scheduleTracks();
+
+    panel.querySelector('[data-cr-view="edit"]').click();
+    assert.equal(panel.querySelectorAll(".cr-edit-track").length, 2);
+    const before = Array.from(s.scheduleSubjectOrder(tpTrack));
+    assert.ok(before.length >= 2);
+    const slots = Array.from(s.scheduleMovableTasks(tpTrack), (t) => t.date).sort();
+    panel.querySelector(`[data-cr-move="${tpTrack.planId}|${before[1]}|-1"]`).click();
+    const after = Array.from(s.scheduleSubjectOrder(tpTrack));
+    assert.equal(after[0], before[1], "a segunda matéria passou para o começo");
+    assert.deepEqual(Array.from(s.scheduleMovableTasks(tpTrack), (t) => t.date).sort(), slots, "mesmos dias, só a ordem muda");
+    const first = s.scheduleMovableTasks(tpTrack)[0];
+    assert.equal(first.subject, before[1]);
+
+    // Exclui a Transpetro: os assuntos pendentes saem, a ANPD fica com tudo.
+    const tpExam = tpTrack.examId;
+    const doneTask = s.studiesState.tasks.find((t) => t.planId === tpTrack.planId);
+    doneTask.done = true;
+    app.window.confirm = () => true;
+    panel.querySelector(`[data-cr-del-track="${tpTrack.planId}"]`).click();
+    assert.equal(s.studiesState.schedule.tracks.length, 1);
+    assert.ok(!s.studyLibState.exams.some((e) => e.id === tpExam), "a prova sai de Provas");
+    assert.ok(s.studiesState.tasks.includes(doneTask), "concluído fica");
+    assert.ok(!s.studiesState.tasks.some((t) => t.planId === tpTrack.planId && !t.done), "pendentes da Transpetro saem");
+    const blocks = s.scheduleDayBlocks(s.addDaysIso(s.today(), 1));
+    assert.ok(blocks.length === 3 && blocks.every((b) => b.track === "an" || b.track === "rv"), "3 horas de ANPD");
+    assert.equal(s.schedulePhases()[0].key, "only");
+    panel.querySelector('[data-cr-view="week"]').click();
+    panel.querySelector('[data-cr-view="phases"]').click();
+
+    // Recarrega da nuvem com uma prova só.
+    await wait(50);
+    assert.equal(cloud.get("users/A/ritmo_state/4").data.schedule.tracks.length, 1);
+    assert.ok(s.normalizeStudySchedule(cloud.get("users/A/ritmo_state/4").data.schedule), "cronograma de uma prova é válido");
+
+    // Excluir a última pela aba Provas desfaz o cronograma.
+    s.deleteExam(anTrack.examId);
+    assert.equal(s.studiesState.schedule, null);
+    assert.equal(sched.tracks.length >= 0, true);
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
