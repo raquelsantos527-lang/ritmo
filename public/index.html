@@ -40,6 +40,7 @@
             <button class="nav-item studies-nav" data-view="studies"><span class="studies-r">r</span> <span class="nav-label">Estudos</span> <b class="count-badge" id="studiesCount">0</b></button>
             <button class="nav-item beauty-nav" data-view="beauty"><span class="beauty-r">r</span> <span class="nav-label">Beleza</span> <b class="count-badge" id="beautyCount">0</b></button>
             <button class="nav-item challenge-nav" data-view="challenges"><span>🎯</span> <span class="nav-label">Desafios</span> <b class="count-badge hidden" id="challengeCount">0</b></button>
+            <button class="nav-item curriculum-nav" data-view="curriculum"><span>🎓</span> <span class="nav-label">Currículo</span></button>
             <button class="nav-item vault-nav" data-view="vault"><span>🔐</span> <span class="nav-label">Senhas</span></button>
           </div>
         </nav>
@@ -538,6 +539,8 @@
 
 
         <section class="challenge-section hidden" id="challengeSection" aria-label="Desafios"></section>
+
+        <section class="curriculum-section hidden" id="curriculumSection" aria-label="Currículo"></section>
 
         <section class="beauty-section hidden" id="beautySection" aria-label="Beleza">
           <div class="beauty-tabs" id="beautyTabs" role="tablist">
@@ -1050,6 +1053,58 @@
             <span></span>
             <button class="secondary-button" type="button" id="challengeCancel">Cancelar</button>
             <button class="primary-button ch-primary" type="submit">Salvar</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <!-- Currículo: novo / editar registro -->
+    <div class="modal-backdrop hidden" id="cvBackdrop">
+      <section class="task-modal cv-modal" role="dialog" aria-modal="true" aria-labelledby="cvModalTitle">
+        <div class="modal-header">
+          <h2 id="cvModalTitle">Novo registro</h2>
+          <button class="icon-button" type="button" id="cvClose" aria-label="Fechar">×</button>
+        </div>
+        <form id="cvForm">
+          <label>Tipo
+            <select name="kind"></select>
+          </label>
+          <label data-cv-field="title"><span>Curso</span>
+            <input name="title" maxlength="160" required />
+          </label>
+          <label data-cv-field="org"><span>Instituição</span>
+            <input name="org" maxlength="160" />
+          </label>
+          <label data-cv-field="levelSelect">Nível
+            <select name="levelSelect"></select>
+          </label>
+          <label data-cv-field="levelText"><span>Classificação</span>
+            <input name="levelText" maxlength="80" placeholder="Ex.: 3º lugar" />
+          </label>
+          <div class="form-grid">
+            <label data-cv-field="start">Início
+              <input name="start" type="month" />
+            </label>
+            <label data-cv-field="end"><span>Até</span>
+              <input name="end" type="month" />
+            </label>
+          </div>
+          <label class="cv-check" data-cv-field="current"><input name="current" type="checkbox" /> Em andamento / atual</label>
+          <label data-cv-field="hours">Carga horária (horas)
+            <input name="hours" type="number" min="0" max="20000" inputmode="numeric" />
+          </label>
+          <label>Link do certificado ou comprovante (opcional)
+            <input name="link" type="text" inputmode="url" autocapitalize="off" maxlength="500" placeholder="https://drive.google.com/..." />
+          </label>
+          <label>Detalhes (opcional)
+            <textarea name="notes" rows="3" maxlength="1500" placeholder="Atividades, tema do trabalho de conclusão, observações"></textarea>
+          </label>
+          <label class="cv-check"><input name="hidden" type="checkbox" /> Guardar só para mim (não aparece no currículo)</label>
+          <div class="modal-actions">
+            <button class="delete-button hidden" type="button" id="cvDelete">Excluir</button>
+            <span></span>
+            <button class="secondary-button" type="button" id="cvCancel">Cancelar</button>
+            <button class="primary-button cv-primary" type="submit">Salvar</button>
           </div>
         </form>
       </section>

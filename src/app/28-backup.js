@@ -8,7 +8,7 @@
 //   - "{AAAA-MM-DD}__{seção}"  → conteúdo de uma seção (kind: "section")
 // Tudo é gravado num único lote (writeBatch): ou entra o backup inteiro, ou nada.
 const BACKUP_SECTIONS = [
-  { id: STATE_ROW_ID, label: "Tarefas, listas e desafios" },
+  { id: STATE_ROW_ID, label: "Tarefas, listas, desafios e currículo" },
   { id: FINANCE_ROW_ID, label: "Finanças" },
   { id: HEALTH_ROW_ID, label: "Saúde (arquivada)" },
   { id: STUDIES_ROW_ID, label: "Estudos" },
@@ -28,7 +28,7 @@ function backupsCollection() {
 
 function backupSectionSummary(id, data) {
   if (!data) return "vazio";
-  if (id === STATE_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " tarefas" + (Array.isArray(data.challenges) && data.challenges.length ? ", " + data.challenges.length + " desafios" : "");
+  if (id === STATE_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " tarefas" + (Array.isArray(data.challenges) && data.challenges.length ? ", " + data.challenges.length + " desafios" : "") + (data.curriculum && Array.isArray(data.curriculum.items) && data.curriculum.items.length ? ", " + data.curriculum.items.length + " registros do currículo" : "");
   if (id === FINANCE_ROW_ID) return (Array.isArray(data.months) ? data.months.length : 0) + " meses";
   if (id === STUDIES_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " tarefas de estudo";
   if (id === STUDY_LIB_ROW_ID) return (Array.isArray(data.jurisprudence) ? data.jurisprudence.length : 0) + " julgados, " + (Array.isArray(data.exams) ? data.exams.length : 0) + " provas";
@@ -224,7 +224,7 @@ async function flushCloudWrites() {
 
 // Conteúdo do documento das tarefas (STATE_ROW_ID).
 function stateDocData() {
-  return { tasks, user_buckets: userBuckets, preferences: userPreferences, portraits: monthPortraits, challenges: challengeState };
+  return { tasks, user_buckets: userBuckets, preferences: userPreferences, portraits: monthPortraits, challenges: challengeState, curriculum: curriculumState };
 }
 
 function syncStateToCloud() {
@@ -270,6 +270,10 @@ function applyRemoteState(data) {
     if (Array.isArray(data.challenges)) {
       challengeState = normalizeChallenges(data.challenges);
       localStorage.setItem(CHALLENGES_STORAGE_KEY, JSON.stringify(challengeState));
+    }
+    if (data.curriculum && typeof data.curriculum === "object") {
+      curriculumState = normalizeCurriculum(data.curriculum);
+      localStorage.setItem(CURRICULUM_STORAGE_KEY, JSON.stringify(curriculumState));
     }
   } finally {
     isSyncingFromCloud = false;

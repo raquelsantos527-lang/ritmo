@@ -1305,3 +1305,136 @@ test("Editais prontos: leis locais do TCE-SP viram tarefas com etapas de lei sec
     app.close();
   }
 });
+
+test("Currículo: registrar pela janela, campos por tipo, montar o currículo e sincronizar", async () => {
+  const cloud = new Map();
+  const app = await loadApp({ cloud });
+  let storage;
+  try {
+    await app.login("A");
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="curriculum"]').click();
+    await wait(20);
+    const section = doc.querySelector("#curriculumSection");
+    assert.ok(!section.classList.contains("hidden"), "a aba aparece");
+
+    // Dados pessoais: salvam ao sair do campo.
+    const name = section.querySelector('[data-cv-profile="name"]');
+    name.value = "Raquel Santos";
+    name.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    assert.equal(app.state.curriculumState.profile.name, "Raquel Santos");
+
+    // Curso: uma data só e carga horária; sem campo de início.
+    section.querySelector('[data-cv="new"][data-kind="curso"]').click();
+    const f = doc.querySelector("#cvForm");
+    assert.ok(!doc.querySelector("#cvBackdrop").classList.contains("hidden"));
+    assert.ok(f.querySelector('[data-cv-field="start"]').classList.contains("hidden"));
+    assert.ok(!f.querySelector('[data-cv-field="hours"]').classList.contains("hidden"));
+    f.elements.namedItem("title").value = "Nova Lei de Licitações";
+    f.elements.namedItem("org").value = "ENAP";
+    f.elements.namedItem("end").value = "2026-03";
+    f.elements.namedItem("hours").value = "40";
+    f.elements.namedItem("link").value = "drive.google.com/certificado";
+    f.requestSubmit();
+    await wait(20);
+
+    // Experiência: período com "atual" esconde o fim.
+    section.querySelector('[data-cv="new"]').click();
+    f.elements.namedItem("kind").value = "experiencia";
+    f.elements.namedItem("kind").dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    assert.ok(!f.querySelector('[data-cv-field="start"]').classList.contains("hidden"));
+    assert.ok(f.querySelector('[data-cv-field="hours"]').classList.contains("hidden"));
+    f.elements.namedItem("current").checked = true;
+    f.elements.namedItem("current").dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    assert.ok(f.querySelector('[data-cv-field="end"]').classList.contains("hidden"));
+    f.elements.namedItem("title").value = "Advogada";
+    f.elements.namedItem("org").value = "Câmara Municipal de Poços de Caldas";
+    f.elements.namedItem("start").value = "2020-02";
+    f.requestSubmit();
+    await wait(20);
+
+    // Guardado só para mim: fica nos registros, fora do currículo.
+    section.querySelector('[data-cv="new"]').click();
+    f.elements.namedItem("kind").value = "curso";
+    f.elements.namedItem("kind").dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    f.elements.namedItem("title").value = "Curso que não quero mostrar";
+    f.elements.namedItem("hidden").checked = true;
+    f.requestSubmit();
+    await wait(20);
+
+    const s = app.state;
+    assert.equal(s.curriculumState.items.length, 3);
+    const course = s.curriculumState.items.find((it) => it.kind === "curso" && !it.hidden);
+    assert.equal(course.hours, 40);
+    assert.equal(course.link, "https://drive.google.com/certificado");
+    const job = s.curriculumState.items.find((it) => it.kind === "experiencia");
+    assert.equal(s.cvPeriodLabel(job), "fev/2020 – atual");
+    assert.match(section.textContent, /40 h/);
+
+    // Editar pelo cartão.
+    section.querySelector(`[data-cv="edit"][data-id="${course.id}"]`).click();
+    assert.equal(f.elements.namedItem("title").value, "Nova Lei de Licitações");
+    f.elements.namedItem("hours").value = "60";
+    f.requestSubmit();
+    await wait(20);
+    assert.equal(s.curriculumState.items.find((it) => it.id === course.id).hours, 60);
+
+    // Currículo montado e em texto.
+    section.querySelector('[data-cv="tab"][data-tab="preview"]').click();
+    const sheet = section.querySelector("#cvSheet");
+    assert.match(sheet.textContent, /Raquel Santos/);
+    assert.match(sheet.textContent, /Câmara Municipal de Poços de Caldas/);
+    assert.doesNotMatch(sheet.textContent, /não quero mostrar/);
+    const text = s.curriculumPlainText();
+    assert.match(text, /CURSOS E CAPACITAÇÕES\n- Nova Lei de Licitações — ENAP · mar\/2026 · 60 h/);
+    assert.doesNotMatch(text, /não quero mostrar/);
+
+    await wait(500);
+    const synced = cloud.get("users/A/ritmo_state/1").data.curriculum;
+    assert.equal(synced.items.length, 3, "vai para a nuvem junto com as tarefas");
+    assert.equal(synced.profile.name, "Raquel Santos");
+    storage = app.storageSnapshot();
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+
+  const again = await loadApp({ storage });
+  try {
+    assert.equal(again.state.curriculumState.items.length, 3, "guardado no aparelho (ordem de carregamento)");
+  } finally {
+    again.close();
+  }
+
+  // Outro aparelho da mesma conta recebe da nuvem.
+  const phone = await loadApp({ cloud });
+  try {
+    await phone.login("A", 500);
+    assert.equal(phone.state.curriculumState.profile.name, "Raquel Santos");
+    assert.equal(phone.state.curriculumState.items.length, 3);
+  } finally {
+    phone.close();
+  }
+});
+
+test("Currículo: dados estranhos da nuvem são limpos", async () => {
+  const app = await loadApp();
+  try {
+    const n = app.state.normalizeCurriculum({
+      profile: { name: "  Ana  ", summary: 5 },
+      items: [
+        { kind: "inventado", title: "Algo" },
+        { kind: "curso", title: "" },
+        { kind: "experiencia", title: "Cargo", start: "2024-05", end: "2021-01", hours: 30, current: false },
+        { kind: "idioma", title: "Inglês", start: "2020-01", end: "2020-02", level: "Fluente", link: "javascript:alert(1)" }
+      ]
+    });
+    assert.equal(n.profile.name, "Ana");
+    assert.equal(n.items.length, 3);
+    assert.equal(n.items[0].kind, "outro");
+    assert.deepEqual([n.items[1].start, n.items[1].end, n.items[1].hours], ["2021-01", "2024-05", 0], "datas trocadas se invertidas; experiência não tem horas");
+    assert.deepEqual([n.items[2].start, n.items[2].end, n.items[2].link, n.items[2].level], ["", "", "", "Fluente"]);
+  } finally {
+    app.close();
+  }
+});

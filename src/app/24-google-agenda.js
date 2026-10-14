@@ -191,7 +191,7 @@ function openDeepLink(target) {
   if (!passwordReady) { pendingDeepLink = target; return; }
   pendingDeepLink = "";
   if (location.search.includes("abrir=")) history.replaceState(null, "", location.pathname);
-  const views = { financas: "finance", beleza: "beauty", revisoes: "studies", hoje: "today", senhas: "vault", desafios: "challenges" };
+  const views = { financas: "finance", beleza: "beauty", revisoes: "studies", hoje: "today", senhas: "vault", desafios: "challenges", curriculo: "curriculum" };
   // Atalhos do ícone do app (manifest.json → shortcuts).
   if (target === "nova-tarefa") { currentView = "today"; render(); openTaskModal(); return; }
   if (target === "novo-gasto") {

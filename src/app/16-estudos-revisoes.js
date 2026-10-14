@@ -389,6 +389,7 @@ initDebts();
 initRepeatModal();
 initVault();
 initChallenges();
+initCurriculum();
 initJurisPanel();
 initExamsPanel();
 initStudyTrail();
