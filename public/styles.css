@@ -2580,3 +2580,7 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
   .cr-slot b { font-size: 16px; }
   .cr-phase { grid-template-columns: 1fr; }
 }
+.cr-links { display: flex; gap: 12px; flex-wrap: wrap; }
+.cr-move { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 6px; padding: 8px; border-radius: 10px; background: #fffbeb; font-size: 12px; color: #6b6880; }
+.cr-move label { display: flex; gap: 6px; align-items: center; }
+.cr-move input { font: inherit; padding: 4px 6px; border: 1px solid #f0cf91; border-radius: 8px; background: #fff; }

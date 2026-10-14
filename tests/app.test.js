@@ -1441,6 +1441,33 @@ test("Cronograma: Transpetro + ANPD simulada em 3 blocos por dia, com assuntos d
     assert.deepEqual(Array.from(s.studiesState.schedule.done[s.today()]), [1]);
     assert.equal(panel.querySelector(".cr-block").classList.contains("done"), true);
 
+    // Reagendar o tema novo de um bloco: dia seguinte, outro dia, ou adiar
+    // ele e os seguintes da mesma prova.
+    const skillIds = new Set(s.studiesState.subjects.filter((x) => ["Língua Inglesa", "Língua Portuguesa", "Discursiva"].includes(x.name)).map((x) => x.id));
+    const day = s.studiesState.tasks.find((t) => t.planId === sched.tracks[0].planId && !skillIds.has(t.subject) && t.date > s.today() && new Date(t.date + "T12:00").getDay() !== 0);
+    const viewTo = (task) => {
+      panel.querySelector('[data-cr-day="0"]')?.click();
+      for (let i = 0; i < 60 && !panel.querySelector(`[data-cr-move="${task.id}"]`); i++) panel.querySelector('[data-cr-day="1"]').click();
+      panel.querySelector(`[data-cr-move="${task.id}"]`).click();
+    };
+    const viewed = day.date;
+    viewTo(day);
+    panel.querySelector(`[data-cr-move-to^="${day.id}|"]`).click();
+    assert.equal(day.date, s.addDaysIso(viewed, 1), "foi para o dia seguinte");
+
+    const target = s.addDaysIso(day.date, 2);
+    viewTo(day);
+    const input = panel.querySelector(`[data-cr-move-date="${day.id}"]`);
+    input.value = target;
+    input.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    assert.equal(day.date, target, "foi para o dia escolhido");
+
+    const later = s.studiesState.tasks.filter((t) => t.planId === day.planId && !skillIds.has(t.subject) && t.date && t.date >= day.date).map((t) => [t, t.date]);
+    viewTo(day);
+    panel.querySelector(`[data-cr-push="${day.id}"]`).click();
+    assert.ok(later.length > 1 && later.every(([t, d]) => t.date > d && new Date(t.date + "T12:00").getDay() !== 0), "este e os seguintes andaram, sem cair no domingo");
+    panel.querySelector('[data-cr-day="0"]')?.click();
+
     panel.querySelector('[data-cr-view="week"]').click();
     assert.equal(panel.querySelectorAll(".cr-week tbody tr").length, 7);
     panel.querySelector('[data-cr-view="phases"]').click();

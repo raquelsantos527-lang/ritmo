@@ -14,6 +14,7 @@ const SCHEDULE_DONE_KEEP_DAYS = 200;
 const SCHEDULE_SKILL_WEEKDAY = { "Língua Inglesa": 2, "Língua Portuguesa": 4, "Discursiva": 0 };
 let scheduleView = "day";
 let scheduleDate = "";
+let scheduleMoving = ""; // assunto com as opções de reagendar abertas
 
 function normalizeStudySchedule(raw) {
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.tracks)) return null;
@@ -234,6 +235,43 @@ function scheduleBehind() {
   return studiesState.tasks.filter((t) => ids.has(t.planId) && !t.done && t.date && t.date < iso).length;
 }
 
+// ---- Reagendar um assunto ----
+function scheduleMoveHtml(taskId, iso) {
+  const id = escapeHtml(taskId);
+  return `
+    <div class="cr-move">
+      <button type="button" class="hj-btn" data-cr-move-to="${id}|${addDaysIso(iso, 1)}">Para o dia seguinte</button>
+      <button type="button" class="hj-btn" data-cr-push="${id}">Adiar este e os seguintes</button>
+      <label>Outro dia <input type="date" data-cr-move-date="${id}" min="${today()}" /></label>
+    </div>`;
+}
+function scheduleTaskIsSkill(task) {
+  return Object.prototype.hasOwnProperty.call(SCHEDULE_SKILL_WEEKDAY, studiesSubjectName(task.subject));
+}
+function rescheduleStudyTask(taskId, date) {
+  const task = studiesState.tasks.find((t) => t.id === taskId);
+  if (!task || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  task.date = date;
+  saveStudies();
+  return task;
+}
+// Adia o assunto e todos os seguintes da mesma prova (temas para o próximo
+// dia de estudo, de segunda a sábado; treinos uma semana).
+function pushStudyScheduleFrom(taskId) {
+  const task = studiesState.tasks.find((t) => t.id === taskId);
+  if (!task || !task.date) return 0;
+  const skill = scheduleTaskIsSkill(task);
+  const list = studiesState.tasks.filter((t) => t.planId === task.planId && !t.done && t.date && t.date >= task.date && scheduleTaskIsSkill(t) === skill);
+  list.forEach((t) => {
+    if (skill) { t.date = addDaysIso(t.date, 7); return; }
+    let d = addDaysIso(t.date, 1);
+    while (dateOfIsoSafe(d).getDay() === 0) d = addDaysIso(d, 1);
+    t.date = d;
+  });
+  saveStudies();
+  return list.length;
+}
+
 // ---- Blocos do dia ----
 function scheduleTrackTasks(track) {
   return studiesState.tasks.filter((t) => t.planId === track.planId && t.date)
@@ -347,13 +385,16 @@ const SCHEDULE_PHASE_TEXT = {
 const SCHEDULE_PHASE_TITLE = { both: "Duas provas", finalA: "Reta final", examA: "Dia da prova", only: "Só", finalB: "Reta final", examB: "Dia da prova" };
 
 function scheduleBlockHtml(block, n, iso, done) {
+  // Só o tema novo e o treino do dia mudam de data; "Questões: …" segue o tema.
+  const movable = block.taskId && (block.kind === "new" || block.kind === "skill");
   return `
     <div class="cr-block t-${block.track}${done ? " done" : ""}">
       <div class="cr-slot">Bloco <b>${n}</b><small>1 h</small></div>
       <div class="cr-body">
         <span class="cr-mat">${escapeHtml(block.label)}${block.sub ? " · " + escapeHtml(block.sub) : ""}</span>
         <strong>${escapeHtml(block.title)}</strong>
-        ${block.taskId ? `<button type="button" class="exam-link" data-cr-open="${escapeHtml(block.taskId)}">Abrir assunto</button>` : ""}
+        ${block.taskId ? `<div class="cr-links"><button type="button" class="exam-link" data-cr-open="${escapeHtml(block.taskId)}">Abrir assunto</button>${movable ? `<button type="button" class="exam-link" data-cr-move="${escapeHtml(block.taskId)}" aria-expanded="${scheduleMoving === block.taskId}">Reagendar</button>` : ""}</div>` : ""}
+        ${movable && scheduleMoving === block.taskId ? scheduleMoveHtml(block.taskId, iso) : ""}
       </div>
       <button type="button" class="cr-check" data-cr-block="${iso}|${n}" aria-pressed="${done}" aria-label="Marcar bloco ${n} como feito">✓</button>
     </div>`;
@@ -489,6 +530,14 @@ function scheduleRerender() {
 function initStudySchedule() {
   const panel = $("#studiesPanelSchedule");
   if (!panel) return;
+  panel.addEventListener("change", (e) => {
+    const input = e.target.closest("[data-cr-move-date]");
+    if (!input || !input.value) return;
+    const task = rescheduleStudyTask(input.dataset.crMoveDate, input.value);
+    scheduleMoving = "";
+    scheduleRerender();
+    if (task) showToast(`"${task.title}" foi para ${formatShortDateBR(input.value)}.`);
+  });
   panel.addEventListener("click", (e) => {
     const btn = e.target.closest("button");
     if (!btn) return;
@@ -516,6 +565,23 @@ function initStudySchedule() {
       const [iso, n] = d.crBlock.split("|");
       toggleScheduleBlock(iso, Number(n));
       return renderStudySchedule();
+    }
+    if (d.crMove) {
+      scheduleMoving = scheduleMoving === d.crMove ? "" : d.crMove;
+      return renderStudySchedule();
+    }
+    if (d.crMoveTo) {
+      const [taskId, date] = d.crMoveTo.split("|");
+      const task = rescheduleStudyTask(taskId, date);
+      scheduleMoving = "";
+      scheduleRerender();
+      return task && showToast(`"${task.title}" foi para ${formatShortDateBR(date)}.`);
+    }
+    if (d.crPush) {
+      const moved = pushStudyScheduleFrom(d.crPush);
+      scheduleMoving = "";
+      scheduleRerender();
+      return showToast(`${plural(moved, "assunto adiado", "assuntos adiados")}: este e os seguintes andaram um dia de estudo.`);
     }
     if (d.crOpen) {
       const task = studiesState.tasks.find((t) => t.id === d.crOpen);
