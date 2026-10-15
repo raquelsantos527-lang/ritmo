@@ -5792,6 +5792,8 @@ function mixStageBlock(task, stage, iso) {
 }
 // Bloco feito no dia: marcado à mão ou com algum item da etapa concluído.
 function scheduleBlockDone(block, iso, n) {
+  if (block.movedTo) return false;
+  if (block.movedFrom) return Boolean((scheduleMoveOf(block) || {}).done);
   if (scheduleDoneOn(iso).includes(n)) return true;
   if (!block.stage || !block.taskId) return false;
   const task = studiesState.tasks.find((t) => t.id === block.taskId);
@@ -5998,7 +6000,8 @@ function mixIntroHtml(replacing) {
 // estudos por prova, com scheduleId, para aparecerem no cartão da prova, na
 // Rotina e em Seu dia); os blocos de cada dia são calculados a partir dessas
 // datas e das fases. Fica em studiesState.schedule: as provas (tracks), o dia
-// de início e os blocos marcados como feitos (done: { "aaaa-mm-dd": [1, 3] }).
+// de início, os blocos marcados como feitos (done: { "aaaa-mm-dd": [1, 3] }) e
+// os blocos sem tema (revisões, questões mistas…) levados para outro dia (moves).
 const SCHEDULE_PACK_IDS = ["pack-transpetro-2026-advocacia", "pack-anpd-2027-simulado"];
 const SCHEDULE_FINAL_DAYS = 7;
 const SCHEDULE_DONE_KEEP_DAYS = 200;
@@ -6029,7 +6032,13 @@ function normalizeStudySchedule(raw) {
     const blocks = [...new Set(list.map(Number).filter((n) => n >= 1 && n <= 3))].sort();
     if (blocks.length) done[day] = blocks;
   });
-  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(raw.mode === "mix" ? { mode: "mix", ...(raw.stageDates ? { stageDates: 1 } : {}) } : {}), tracks, done };
+  const text = (v, max) => String(v || "").slice(0, max);
+  const moves = (Array.isArray(raw.moves) ? raw.moves : []).map((m) => m && typeof m === "object" && {
+    id: String(m.id || makeId()), from: iso(m.from), n: Number(m.n), to: iso(m.to), done: Boolean(m.done),
+    block: { track: text(m.block && m.block.track, 4) || "rv", label: text(m.block && m.block.label, 30), kind: text(m.block && m.block.kind, 20),
+      title: text(m.block && m.block.title, 200), sub: text(m.block && m.block.sub, 200), taskId: text(m.block && m.block.taskId, 60) }
+  }).filter((m) => m && m.from && m.to && m.from !== m.to && m.n >= 1 && m.n <= 3 && m.block.title).slice(-100);
+  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(raw.mode === "mix" ? { mode: "mix", ...(raw.stageDates ? { stageDates: 1 } : {}) } : {}), tracks, done, ...(moves.length ? { moves } : {}) };
 }
 
 // ---- Fases ----
@@ -6374,7 +6383,7 @@ function scheduleFinalBlocks(phase, iso) {
   ];
 }
 
-function scheduleDayBlocks(iso, sched = studiesState.schedule) {
+function scheduleBaseDayBlocks(iso, sched = studiesState.schedule) {
   if (!sched) return [];
   if (isMixSchedule(sched)) return mixDayBlocks(iso, sched);
   const phase = schedulePhaseOn(iso, sched);
@@ -6411,12 +6420,67 @@ function scheduleDayBlocks(iso, sched = studiesState.schedule) {
   ];
 }
 
+// Blocos do dia com os levados para outro dia: na origem o bloco fica no
+// lugar dele, marcado como movido (não conta nas horas); no destino entra
+// depois dos blocos do dia.
+function scheduleDayBlocks(iso, sched = studiesState.schedule) {
+  const base = scheduleBaseDayBlocks(iso, sched);
+  const moves = (sched && sched.moves) || [];
+  if (!moves.length) return base;
+  const out = base.map((b, i) => {
+    const m = moves.find((x) => x.from === iso && x.n === i + 1);
+    return m ? { ...b, movedTo: m.to, moveId: m.id } : b;
+  });
+  if (out.length) moves.filter((m) => m.to === iso).forEach((m) => out.push({ ...m.block, moveId: m.id, movedFrom: m.from }));
+  return out;
+}
+// Números dos blocos que contam no dia (sem os que foram para outro dia).
+function scheduleCountedBlocks(blocks) {
+  return blocks.map((b, i) => i + 1).filter((n) => !blocks[n - 1].movedTo);
+}
+function scheduleMoveOf(block) {
+  return block && block.moveId ? ((studiesState.schedule && studiesState.schedule.moves) || []).find((m) => m.id === block.moveId) || null : null;
+}
+// Leva um bloco sem tema para outro dia. Um bloco que já veio de outro dia só
+// muda de destino (e, se voltar para a origem, a mudança se desfaz).
+function moveScheduleBlock(iso, n, to) {
+  const sched = studiesState.schedule;
+  const block = sched && scheduleDayBlocks(iso)[n - 1];
+  if (!block || block.movedTo || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to === iso) return "Não deu para mudar esse bloco.";
+  if (!scheduleBaseDayBlocks(to).length) return "Nesse dia não tem blocos no cronograma.";
+  const prev = block.movedFrom && scheduleMoveOf(block);
+  if (prev) {
+    if (to === prev.from) sched.moves = sched.moves.filter((m) => m !== prev);
+    else { prev.to = to; prev.done = false; }
+  } else {
+    const { track, label, kind, title, sub, taskId } = block;
+    if (scheduleDoneOn(iso).includes(n)) toggleScheduleBlock(iso, n);
+    sched.moves = [...(sched.moves || []), { id: makeId(), from: iso, n, to, done: false, block: { track, label, kind, title, sub, taskId } }];
+  }
+  const oldest = addDaysIso(today(), -SCHEDULE_DONE_KEEP_DAYS);
+  sched.moves = sched.moves.filter((m) => m.from >= oldest || m.to >= oldest);
+  if (!sched.moves.length) delete sched.moves;
+  saveStudies();
+  return "";
+}
+function undoScheduleBlockMove(id) {
+  const sched = studiesState.schedule;
+  if (!sched || !sched.moves) return;
+  sched.moves = sched.moves.filter((m) => m.id !== id);
+  if (!sched.moves.length) delete sched.moves;
+  saveStudies();
+}
+
 function scheduleDoneOn(iso) {
   return (studiesState.schedule && studiesState.schedule.done[iso]) || [];
 }
 function toggleScheduleBlock(iso, n) {
   const sched = studiesState.schedule;
   if (!sched) return;
+  const block = scheduleDayBlocks(iso)[n - 1];
+  if (block && block.movedTo) return;
+  const move = block && block.movedFrom && scheduleMoveOf(block);
+  if (move) { move.done = !move.done; saveStudies(); return; }
   const list = new Set(scheduleDoneOn(iso));
   if (list.has(n)) list.delete(n); else list.add(n);
   if (list.size) sched.done[iso] = [...list].sort(); else delete sched.done[iso];
@@ -6552,19 +6616,42 @@ function scheduleStageItemsHtml(block, n, iso) {
   return `<div class="cr-items">${items.map((item, i) => `<label class="cr-item"><input type="checkbox" data-cr-item="${iso}|${n}|${escapeHtml(task.id)}|${block.stage}|${i}"${item.done ? " checked" : ""} /> <span>${escapeHtml(item.text)}</span></label>`).join("")}
     ${items.length > 1 ? `<small class="cr-items-note">Uma atividade já vale o bloco de hoje.</small>` : ""}</div>`;
 }
+// Bloco sem tema (revisões, questões mistas, simulado…): o próprio bloco vai
+// para outro dia.
+function scheduleBlockMoveHtml(iso, n) {
+  const ref = `${iso}|${n}`;
+  return `
+    <div class="cr-move">
+      <button type="button" class="hj-btn" data-cr-block-to="${ref}|${scheduleNextStudyDay(iso)}">Para o próximo dia de estudo</button>
+      <label>Outro dia <input type="date" data-cr-block-date="${ref}" min="${today()}" /></label>
+    </div>`;
+}
 function scheduleBlockHtml(block, n, iso, done) {
-  // Tema novo, etapa e treino mudam de data; "Questões: …" segue o tema.
+  const short = (d) => escapeHtml(formatShortDateBR(d).slice(0, 5));
+  if (block.movedTo) {
+    return `
+    <div class="cr-block t-${block.track} moved">
+      <div class="cr-slot">Bloco <b>${n}</b><small>1 h</small></div>
+      <div class="cr-body">
+        <span class="cr-mat">Foi para ${short(block.movedTo)}</span>
+        <strong>${escapeHtml(block.title)}</strong>
+        <div class="cr-links"><button type="button" class="exam-link" data-cr-block-undo="${escapeHtml(block.moveId)}">Trazer de volta</button></div>
+      </div>
+    </div>`;
+  }
+  // Tema novo, etapa e treino mudam o assunto de data; os outros blocos
+  // (revisões, questões mistas…) vão inteiros para outro dia.
   const movable = scheduleMovable(block);
-  const key = block.taskId + "|" + (block.stage || "");
+  const key = movable ? block.taskId + "|" + (block.stage || "") : `b|${iso}|${n}`;
   return `
     <div class="cr-block t-${block.track}${done ? " done" : ""}">
       <div class="cr-slot">Bloco <b>${n}</b><small>1 h</small></div>
       <div class="cr-body">
-        <span class="cr-mat">${escapeHtml(block.label)}${block.sub ? " · " + escapeHtml(block.sub) : ""}</span>
+        <span class="cr-mat">${escapeHtml(block.label)}${block.sub ? " · " + escapeHtml(block.sub) : ""}${block.movedFrom ? ` · veio de ${short(block.movedFrom)}` : ""}</span>
         <strong>${escapeHtml(block.title)}</strong>
         ${scheduleStageItemsHtml(block, n, iso)}
-        ${block.taskId ? `<div class="cr-links"><button type="button" class="exam-link" data-cr-open="${escapeHtml(block.taskId)}">Abrir assunto</button>${movable ? `<button type="button" class="exam-link" data-cr-resched="${escapeHtml(key)}" aria-expanded="${scheduleMoving === key}">Reagendar</button>` : ""}</div>` : ""}
-        ${movable && scheduleMoving === key ? scheduleMoveHtml(block, iso) : ""}
+        <div class="cr-links">${block.taskId ? `<button type="button" class="exam-link" data-cr-open="${escapeHtml(block.taskId)}">Abrir assunto</button>` : ""}<button type="button" class="exam-link" data-cr-resched="${escapeHtml(key)}" aria-expanded="${scheduleMoving === key}">Reagendar</button></div>
+        ${scheduleMoving === key ? (movable ? scheduleMoveHtml(block, iso) : scheduleBlockMoveHtml(iso, n)) : ""}
       </div>
       <button type="button" class="cr-check" data-cr-block="${iso}|${n}" aria-pressed="${done}" aria-label="Marcar bloco ${n} como feito">✓</button>
     </div>`;
@@ -6573,29 +6660,31 @@ function scheduleBlockHtml(block, n, iso, done) {
 function scheduleDayHtml(iso) {
   const blocks = scheduleDayBlocks(iso);
   const phase = schedulePhaseOn(iso);
-  const done = blocks.map((b, i) => i + 1).filter((n) => scheduleBlockDone(blocks[n - 1], iso, n));
+  const counted = scheduleCountedBlocks(blocks);
+  const done = counted.filter((n) => scheduleBlockDone(blocks[n - 1], iso, n));
   const label = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(dateOfIsoSafe(iso));
   const nav = `
     <div class="cr-daynav">
       <button type="button" class="hj-btn" data-cr-day="-1" aria-label="Dia anterior">‹</button>
       <h3>${escapeHtml(label.charAt(0).toUpperCase() + label.slice(1))}</h3>
       <button type="button" class="hj-btn" data-cr-day="1" aria-label="Próximo dia">›</button>
-      ${iso !== today() ? `<button type="button" class="exam-link" data-cr-day="0">Voltar para hoje</button>` : `<span class="cr-hours">${done.length} de ${blocks.length} h feitas</span>`}
+      ${iso !== today() ? `<button type="button" class="exam-link" data-cr-day="0">Voltar para hoje</button>` : `<span class="cr-hours">${done.length} de ${counted.length} h feitas</span>`}
     </div>`;
   if (!phase) return nav + `<p class="hj-empty">${iso < studiesState.schedule.start ? "O cronograma começa em " + escapeHtml(formatShortDateBR(studiesState.schedule.start)) + "." : "O cronograma terminou. Boa prova! 🎉"}</p>`;
   if (!blocks.length) return nav + `<p class="cr-examday">📝 Dia da prova ${escapeHtml(phase.main.short)}. Sem blocos hoje: descanse e confira o local.</p>`;
   return nav + `<div class="cr-blocks">${blocks.map((b, i) => scheduleBlockHtml(b, i + 1, iso, done.includes(i + 1))).join("")}</div>
-    <p class="cr-note">Os blocos são uma divisão do dia, sem cronômetro: marque quando terminar. As etapas e as questões de cada assunto ficam em "Abrir assunto".</p>`;
+    <p class="cr-note">Os blocos são uma divisão do dia, sem cronômetro: marque quando terminar. Não deu para fazer um? Toque em "Reagendar" e escolha outro dia. As etapas e as questões de cada assunto ficam em "Abrir assunto".</p>`;
 }
 
 function scheduleWeekHtml(iso) {
   const days = Array.from({ length: 7 }, (_, i) => addDaysIso(iso, i));
-  const cell = (b) => b ? `<div class="cr-cell t-${b.track}">${b.stage ? `<small>${escapeHtml(SCHEDULE_STAGE_TEXT[b.stage])}</small> ` : ""}${escapeHtml(b.title)}</div>` : "";
+  const cell = (b) => b ? `<div class="cr-cell t-${b.track}${b.movedTo ? " moved" : ""}">${b.movedTo ? `<small>foi para ${escapeHtml(formatShortDateBR(b.movedTo).slice(0, 5))}</small> ` : b.movedFrom ? "<small>reagendado</small> " : ""}${b.stage ? `<small>${escapeHtml(SCHEDULE_STAGE_TEXT[b.stage])}</small> ` : ""}${escapeHtml(b.title)}</div>` : "";
   const rows = days.map((d) => {
     const blocks = scheduleDayBlocks(d);
     const phase = schedulePhaseOn(d);
     const wd = new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(dateOfIsoSafe(d)).replace(".", "");
-    const body = blocks.length ? blocks.map((b) => `<td>${cell(b)}</td>`).join("")
+    // Blocos que vieram de outro dia entram na última coluna.
+    const body = blocks.length ? blocks.slice(0, 3).map((b, i) => `<td>${cell(b)}${i === 2 ? blocks.slice(3).map(cell).join("") : ""}</td>`).join("")
       : `<td colspan="3"><div class="cr-cell t-rv">${phase && /^exam/.test(phase.key) ? "📝 Prova " + escapeHtml(phase.main.short) : "—"}</div></td>`;
     return `<tr class="${d === today() ? "today" : ""}"><th scope="row">${escapeHtml(wd)} ${escapeHtml(formatShortDateBR(d).slice(0, 5))}</th>${body}</tr>`;
   }).join("");
@@ -6678,11 +6767,12 @@ function scheduleTodayCardHtml() {
   const iso = today();
   const blocks = scheduleDayBlocks(iso);
   if (!blocks.length) return "";
-  const done = blocks.map((b, i) => i + 1).filter((n) => scheduleBlockDone(blocks[n - 1], iso, n));
+  const counted = scheduleCountedBlocks(blocks);
+  const done = counted.filter((n) => scheduleBlockDone(blocks[n - 1], iso, n));
   return `
     <section class="hj-card cr-today">
-      <div class="hj-card-head"><h3>🗓 Cronograma de hoje</h3><span>${done.length} de ${blocks.length} blocos feitos</span></div>
-      <ol class="cr-today-list">${blocks.map((b, i) => `<li class="t-${b.track}${done.includes(i + 1) ? " done" : ""}"><b>${escapeHtml(b.label)}</b> ${b.stage ? escapeHtml(SCHEDULE_STAGE_TEXT[b.stage]) + ": " : ""}${escapeHtml(b.title)}</li>`).join("")}</ol>
+      <div class="hj-card-head"><h3>🗓 Cronograma de hoje</h3><span>${done.length} de ${counted.length} blocos feitos</span></div>
+      <ol class="cr-today-list">${blocks.map((b, i) => b.movedTo ? "" : `<li class="t-${b.track}${done.includes(i + 1) ? " done" : ""}"><b>${escapeHtml(b.label)}</b> ${b.stage ? escapeHtml(SCHEDULE_STAGE_TEXT[b.stage]) + ": " : ""}${escapeHtml(b.title)}</li>`).join("")}</ol>
       <button type="button" class="hj-btn" data-hj-tab="schedule">Abrir cronograma</button>
     </section>`;
 }
@@ -6690,6 +6780,15 @@ function scheduleTodayCardHtml() {
 function scheduleRerender() {
   renderStudies();
   renderCalendar();
+}
+
+function scheduleBlockMoved(iso, n, to) {
+  const title = (scheduleDayBlocks(iso)[n - 1] || {}).title || "Bloco";
+  const error = moveScheduleBlock(iso, n, to);
+  if (error) return showToast(error);
+  scheduleMoving = "";
+  scheduleRerender();
+  showToast(`"${title}" foi para ${formatShortDateBR(to)}.`);
 }
 
 function initStudySchedule() {
@@ -6704,6 +6803,12 @@ function initStudySchedule() {
       scheduleRerender();
       if (task) showToast(`"${task.title}" foi para ${formatShortDateBR(input.value)}.`);
       return;
+    }
+    const day = e.target.closest("[data-cr-block-date]");
+    if (day) {
+      if (!day.value) return;
+      const [iso, n] = day.dataset.crBlockDate.split("|");
+      return scheduleBlockMoved(iso, Number(n), day.value);
     }
     const box = e.target.closest("[data-cr-item]");
     if (!box) return;
@@ -6757,6 +6862,15 @@ function initStudySchedule() {
       scheduleMoving = "";
       scheduleRerender();
       return task && showToast(`"${task.title}" foi para ${formatShortDateBR(date)}.`);
+    }
+    if (d.crBlockTo) {
+      const [iso, n, to] = d.crBlockTo.split("|");
+      return scheduleBlockMoved(iso, Number(n), to);
+    }
+    if (d.crBlockUndo) {
+      undoScheduleBlockMove(d.crBlockUndo);
+      scheduleRerender();
+      return showToast("O bloco voltou para o dia dele.");
     }
     if (d.crPush) {
       const moved = pushStudyScheduleFrom(d.crPush);

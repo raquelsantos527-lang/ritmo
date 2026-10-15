@@ -888,6 +888,41 @@ test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns u
     openResched(`${t3.id}|conhecimento`);
     panel.querySelector(`[data-cr-push="${t3.id}|conhecimento"]`).click();
     assert.ok(queue.length > 3 && queue.every(([t, d]) => t.date > d), "o tema e os seguintes andaram");
+
+    // Bloco sem tema (a Revisão da semana, no domingo) vai inteiro para outro dia.
+    let sun = s.today();
+    while (new Date(sun + "T12:00").getDay() !== 0) sun = s.addDaysIso(sun, 1);
+    const goTo = (sel) => {
+      panel.querySelector('[data-cr-view="day"]').click();
+      panel.querySelector('[data-cr-day="0"]')?.click();
+      for (let i = 0; i < 14 && !panel.querySelector(sel); i++) panel.querySelector('[data-cr-day="1"]').click();
+      assert.ok(panel.querySelector(sel), sel);
+    };
+    assert.equal(s.scheduleDayBlocks(sun)[0].title, "Revisão da semana");
+    goTo(`[data-cr-resched="b|${sun}|1"]`);
+    panel.querySelector(`[data-cr-resched="b|${sun}|1"]`).click();
+    const next = s.scheduleNextStudyDay(sun);
+    panel.querySelector(`[data-cr-block-to="${sun}|1|${next}"]`).click();
+    assert.equal(s.scheduleDayBlocks(sun)[0].movedTo, next, "na origem fica marcado como movido");
+    assert.equal(s.scheduleCountedBlocks(s.scheduleDayBlocks(sun)).length, 2, "e não conta nas horas");
+    const arrived = s.scheduleDayBlocks(next);
+    assert.equal(arrived.length, 4);
+    assert.equal(arrived[3].title, "Revisão da semana");
+    assert.equal(s.normalizeStudySchedule(JSON.parse(JSON.stringify(s.studiesState.schedule))).moves.length, 1, "a mudança é salva");
+    goTo(`[data-cr-block="${next}|4"]`);
+    panel.querySelector(`[data-cr-block="${next}|4"]`).click();
+    assert.equal(s.studiesState.schedule.moves[0].done, true, "marcar o bloco que veio de outro dia");
+    assert.ok(!Array.from(s.studiesState.schedule.done[next] || []).includes(4));
+    panel.querySelector(`[data-cr-resched="b|${next}|4"]`).click();
+    const again = panel.querySelector(`[data-cr-block-date="${next}|4"]`);
+    again.value = s.addDaysIso(next, 1);
+    again.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    assert.equal(s.studiesState.schedule.moves.length, 1, "reagendar de novo só muda o destino");
+    assert.equal(s.studiesState.schedule.moves[0].to, s.addDaysIso(next, 1));
+    goTo("[data-cr-block-undo]");
+    panel.querySelector("[data-cr-block-undo]").click();
+    assert.equal(s.studiesState.schedule.moves, undefined, "trazer de volta");
+    assert.equal(s.scheduleDayBlocks(sun)[0].movedTo, undefined);
     panel.querySelector('[data-cr-day="0"]')?.click();
     assert.equal(s.scheduleDayBlocks("2027-03-07").length, 0, "dia da prova da AGU");
     panel.querySelector('[data-cr-view="week"]').click();

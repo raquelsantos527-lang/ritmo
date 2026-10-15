@@ -276,6 +276,8 @@ function mixStageBlock(task, stage, iso) {
 }
 // Bloco feito no dia: marcado à mão ou com algum item da etapa concluído.
 function scheduleBlockDone(block, iso, n) {
+  if (block.movedTo) return false;
+  if (block.movedFrom) return Boolean((scheduleMoveOf(block) || {}).done);
   if (scheduleDoneOn(iso).includes(n)) return true;
   if (!block.stage || !block.taskId) return false;
   const task = studiesState.tasks.find((t) => t.id === block.taskId);
