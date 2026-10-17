@@ -42,7 +42,9 @@ function studyPieces() {
   return out;
 }
 
+// Inclui os blocos do cronograma de hoje (kind "block"), que só existem no Hoje.
 function findStudyPiece(key) {
+  if (String(key).startsWith("b|")) return scheduleBlockPieces().find((p) => p.key === key) || null;
   return studyPieces().find((p) => p.key === key) || null;
 }
 
@@ -70,7 +72,7 @@ function studyPieceHtml(p, { compact = false, moveTo = null } = {}) {
   return `<div class="sp-piece${p.done ? " is-done" : ""}${p.kind === "review" ? " is-review" : ""}${p.overdue ? " is-late" : ""}${compact ? " is-compact" : ""}" draggable="true" data-piece="${escapeHtml(p.key)}">
     <button type="button" class="sp-check" data-piece-check="${escapeHtml(p.key)}" aria-label="${p.done ? "Feito" : "Concluir"}">${p.done ? "✓" : ""}</button>
     <button type="button" class="sp-main" data-piece-when="${escapeHtml(p.key)}" title="Escolher dia, parte do dia e horário">
-      ${when}<span class="sp-title">${p.kind === "review" ? "🔁 " : "📘 "}${escapeHtml(p.title)}</span>
+      ${when}<span class="sp-title">${p.kind === "review" ? "🔁 " : p.kind === "block" ? "🗓 " : "📘 "}${escapeHtml(p.title)}</span>
       <small>${escapeHtml(p.sub)}</small>
     </button>
     ${studyPieceMoveHtml(p, moveTo)}
@@ -81,6 +83,7 @@ function studyPieceHtml(p, { compact = false, moveTo = null } = {}) {
 function setStudyPieceWhen(key, { date, slot, time }) {
   const p = findStudyPiece(key);
   if (!p) return false;
+  if (p.kind === "block") return setScheduleBlockWhen(p, { date, slot, time });
   const target = p.kind === "item" ? p.item : p.review;
   if (date !== undefined) {
     if (p.kind === "item") {
@@ -126,7 +129,13 @@ function toggleStudyPiece(key) {
     if (!p.done) openCompleteReviewModal(p.topic.id, p.stageIndex);
     return;
   }
+  if (p.kind === "block") {
+    toggleScheduleBlock(p.date, p.n);
+    studyRerender();
+    return;
+  }
   p.item.done = !p.item.done;
+  scheduleSyncStageBlock(p.task, p.stage);
   onStudyStageItemChanged(p.task);
 }
 

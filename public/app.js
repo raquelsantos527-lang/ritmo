@@ -6042,7 +6042,18 @@ function normalizeStudySchedule(raw) {
     block: { track: text(m.block && m.block.track, 4) || "rv", label: text(m.block && m.block.label, 30), kind: text(m.block && m.block.kind, 20),
       title: text(m.block && m.block.title, 200), sub: text(m.block && m.block.sub, 200), taskId: text(m.block && m.block.taskId, 60) }
   }).filter((m) => m && m.from && m.to && m.from !== m.to && m.n >= 1 && m.n <= 3 && m.block.title).slice(-100);
-  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(raw.mode === "mix" ? { mode: "mix", ...(raw.stageDates ? { stageDates: 1 } : {}) } : {}), tracks, done, ...(moves.length ? { moves } : {}) };
+  // Onde cada bloco sem etapa entra no Hoje: { dia: { n: { slot, time, title } } }.
+  const place = {};
+  Object.entries(raw.place && typeof raw.place === "object" ? raw.place : {}).forEach(([day, map]) => {
+    if (!iso(day) || !map || typeof map !== "object") return;
+    Object.entries(map).forEach(([n, v]) => {
+      if (!(Number(n) >= 1 && Number(n) <= 9) || !v || typeof v !== "object") return;
+      const slot = text(v.slot, 20), time = /^\d{2}:\d{2}$/.test(String(v.time || "")) ? v.time : "";
+      if (!slot && !time) return;
+      (place[day] = place[day] || {})[String(Number(n))] = { ...(slot ? { slot } : {}), ...(time ? { time } : {}), title: text(v.title, 200) };
+    });
+  });
+  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(raw.mode === "mix" ? { mode: "mix", ...(raw.stageDates ? { stageDates: 1 } : {}) } : {}), tracks, done, ...(moves.length ? { moves } : {}), ...(Object.keys(place).length ? { place } : {}) };
 }
 
 // ---- Fases ----
@@ -6784,19 +6795,97 @@ function scheduleTodayTaskIds() {
   const st = scheduleTodayState();
   return new Set(st ? st.blocks.filter((b) => !b.movedTo && b.stage && b.taskId).map((b) => b.taskId) : []);
 }
-function scheduleTodayListHtml(st) {
+// ---- Blocos do cronograma nos horários do dia ----
+// Bloco sem etapa (revisões, questões mistas, treino…) vira um "pedaço" do
+// Hoje, como os itens de estudo: arrasta para Manhã/Trabalho/Noite e ganha
+// horário. Fica em `sched.place[dia][n]`, com o título para não passar para
+// outro bloco se o dia mudar. Bloco de etapa usa os próprios itens (campos
+// `slot` e `time` do item, os mesmos da Rotina).
+function schedulePlaceOf(iso, n, block) {
+  const p = (((studiesState.schedule || {}).place || {})[iso] || {})[n];
+  return p && (!p.title || p.title === block.title) ? p : null;
+}
+function scheduleBlockPieces() {
+  const st = scheduleTodayState();
+  if (!st) return [];
+  return st.blocks.map((block, i) => ({ block, n: i + 1 })).filter(({ block }) => !block.movedTo && !block.stage).map(({ block, n }) => {
+    const place = schedulePlaceOf(st.iso, n, block) || {};
+    return {
+      kind: "block", key: `b|${st.iso}|${n}`, block, n, date: st.iso,
+      slot: studyPieceSlotOk(place.slot, st.iso) ? place.slot : "", time: place.time || "",
+      done: st.done.includes(n), title: block.title, sub: `Cronograma · bloco ${n}${block.sub ? " · " + block.sub : ""}`
+    };
+  });
+}
+// Grava parte do dia e horário do bloco; mudar o dia reagenda pelo cronograma.
+function setScheduleBlockWhen(p, { date, slot, time }) {
+  const sched = studiesState.schedule;
+  if (!sched) return false;
+  const day = (sched.place || {})[p.date] || {};
+  if (date && date !== p.date) {
+    delete day[p.n];
+    if (scheduleMovable(p.block)) rescheduleStudyTask(p.block.taskId + "|", date);
+    else {
+      const error = moveScheduleBlock(p.date, p.n, date);
+      if (error) { showToast(error); return false; }
+    }
+  } else {
+    const cur = day[p.n] && day[p.n].title === p.block.title ? day[p.n] : {};
+    const next = { slot: slot !== undefined ? slot : cur.slot || "", time: time !== undefined ? time : cur.time || "" };
+    if (next.slot || next.time) day[p.n] = { ...(next.slot ? { slot: next.slot } : {}), ...(next.time ? { time: next.time } : {}), title: p.block.title };
+    else delete day[p.n];
+  }
+  const place = { ...(sched.place || {}), [p.date]: day };
+  const oldest = addDaysIso(today(), -7);
+  Object.keys(place).forEach((d) => { if (d < oldest || !Object.keys(place[d]).length) delete place[d]; });
+  if (Object.keys(place).length) sched.place = place; else delete sched.place;
+  saveStudies();
+  render();
+  return true;
+}
+// Item de etapa marcado fora do cronograma (no bloco da Rotina): o bloco do
+// dia acompanha.
+function scheduleSyncStageBlock(task, stage) {
+  const st = scheduleTodayState();
+  if (!st) return;
+  const any = (task.stages[stage] || []).some((i) => i.done);
+  st.blocks.forEach((b, i) => {
+    if (b.movedTo || b.taskId !== task.id || b.stage !== stage) return;
+    if (any !== scheduleDoneOn(st.iso).includes(i + 1)) toggleScheduleBlock(st.iso, i + 1);
+  });
+}
+function schedulePlacedLabel(slot, time, iso) {
+  const block = slot && routineBlocksFor(iso).find((b) => b.id === slot);
+  return block || time ? `<span class="crt-placed">📍 ${escapeHtml([block ? block.short : "", time].filter(Boolean).join(" · "))}</span>` : "";
+}
+// `routine`: na tela Hoje em blocos, os blocos e os itens arrastam para a
+// Rotina e um toque abre "Quando fazer".
+function scheduleTodayListHtml(st, { routine = false } = {}) {
+  const pieces = routine ? new Map(studyPieces().concat(scheduleBlockPieces()).map((p) => [p.key, p])) : new Map();
+  const blocks = routine ? routineBlocksFor(st.iso) : null;
   return `<ol class="crt-list">${st.blocks.map((b, i) => {
     if (b.movedTo) return "";
     const n = i + 1;
     const done = st.done.includes(n);
     const task = b.stage && studiesState.tasks.find((t) => t.id === b.taskId);
     const items = task ? (task.stages[b.stage] || []) : [];
-    return `<li class="crt-block t-${b.track}${done ? " done" : ""}">
+    const self = pieces.get(`b|${st.iso}|${n}`);
+    const itemHtml = (item, k) => {
+      const p = pieces.get(`i|${task.id}|${b.stage}|${k}`);
+      if (p && !p.slot) return studyPieceHtml(p, { compact: true, moveTo: blocks });
+      return `<label class="cr-item"><input type="checkbox" data-crt-item="${st.iso}|${n}|${escapeHtml(task.id)}|${b.stage}|${k}"${item.done ? " checked" : ""} /> <span>${escapeHtml(item.text)}</span>${p ? schedulePlacedLabel(p.slot, p.time, st.iso) : schedulePlacedLabel(item.slot, item.time, st.iso)}</label>`;
+    };
+    const head = `<small>Bloco ${n} · ${escapeHtml(b.label)}${b.stage ? " · " + escapeHtml(SCHEDULE_STAGE_TEXT[b.stage]) : b.sub ? " · " + escapeHtml(b.sub) : ""}</small>`;
+    const title = self && !self.slot
+      ? `<button type="button" class="crt-when" data-piece-when="${escapeHtml(self.key)}" title="Escolher parte do dia e horário">${self.time ? `<span class="sp-time">${escapeHtml(self.time)}</span>` : ""}<b>${escapeHtml(b.title)}</b></button>`
+      : `<b>${escapeHtml(b.title)}</b>`;
+    return `<li class="crt-block t-${b.track}${done ? " done" : ""}"${self && !self.slot ? ` draggable="true" data-piece="${escapeHtml(self.key)}"` : ""}>
       <button type="button" class="cr-check" data-crt-block="${st.iso}|${n}" aria-pressed="${done}" aria-label="Marcar bloco ${n} como feito">✓</button>
       <div class="crt-body">
-        <small>Bloco ${n} · ${escapeHtml(b.label)}${b.stage ? " · " + escapeHtml(SCHEDULE_STAGE_TEXT[b.stage]) : b.sub ? " · " + escapeHtml(b.sub) : ""}</small>
-        <b>${escapeHtml(b.title)}</b>
-        ${items.length ? `<div class="cr-items">${items.map((item, k) => `<label class="cr-item"><input type="checkbox" data-crt-item="${st.iso}|${n}|${escapeHtml(task.id)}|${b.stage}|${k}"${item.done ? " checked" : ""} /> <span>${escapeHtml(item.text)}</span></label>`).join("")}</div>` : ""}
+        ${head}
+        ${title}${self && self.slot ? schedulePlacedLabel(self.slot, self.time, st.iso) : ""}
+        ${self && !self.slot ? studyPieceMoveHtml(self, blocks) : ""}
+        ${items.length ? `<div class="cr-items">${items.map(itemHtml).join("")}</div>` : ""}
       </div>
     </li>`;
   }).join("")}</ol>`;
@@ -6816,10 +6905,12 @@ function scheduleTodayCardHtml() {
 function scheduleRoutineHtml() {
   const st = scheduleTodayState();
   if (!st) return "";
+  const routine = routineUsesLayout();
   return `
     <div class="cr-today crt-routine">
       <div class="day-studies-head"><span aria-hidden="true">🗓</span> <strong>Cronograma de hoje</strong><span class="crt-count">${st.done.length} de ${plural(st.counted.length, "bloco", "blocos")}</span></div>
-      ${scheduleTodayListHtml(st)}
+      ${routine ? `<p class="crt-hint">Arraste um bloco ou atividade para Manhã, Trabalho ou Noite, ou toque nele para marcar o horário.</p>` : ""}
+      ${scheduleTodayListHtml(st, { routine })}
       <button type="button" class="day-reviews-link" data-crt-open>Abrir cronograma ›</button>
     </div>`;
 }
@@ -9242,7 +9333,9 @@ function studyPieces() {
   return out;
 }
 
+// Inclui os blocos do cronograma de hoje (kind "block"), que só existem no Hoje.
 function findStudyPiece(key) {
+  if (String(key).startsWith("b|")) return scheduleBlockPieces().find((p) => p.key === key) || null;
   return studyPieces().find((p) => p.key === key) || null;
 }
 
@@ -9270,7 +9363,7 @@ function studyPieceHtml(p, { compact = false, moveTo = null } = {}) {
   return `<div class="sp-piece${p.done ? " is-done" : ""}${p.kind === "review" ? " is-review" : ""}${p.overdue ? " is-late" : ""}${compact ? " is-compact" : ""}" draggable="true" data-piece="${escapeHtml(p.key)}">
     <button type="button" class="sp-check" data-piece-check="${escapeHtml(p.key)}" aria-label="${p.done ? "Feito" : "Concluir"}">${p.done ? "✓" : ""}</button>
     <button type="button" class="sp-main" data-piece-when="${escapeHtml(p.key)}" title="Escolher dia, parte do dia e horário">
-      ${when}<span class="sp-title">${p.kind === "review" ? "🔁 " : "📘 "}${escapeHtml(p.title)}</span>
+      ${when}<span class="sp-title">${p.kind === "review" ? "🔁 " : p.kind === "block" ? "🗓 " : "📘 "}${escapeHtml(p.title)}</span>
       <small>${escapeHtml(p.sub)}</small>
     </button>
     ${studyPieceMoveHtml(p, moveTo)}
@@ -9281,6 +9374,7 @@ function studyPieceHtml(p, { compact = false, moveTo = null } = {}) {
 function setStudyPieceWhen(key, { date, slot, time }) {
   const p = findStudyPiece(key);
   if (!p) return false;
+  if (p.kind === "block") return setScheduleBlockWhen(p, { date, slot, time });
   const target = p.kind === "item" ? p.item : p.review;
   if (date !== undefined) {
     if (p.kind === "item") {
@@ -9326,7 +9420,13 @@ function toggleStudyPiece(key) {
     if (!p.done) openCompleteReviewModal(p.topic.id, p.stageIndex);
     return;
   }
+  if (p.kind === "block") {
+    toggleScheduleBlock(p.date, p.n);
+    studyRerender();
+    return;
+  }
   p.item.done = !p.item.done;
+  scheduleSyncStageBlock(p.task, p.stage);
   onStudyStageItemChanged(p.task);
 }
 
@@ -9630,7 +9730,7 @@ function renderRoutineToday(container) {
   const bySlot = new Map([["livre", []]].concat(blocks.map((b) => [b.id, []])));
   dayTasks.forEach((t) => bySlot.get(resolveTaskSlot(t, iso)).push(t));
   const beautyDone = beautyDoneIds(iso);
-  const pieces = studyPieces().filter((p) => p.date === iso);
+  const pieces = studyPieces().filter((p) => p.date === iso).concat(scheduleBlockPieces());
 
   const grid = document.createElement("div");
   grid.className = "rt-grid";

@@ -100,7 +100,7 @@ function renderRoutineToday(container) {
   const bySlot = new Map([["livre", []]].concat(blocks.map((b) => [b.id, []])));
   dayTasks.forEach((t) => bySlot.get(resolveTaskSlot(t, iso)).push(t));
   const beautyDone = beautyDoneIds(iso);
-  const pieces = studyPieces().filter((p) => p.date === iso);
+  const pieces = studyPieces().filter((p) => p.date === iso).concat(scheduleBlockPieces());
 
   const grid = document.createElement("div");
   grid.className = "rt-grid";

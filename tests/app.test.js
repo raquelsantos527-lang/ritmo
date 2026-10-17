@@ -1773,9 +1773,8 @@ test("Cronograma no Hoje: os blocos do dia aparecem no Estudo de hoje e marcar l
     // Atividade marcada no Hoje vale o bloco no cronograma.
     const n = blocks.findIndex((b) => b.stage) + 1;
     if (n > 0) {
-      const item = list.querySelector(`[data-crt-item^="${iso}|${n}|"]`);
-      item.checked = true;
-      item.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+      // Na Rotina a atividade é um pedaço (arrasta e ganha horário); o ✓ dele vale o bloco.
+      list.querySelector(`.crt-routine [data-piece-check="i|${blocks[n - 1].taskId}|${blocks[n - 1].stage}|0"]`).click();
       assert.ok(Array.from(s.scheduleDoneOn(iso)).includes(n), "bloco feito no cronograma");
       assert.equal(list.querySelector(`[data-crt-block="${iso}|${n}"]`).getAttribute("aria-pressed"), "true");
     }
@@ -1789,6 +1788,40 @@ test("Cronograma no Hoje: os blocos do dia aparecem no Estudo de hoje e marcar l
     // E aparece marcado no cartão da aba Hoje dos Estudos.
     s.setStudiesTab("today");
     assert.equal(doc.querySelector(`#studiesPanelToday [data-crt-block="${iso}|${m}"]`).getAttribute("aria-pressed"), "true");
+
+    // Bloco sem etapa vai para um bloco da Rotina e ganha horário.
+    doc.querySelector('.nav-item[data-view="today"]').click();
+    const free = blocks.findIndex((b, i) => !b.stage && !b.movedTo && !Array.from(s.scheduleDoneOn(iso)).includes(i + 1)) + 1;
+    if (free > 0) {
+      const key = `b|${iso}|${free}`;
+      const chip = list.querySelector(`.crt-routine [data-piece-move="${key}"]`);
+      assert.ok(chip, "bloco do cronograma tem atalhos para os blocos do dia");
+      const slot = chip.dataset.pieceTo;
+      chip.click();
+      assert.ok(list.querySelector(`.rt-block[data-block="${slot}"] [data-piece="${key}"]`), "bloco do cronograma entrou na Rotina");
+      list.querySelector(`.rt-block [data-piece-when="${key}"]`).click();
+      doc.querySelector("#pieceWhenTime").value = "07:30";
+      doc.querySelector("#pieceWhenForm").dispatchEvent(new app.window.Event("submit", { bubbles: true, cancelable: true }));
+      assert.equal(s.studiesState.schedule.place[iso][String(free)].time, "07:30");
+      assert.ok(list.querySelector(`.rt-block [data-piece="${key}"] .sp-time`).textContent.includes("07:30"));
+      // Concluir lá conta no cronograma.
+      const was = Array.from(s.scheduleDoneOn(iso)).includes(free);
+      list.querySelector(`.rt-block [data-piece-check="${key}"]`).click();
+      assert.equal(Array.from(s.scheduleDoneOn(iso)).includes(free), !was);
+    }
+    // Atividade de etapa também vai para um bloco da Rotina.
+    const st = blocks.findIndex((b) => b.stage) + 1;
+    if (st > 0) {
+      const b = blocks[st - 1];
+      const t = s.studiesState.tasks.find((x) => x.id === b.taskId);
+      const k = t.stages[b.stage].findIndex((i) => !i.slot && !i.done);
+      const chip = list.querySelector(`.crt-routine [data-piece-move="i|${t.id}|${b.stage}|${k}"]`);
+      if (chip) {
+        chip.click();
+        assert.equal(t.stages[b.stage][k].slot, chip.dataset.pieceTo);
+        assert.ok(list.querySelector(".crt-routine .crt-placed"), "o cronograma mostra onde ficou");
+      }
+    }
 
     // "Revisões do dia" conta sozinho quando as revisões de hoje foram feitas.
     const rv = { kind: "review", taskId: "", title: "Revisões do dia" };
