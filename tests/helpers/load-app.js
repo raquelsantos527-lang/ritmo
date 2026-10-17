@@ -17,7 +17,7 @@ const appSource = fs.readFileSync(path.join(PUBLIC, "app.js"), "utf8");
 
 // Variáveis internas expostas aos testes (getters, porque muitas são `let`).
 const EXPOSE = `
-  scheduleTodayTaskIds, scheduleBlockDone, scheduleDoneOn,
+  scheduleTodayTaskIds, checkScheduleBlock, scheduleSyncDoneStages, scheduleBlockDone, scheduleDoneOn,
   get tasks() { return tasks; }, set tasks(v) { tasks = v; },
   get financeState() { return financeState; },
   get studiesState() { return studiesState; },

@@ -54,7 +54,7 @@ function normalizeStudySchedule(raw) {
       (place[day] = place[day] || {})[String(Number(n))] = { ...(slot ? { slot } : {}), ...(time ? { time } : {}), title: text(v.title, 200) };
     });
   });
-  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(raw.mode === "mix" ? { mode: "mix", ...(raw.stageDates ? { stageDates: 1 } : {}) } : {}), tracks, done, ...(moves.length ? { moves } : {}), ...(Object.keys(place).length ? { place } : {}) };
+  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(raw.mode === "mix" ? { mode: "mix", ...(raw.stageDates ? { stageDates: 1 } : {}), ...(raw.doneSync ? { doneSync: 1 } : {}) } : {}), tracks, done, ...(moves.length ? { moves } : {}), ...(Object.keys(place).length ? { place } : {}) };
 }
 
 // ---- Fases ----
@@ -753,6 +753,7 @@ function renderStudySchedule() {
   const panel = $("#studiesPanelSchedule");
   if (!panel) return;
   mixEnsureStageDates();
+  scheduleSyncDoneStages();
   const sched = studiesState.schedule;
   const names = sched ? (isMixSchedule() ? mixTracks() : scheduleTracks()).map((t) => t.short).join(", ").replace(/, ([^,]*)$/, " e $1") : "a AGU e a ANPD";
   const head = `
@@ -783,6 +784,7 @@ function renderStudySchedule() {
 function scheduleTodayState() {
   if (!studiesState.schedule) return null;
   mixEnsureStageDates();
+  scheduleSyncDoneStages();
   const iso = today();
   const blocks = scheduleDayBlocks(iso);
   if (!blocks.length) return null;
@@ -796,6 +798,57 @@ function scheduleTodayTaskIds() {
   const st = scheduleTodayState();
   return new Set(st ? st.blocks.filter((b) => !b.movedTo && b.stage && b.taskId).map((b) => b.taskId) : []);
 }
+// ---- Etapas do cronograma e revisões ----
+// No cronograma uma atividade já vale o bloco da etapa; então o tema fica
+// pronto (e as revisões entram) quando cada etapa tem pelo menos uma feita.
+function scheduleTaskStagesCovered(task) {
+  const sched = studiesState.schedule;
+  if (!sched || !isMixSchedule(sched) || !mixContentTasks(sched).includes(task)) return false;
+  const stages = STUDY_STAGE_KEYS.filter((k) => (task.stages[k] || []).length);
+  return stages.length > 0 && stages.every((k) => task.stages[k].some((i) => i.done));
+}
+// ✓ do bloco: bloco de etapa marca (ou desmarca) as atividades dela, para o
+// tema andar e chegar às revisões; os outros blocos só se marcam.
+function checkScheduleBlock(iso, n) {
+  const block = scheduleDayBlocks(iso)[n - 1];
+  const task = block && !block.movedTo && block.stage && studiesState.tasks.find((t) => t.id === block.taskId);
+  if (!task) { toggleScheduleBlock(iso, n); return; }
+  const items = task.stages[block.stage] || [];
+  const listed = scheduleDoneOn(iso).includes(n);
+  if (!scheduleBlockDone(block, iso, n)) {
+    items.forEach((i) => { i.done = true; });
+    if (!listed) toggleScheduleBlock(iso, n);
+  } else {
+    if (!task.done) items.forEach((i) => { i.done = false; });
+    if (listed) toggleScheduleBlock(iso, n);
+  }
+  onStudyStageItemChanged(task);
+}
+// Uma vez: blocos de etapa marcados só no ✓ (antes da v129) passam para as
+// atividades, e os temas que já têm as 3 etapas vão para as revisões.
+function scheduleSyncDoneStages() {
+  const sched = studiesState.schedule;
+  if (!sched || !isMixSchedule(sched) || sched.doneSync) return 0;
+  Object.keys(sched.done).forEach((d) => {
+    const blocks = scheduleDayBlocks(d);
+    scheduleDoneOn(d).forEach((n) => {
+      const b = blocks[n - 1];
+      const task = b && !b.movedTo && b.stage && studiesState.tasks.find((t) => t.id === b.taskId);
+      if (task && !task.done) (task.stages[b.stage] || []).forEach((i) => { i.done = true; });
+    });
+  });
+  let sent = 0;
+  mixContentTasks(sched).forEach((task) => {
+    if (task.done || studyTaskReviewTopic(task) || !(studyTaskAllStagesDone(task) || scheduleTaskStagesCovered(task))) return;
+    task.done = true;
+    sendStudyTaskToReview(task);
+    sent++;
+  });
+  sched.doneSync = 1;
+  saveStudies();
+  return sent;
+}
+
 // ---- Blocos do cronograma nos horários do dia ----
 // Bloco sem etapa (revisões, questões mistas, treino…) vira um "pedaço" do
 // Hoje, como os itens de estudo: arrasta para Manhã/Trabalho/Noite e ganha
@@ -943,7 +996,7 @@ function initScheduleToday(root) {
       return render();
     }
     const [iso, n] = btn.dataset.crtBlock.split("|");
-    toggleScheduleBlock(iso, Number(n));
+    checkScheduleBlock(iso, Number(n));
     studyRerender();
   });
 }
@@ -1012,7 +1065,7 @@ function initStudySchedule() {
     }
     if (d.crBlock) {
       const [iso, n] = d.crBlock.split("|");
-      toggleScheduleBlock(iso, Number(n));
+      checkScheduleBlock(iso, Number(n));
       return renderStudySchedule();
     }
     if (d.crResched) {

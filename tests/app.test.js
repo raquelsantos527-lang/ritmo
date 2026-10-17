@@ -1833,3 +1833,36 @@ test("Cronograma no Hoje: os blocos do dia aparecem no Estudo de hoje e marcar l
     app.close();
   }
 });
+
+test("Cronograma e revisões: o ✓ do bloco marca a etapa e, com as 3 etapas, o tema vai para as revisões", async () => {
+  const app = await loadApp({ cloud: new Map() });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    if (s.today() > "2027-01-31") return;
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("schedule");
+    doc.querySelector("#studiesPanelSchedule [data-cr-create-mix]").click();
+    const [t0, t1] = Array.from(s.mixContentTasks());
+    const stages = ["conhecimento", "reconhecimento", "solidificacao"];
+    const dayOf = (t, k) => k === "conhecimento" ? t.date : t.stages[k][0].date;
+    const blockOf = (t, k) => Array.from(s.scheduleDayBlocks(dayOf(t, k))).findIndex((b) => b.taskId === t.id && b.stage === k) + 1;
+
+    // ✓ em cada bloco do tema: as atividades da etapa ficam feitas e, na última, entram as revisões.
+    stages.forEach((k) => s.checkScheduleBlock(dayOf(t0, k), blockOf(t0, k)));
+    stages.forEach((k) => assert.ok(t0.stages[k].every((i) => i.done), k + " feita pelo ✓"));
+    assert.equal(t0.done, true);
+    assert.ok(t0.reviewTopicId && s.studiesState.reviewTopics.some((r) => r.id === t0.reviewTopicId), "revisões criadas");
+
+    // ✓ marcados antes da correção (só no bloco) passam para as atividades uma vez.
+    stages.forEach((k) => { const d = dayOf(t1, k); s.studiesState.schedule.done[d] = [...(s.studiesState.schedule.done[d] || []), blockOf(t1, k)]; });
+    delete s.studiesState.schedule.doneSync;
+    assert.equal(s.scheduleSyncDoneStages(), 1);
+    assert.equal(t1.done, true);
+    assert.ok(t1.reviewTopicId, "tema antigo também foi para as revisões");
+    assert.equal(s.studiesState.schedule.doneSync, 1);
+  } finally {
+    app.close();
+  }
+});

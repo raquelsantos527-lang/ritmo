@@ -130,7 +130,7 @@ function toggleStudyPiece(key) {
     return;
   }
   if (p.kind === "block") {
-    toggleScheduleBlock(p.date, p.n);
+    checkScheduleBlock(p.date, p.n);
     studyRerender();
     return;
   }
