@@ -274,11 +274,15 @@ function mixStageBlock(task, stage, iso) {
   block.stage = stage;
   return block;
 }
-// Bloco feito no dia: marcado à mão ou com algum item da etapa concluído.
+// Bloco feito no dia: marcado à mão, com algum item da etapa concluído ou,
+// no bloco "Revisões do dia", com as revisões do dia todas feitas no Hoje.
 function scheduleBlockDone(block, iso, n) {
   if (block.movedTo) return false;
   if (block.movedFrom) return Boolean((scheduleMoveOf(block) || {}).done);
   if (scheduleDoneOn(iso).includes(n)) return true;
+  if (block.kind === "review" && !block.taskId) {
+    return !reviewEntries((r) => !r.done && r.dueDate <= iso).length && reviewEntries((r) => reviewDoneOn(r, iso)).length > 0;
+  }
   if (!block.stage || !block.taskId) return false;
   const task = studiesState.tasks.find((t) => t.id === block.taskId);
   return Boolean(task && (task.done || (task.stages[block.stage] || []).some((i) => i.done)));

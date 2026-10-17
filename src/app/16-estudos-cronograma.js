@@ -765,21 +765,96 @@ function renderStudySchedule() {
     </div>${isMixSchedule() ? "" : mixIntroHtml(true)}`;
 }
 
-// Cartão curto na aba Hoje.
-function scheduleTodayCardHtml() {
-  if (!studiesState.schedule) return "";
+// ---- Cronograma do dia no Hoje ----
+// Os blocos de hoje aparecem no cartão da aba Hoje dos Estudos e no quadro
+// "Estudo de hoje" da tela Hoje, com o mesmo ✓ e as mesmas atividades do
+// cronograma: marcar num lugar marca no outro.
+function scheduleTodayState() {
+  if (!studiesState.schedule) return null;
   mixEnsureStageDates();
   const iso = today();
   const blocks = scheduleDayBlocks(iso);
-  if (!blocks.length) return "";
+  if (!blocks.length) return null;
   const counted = scheduleCountedBlocks(blocks);
   const done = counted.filter((n) => scheduleBlockDone(blocks[n - 1], iso, n));
+  return { iso, blocks, counted, done };
+}
+// Assuntos cujas atividades de hoje já estão num bloco do cronograma (o Hoje
+// não repete o cartão deles).
+function scheduleTodayTaskIds() {
+  const st = scheduleTodayState();
+  return new Set(st ? st.blocks.filter((b) => !b.movedTo && b.stage && b.taskId).map((b) => b.taskId) : []);
+}
+function scheduleTodayListHtml(st) {
+  return `<ol class="crt-list">${st.blocks.map((b, i) => {
+    if (b.movedTo) return "";
+    const n = i + 1;
+    const done = st.done.includes(n);
+    const task = b.stage && studiesState.tasks.find((t) => t.id === b.taskId);
+    const items = task ? (task.stages[b.stage] || []) : [];
+    return `<li class="crt-block t-${b.track}${done ? " done" : ""}">
+      <button type="button" class="cr-check" data-crt-block="${st.iso}|${n}" aria-pressed="${done}" aria-label="Marcar bloco ${n} como feito">✓</button>
+      <div class="crt-body">
+        <small>Bloco ${n} · ${escapeHtml(b.label)}${b.stage ? " · " + escapeHtml(SCHEDULE_STAGE_TEXT[b.stage]) : b.sub ? " · " + escapeHtml(b.sub) : ""}</small>
+        <b>${escapeHtml(b.title)}</b>
+        ${items.length ? `<div class="cr-items">${items.map((item, k) => `<label class="cr-item"><input type="checkbox" data-crt-item="${st.iso}|${n}|${escapeHtml(task.id)}|${b.stage}|${k}"${item.done ? " checked" : ""} /> <span>${escapeHtml(item.text)}</span></label>`).join("")}</div>` : ""}
+      </div>
+    </li>`;
+  }).join("")}</ol>`;
+}
+// Cartão curto na aba Hoje dos Estudos.
+function scheduleTodayCardHtml() {
+  const st = scheduleTodayState();
+  if (!st) return "";
   return `
     <section class="hj-card cr-today">
-      <div class="hj-card-head"><h3>🗓 Cronograma de hoje</h3><span>${done.length} de ${counted.length} blocos feitos</span></div>
-      <ol class="cr-today-list">${blocks.map((b, i) => b.movedTo ? "" : `<li class="t-${b.track}${done.includes(i + 1) ? " done" : ""}"><b>${escapeHtml(b.label)}</b> ${b.stage ? escapeHtml(SCHEDULE_STAGE_TEXT[b.stage]) + ": " : ""}${escapeHtml(b.title)}</li>`).join("")}</ol>
+      <div class="hj-card-head"><h3>🗓 Cronograma de hoje</h3><span>${st.done.length} de ${st.counted.length} blocos feitos</span></div>
+      ${scheduleTodayListHtml(st)}
       <button type="button" class="hj-btn" data-hj-tab="schedule">Abrir cronograma</button>
     </section>`;
+}
+// Mesmo bloco no quadro "Estudo de hoje" da tela Hoje.
+function scheduleRoutineHtml() {
+  const st = scheduleTodayState();
+  if (!st) return "";
+  return `
+    <div class="cr-today crt-routine">
+      <div class="day-studies-head"><span aria-hidden="true">🗓</span> <strong>Cronograma de hoje</strong><span class="crt-count">${st.done.length} de ${plural(st.counted.length, "bloco", "blocos")}</span></div>
+      ${scheduleTodayListHtml(st)}
+      <button type="button" class="day-reviews-link" data-crt-open>Abrir cronograma ›</button>
+    </div>`;
+}
+// Marcar uma atividade de etapa: uma já vale o bloco do dia; sem nenhuma,
+// o bloco desmarca.
+function setScheduleStageItem(iso, n, taskId, stage, idx, checked) {
+  const task = studiesState.tasks.find((t) => t.id === taskId);
+  const item = task && task.stages[stage] && task.stages[stage][Number(idx)];
+  if (!item) return;
+  item.done = checked;
+  const any = task.stages[stage].some((i) => i.done);
+  if (any !== scheduleDoneOn(iso).includes(n)) toggleScheduleBlock(iso, n);
+  onStudyStageItemChanged(task);
+}
+function initScheduleToday(root) {
+  if (!root) return;
+  root.addEventListener("change", (e) => {
+    const box = e.target.closest("[data-crt-item]");
+    if (!box) return;
+    const [iso, n, taskId, stage, idx] = box.dataset.crtItem.split("|");
+    setScheduleStageItem(iso, Number(n), taskId, stage, idx, box.checked);
+  });
+  root.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-crt-block], [data-crt-open]");
+    if (!btn) return;
+    if (btn.dataset.crtOpen !== undefined) {
+      currentView = "studies";
+      studiesTab = "schedule";
+      return render();
+    }
+    const [iso, n] = btn.dataset.crtBlock.split("|");
+    toggleScheduleBlock(iso, Number(n));
+    studyRerender();
+  });
 }
 
 function scheduleRerender() {
@@ -818,14 +893,7 @@ function initStudySchedule() {
     const box = e.target.closest("[data-cr-item]");
     if (!box) return;
     const [iso, n, taskId, stage, idx] = box.dataset.crItem.split("|");
-    const task = studiesState.tasks.find((t) => t.id === taskId);
-    const item = task && task.stages[stage] && task.stages[stage][Number(idx)];
-    if (!item) return;
-    item.done = box.checked;
-    // Uma atividade da etapa basta para o bloco do dia; sem nenhuma, desmarca.
-    const any = task.stages[stage].some((i) => i.done);
-    if (any !== scheduleDoneOn(iso).includes(Number(n))) toggleScheduleBlock(iso, Number(n));
-    onStudyStageItemChanged(task);
+    setScheduleStageItem(iso, Number(n), taskId, stage, idx, box.checked);
   });
   panel.addEventListener("click", (e) => {
     const btn = e.target.closest("button");

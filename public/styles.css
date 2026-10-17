@@ -2614,6 +2614,22 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .cr-item { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #3b3850; cursor: pointer; }
 .cr-item input { width: 18px; height: 18px; accent-color: #f59e0b; flex-shrink: 0; }
 .cr-items-note { font-size: 11.5px; color: #8a87a0; }
+/* Cronograma do dia no Hoje (cartão dos Estudos e quadro "Estudo de hoje") */
+.crt-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.crt-block { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 12px; background: #fff; border: 1px solid #efe6d6; border-left: 4px solid var(--cr-tp); min-width: 0; }
+.crt-block.t-an { border-left-color: var(--cr-an); }
+.crt-block.t-ag { border-left-color: var(--cr-ag); }
+.crt-block.t-rv { border-left-color: var(--cr-rv); }
+.crt-block .cr-check { width: 26px; height: 26px; flex-shrink: 0; }
+.crt-body { display: grid; gap: 2px; min-width: 0; }
+.crt-body small { font-size: 11.5px; color: #8a87a0; }
+.crt-body b { font-size: 13.5px; color: #2d2a3e; overflow-wrap: anywhere; }
+.crt-block.done { opacity: .7; }
+.crt-block.done .crt-body b { text-decoration: line-through; color: #8a87a0; }
+.crt-routine { display: grid; gap: 8px; margin-bottom: 10px; }
+.crt-routine .day-studies-head { display: flex; align-items: center; gap: 6px; }
+.crt-count { margin-left: auto; font-size: 12px; color: var(--muted); }
+.crt-routine .day-reviews-link { justify-self: start; }
 .cr-cell small { display: block; font-size: 10.5px; color: #8a87a0; }
 .cr-block.moved { opacity: .6; border-style: dashed; }
 .cr-cell.moved { opacity: .55; text-decoration: line-through; }

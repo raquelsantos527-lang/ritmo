@@ -1743,3 +1743,60 @@ test("Cronograma · Editar: reorganizar matérias troca os dias e excluir uma pr
     app.close();
   }
 });
+
+test("Cronograma no Hoje: os blocos do dia aparecem no Estudo de hoje e marcar lá conta no cronograma", async () => {
+  const cloud = new Map();
+  const app = await loadApp({ cloud });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    if (s.today() > "2027-01-31") return; // os editais simulados têm datas fixas
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("schedule");
+    doc.querySelector("#studiesPanelSchedule [data-cr-create-mix]").click();
+    const iso = s.today();
+    const blocks = Array.from(s.scheduleDayBlocks(iso));
+    assert.ok(blocks.length >= 3);
+
+    doc.querySelector('.nav-item[data-view="today"]').click();
+    const list = doc.querySelector("#taskList");
+    const box = list.querySelector(".crt-routine");
+    assert.ok(box, "Estudo de hoje mostra o cronograma do dia");
+    assert.equal(box.querySelectorAll(".crt-block").length, blocks.length);
+
+    // Assunto que está num bloco não aparece de novo como cartão.
+    const covered = Array.from(s.scheduleTodayTaskIds());
+    const cards = Array.from(list.querySelectorAll(".study-task .task-name"), (n) => n.textContent);
+    covered.forEach((id) => assert.ok(!cards.includes(s.studiesState.tasks.find((t) => t.id === id).title), "sem cartão repetido"));
+
+    // Atividade marcada no Hoje vale o bloco no cronograma.
+    const n = blocks.findIndex((b) => b.stage) + 1;
+    if (n > 0) {
+      const item = list.querySelector(`[data-crt-item^="${iso}|${n}|"]`);
+      item.checked = true;
+      item.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+      assert.ok(Array.from(s.scheduleDoneOn(iso)).includes(n), "bloco feito no cronograma");
+      assert.equal(list.querySelector(`[data-crt-block="${iso}|${n}"]`).getAttribute("aria-pressed"), "true");
+    }
+    // O ✓ de um bloco no Hoje é o mesmo do cronograma.
+    const m = blocks.findIndex((b, i) => i + 1 !== n) + 1;
+    list.querySelector(`[data-crt-block="${iso}|${m}"]`).click();
+    assert.ok(Array.from(s.scheduleDoneOn(iso)).includes(m));
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("schedule");
+    assert.equal(doc.querySelector(`#studiesPanelSchedule [data-cr-block="${iso}|${m}"]`).getAttribute("aria-pressed"), "true");
+    // E aparece marcado no cartão da aba Hoje dos Estudos.
+    s.setStudiesTab("today");
+    assert.equal(doc.querySelector(`#studiesPanelToday [data-crt-block="${iso}|${m}"]`).getAttribute("aria-pressed"), "true");
+
+    // "Revisões do dia" conta sozinho quando as revisões de hoje foram feitas.
+    const rv = { kind: "review", taskId: "", title: "Revisões do dia" };
+    s.studiesState.reviewTopics.push({ id: "rt1", title: "X", subject: "", reviews: [{ stage: "R1", dayOffset: 1, dueDate: iso, done: true, completedAt: Date.now() }] });
+    assert.equal(s.scheduleBlockDone(rv, iso, 99), true);
+    s.studiesState.reviewTopics[0].reviews.push({ stage: "R7", dayOffset: 7, dueDate: iso, done: false, completedAt: null });
+    assert.equal(s.scheduleBlockDone(rv, iso, 99), false);
+  } finally {
+    app.close();
+  }
+});

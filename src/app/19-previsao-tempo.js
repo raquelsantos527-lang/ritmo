@@ -207,13 +207,15 @@ const list = viewTasks();
     $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === currentFilter));
     return;
   }
-  const hasStudies = ["today", "all", "week", "calendar"].includes(currentView) && (studiesForView().length > 0 || reviewsForView().length > 0);
+  const hasStudies = ["today", "all", "week", "calendar"].includes(currentView) && (studiesForView().length > 0 || reviewsForView().length > 0 || (currentView === "today" && Boolean(scheduleTodayState())));
   $("#emptyState").classList.toggle("hidden", list.length > 0 || hasStudies);
 
   list.forEach((task) => container.append(buildTaskNode(task)));
 
   if (currentView === "today" || currentView === "all" || currentView === "week" || currentView === "calendar") {
-    renderStudiesList(container);
+    const inSchedule = currentView === "today" ? scheduleTodayTaskIds() : null;
+    if (inSchedule) container.insertAdjacentHTML("beforeend", scheduleRoutineHtml());
+    renderStudiesList(container, { skip: inSchedule });
     renderReviewsList(container);
   }
 

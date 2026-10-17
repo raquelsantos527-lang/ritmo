@@ -186,10 +186,14 @@ function routineStudyPanel(pieces = []) {
     <div class="rt-study-body"></div>
     <footer class="rt-study-foot"><span>${exams.join("<br>")}</span><button type="button" class="rt-mini" data-rt-studies>Abrir Estudos ›</button></footer>`;
   const body = panel.querySelector(".rt-study-body");
+  // Primeiro o cronograma do dia; os assuntos que já estão nos blocos dele
+  // não se repetem embaixo.
+  body.insertAdjacentHTML("beforeend", scheduleRoutineHtml());
+  const inSchedule = scheduleTodayTaskIds();
   // Itens de outros assuntos trazidos para hoje, ainda sem bloco.
-  const brought = pieces.filter((p) => p.kind === "item" && !p.slot && p.task.date !== today());
+  const brought = pieces.filter((p) => p.kind === "item" && !p.slot && p.task.date !== today() && !inSchedule.has(p.task.id));
   if (brought.length) body.insertAdjacentHTML("beforeend", `<div class="sp-list">${brought.map((p) => studyPieceHtml(p, { moveTo: routineBlocksFor(today()) })).join("")}</div>`);
-  renderStudiesList(body);
+  renderStudiesList(body, { skip: inSchedule });
   renderReviewsList(body);
   if (!body.children.length) body.innerHTML = `<p class="rt-empty">Nada de estudo marcado para hoje.</p>`;
   return panel;
@@ -389,6 +393,7 @@ function initRoutineToday() {
   initRoutineDrag(list);
   initWeekPlan(list);
   initStudyPieces(list);
+  initScheduleToday(list);
   list.addEventListener("change", (event) => {
     const el = event.target;
     if (!el.dataset || !el.dataset.rtStep) return;

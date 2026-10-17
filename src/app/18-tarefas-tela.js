@@ -183,9 +183,10 @@ function studiesBlockTitle() {
   return "Estudos do dia";
 }
 
-function renderStudiesList(container) {
+// `skip`: assuntos que não entram (já aparecem no cronograma de hoje).
+function renderStudiesList(container, { skip = null } = {}) {
   if (!container) return;
-  const studies = studiesForView();
+  const studies = studiesForView().filter((t) => !skip || !skip.has(t.id));
   if (!studies.length) return;
 
   const section = document.createElement("div");

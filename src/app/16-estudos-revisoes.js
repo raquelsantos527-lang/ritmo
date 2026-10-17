@@ -131,4 +131,5 @@ initStudyTrail();
 initSubjectsPanel();
 initStudyQuestions();
 initStudiesToday();
+initScheduleToday($("#studiesPanelToday"));
 initNotebook();
