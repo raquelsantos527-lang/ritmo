@@ -2672,12 +2672,19 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .fin-period-remain strong.negative, .fin-period-remain small.negative { color: #c0392b; }
 .fin-period-remain small { font-size: 13px; font-weight: 600; }
 .fin-period-remain small.hidden { display: none; }
-.fin-entrada-chip { display: inline-block; margin-top: 3px; font: 600 11px "DM Sans", sans-serif; padding: 2px 8px; border-radius: 99px; border: 1px solid transparent; white-space: nowrap; }
-button.fin-entrada-chip { cursor: pointer; }
-.fin-entrada-chip.p1 { background: #d9f4e6; color: #047857; }
-.fin-entrada-chip.p2 { background: #e1ecf8; color: #2f6fb3; }
-.fin-entrada-chip.manual { border-color: currentColor; }
-.fin-entrada-chip.manual::after { content: " ✎"; }
+.finance-grid.hidden { display: none; }
+.quinzena-head { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.quinzena-head small { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.quinzena-add { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.quinzena-add .hidden { display: none; }
+.quinzena.q1 .sheet-head h3 { color: #047857; }
+.quinzena.q2 .sheet-head h3 { color: #2f6fb3; }
+.quinzena.q1 { border-top: 3px solid #059669; }
+.quinzena.q2 { border-top: 3px solid #2f6fb3; }
+.fin-kind-tag { display: block; font-size: 10px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); }
+.fin-quinzena-move { display: block; margin-top: 3px; border: 0; background: transparent; padding: 2px 0; font: 600 11px "DM Sans", sans-serif; color: #2f6fb3; cursor: pointer; white-space: nowrap; }
+.quinzena.q2 .fin-quinzena-move { color: #047857; }
+.fin-quinzena-move:hover { text-decoration: underline; }
 @media (max-width: 720px) {
   .fin-split { grid-template-columns: 1fr; }
 }

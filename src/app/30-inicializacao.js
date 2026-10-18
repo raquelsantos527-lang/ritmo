@@ -41,6 +41,10 @@ $("#backupsBackdrop")?.addEventListener("click", (event) => { if (event.target =
 
 $("#addFixedBtn")?.addEventListener("click", () => addFinanceEntry("fixed"));
 $("#addVariableBtn")?.addEventListener("click", () => addFinanceEntry("variable"));
+document.querySelectorAll("[data-q-add]").forEach((btn) => btn.addEventListener("click", () => {
+  const [n, kind] = btn.dataset.qAdd.split("|");
+  addFinanceEntry(kind, Number(n));
+}));
 $("#newMonthBtn")?.addEventListener("click", addNextMonth);
 $("#openBoardBtn")?.addEventListener("click", openFinanceBoard);
 $("#closeBoardBtn")?.addEventListener("click", closeFinanceBoard);

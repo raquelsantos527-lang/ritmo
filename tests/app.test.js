@@ -1925,6 +1925,21 @@ test("Finanças em duas entradas: 5º dia útil, períodos e só na conta da Raq
     assert.equal(split.querySelectorAll(".fin-period").length, 2);
     assert.match(app.document.querySelector("#finIncomeTotal").textContent, /5\.600,00/);
 
+    // Gastos em tabelas por quinzena; o botão passa o gasto para a outra.
+    s.renderFinance();
+    const rowsOf = (n) => Array.from(app.document.querySelectorAll(`#quinzenaRows${n} tr[data-id]`), (tr) => tr.dataset.id);
+    assert.ok(app.document.querySelector("#finKindGrid").classList.contains("hidden"));
+    assert.deepEqual(rowsOf(1), ["f1", "v1"]);
+    assert.deepEqual(rowsOf(2), ["f2", "f3", "f4"]);
+    app.document.querySelector('#quinzenaRows1 tr[data-id="f1"] .fin-quinzena-move').click();
+    assert.deepEqual(rowsOf(1), ["v1"]);
+    assert.equal(m.fixed.find((e) => e.id === "f1").entrada, 2);
+    app.document.querySelector('#quinzenaRows2 tr[data-id="f1"] .fin-quinzena-move').click();
+    assert.deepEqual(rowsOf(1), ["f1", "v1"]);
+    app.document.querySelector('[data-q-add="2|variable"]').click();
+    assert.equal(m.variable[m.variable.length - 1].entrada, 2);
+    m.variable.pop();
+
     const pushes = s.buildFinancePushReminders(new Date(start1.getFullYear(), start1.getMonth(), start1.getDate(), 8));
     const second = pushes.find((p) => p.taskId === `fin-income-${m.key}-2`);
     assert.ok(second);

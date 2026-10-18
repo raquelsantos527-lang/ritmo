@@ -8416,7 +8416,7 @@ function renderFinanceSplit(m) {
     const input = document.getElementById(`finIncome${n}Input`);
     input.disabled = !editable;
     if (document.activeElement !== input) input.value = moneyInputDisplay(n === 1 ? m.income : m.income2);
-    f("fixedLabel").textContent = `Contas de ${financeShortDate(start)} a ${financeShortDate(end)} (${p.fixedCount})`;
+    f("fixedLabel").textContent = `Gastos fixos (${p.fixedCount})`;
     f("fixed").textContent = p.fixed ? "− " + formatMoney(p.fixed) : formatMoney(0);
     f("fixedNote").textContent = !p.fixedCount ? "" : p.fixedPaid === p.fixedCount ? "todas pagas" : p.fixedPaid ? `${p.fixedPaid} paga${p.fixedPaid === 1 ? "" : "s"} de ${p.fixedCount}` : "nenhuma paga ainda";
     f("variable").textContent = p.variable ? "− " + formatMoney(p.variable) : formatMoney(0);
@@ -8449,24 +8449,81 @@ function renderFinanceSplit(m) {
     }
   });
 }
-function entradaChip(entry, m, kind) {
+// Botão do gasto nas tabelas por quinzena: passa para a outra (a escolha vale
+// nos próximos meses, se o gasto se repete).
+function quinzenaMoveBtn(entry, m, kind) {
   const n = entryEntrada(entry, m.key, kind);
-  const editable = isMonthEditable(m);
-  const chip = document.createElement(editable ? "button" : "span");
-  chip.className = `fin-entrada-chip p${n}` + (kind === "fixed" && entry.entrada ? " manual" : "");
-  chip.textContent = n === 1 ? `1ª · dia ${financeCycleBounds(m.key).start1.getDate()}` : "2ª · dia 20";
-  if (!editable) return chip;
-  chip.type = "button";
-  chip.title = `Sai da ${n}ª entrada. Toque para trocar.`;
-  chip.addEventListener("click", () => {
-    const other = n === 1 ? 2 : 1;
-    entry.entrada = kind === "fixed" && other === autoEntrada(m.key, entry.dueDay) ? 0 : other;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "fin-quinzena-move";
+  btn.textContent = n === 1 ? "→ 2ª quinzena" : "← 1ª quinzena";
+  btn.title = `Passar para a ${n === 1 ? 2 : 1}ª quinzena`;
+  btn.addEventListener("click", () => {
+    entry.entrada = n === 1 ? 2 : 1;
     syncRecurringFromEntry(entry);
     saveFinance();
     renderFinanceRows(kind);
     renderFinanceSummary();
   });
-  return chip;
+  return btn;
+}
+// Duas entradas: os gastos ficam em duas tabelas, 1ª e 2ª quinzena, em vez de
+// fixos e variáveis. Cada linha continua sendo um fixo (com vencimento) ou um
+// variável (com categoria); o rótulo pequeno diz qual.
+function renderFinanceQuinzenas() {
+  const m = financeActiveMonth();
+  document.getElementById("finKindGrid")?.classList.add("hidden");
+  const grid = document.getElementById("finQuinzenaGrid");
+  if (!grid) return;
+  grid.classList.remove("hidden");
+  const b = financeCycleBounds(m.key);
+  const editable = isMonthEditable(m);
+  [1, 2].forEach((n) => {
+    const rows = [
+      ...m.fixed.filter((e) => entryEntrada(e, m.key, "fixed") === n).map((e) => [e, "fixed"]),
+      ...m.variable.filter((e) => entryEntrada(e, m.key, "variable") === n).map((e) => [e, "variable"])
+    ];
+    const total = rows.reduce((acc, [e]) => acc + (Number(e.value) || 0), 0);
+    grid.querySelector(`[data-q-total="${n}"]`).textContent = `entrada de ${financeShortDate(n === 1 ? b.start1 : b.start2)} · ${formatMoney(total)} em gastos`;
+    grid.querySelectorAll(`[data-q-add^="${n}|"]`).forEach((btn) => btn.classList.toggle("hidden", !editable));
+    const tbody = document.getElementById(`quinzenaRows${n}`);
+    tbody.innerHTML = "";
+    if (!rows.length) {
+      const tr = document.createElement("tr");
+      tr.className = "fin-empty";
+      const td = document.createElement("td");
+      td.colSpan = 5;
+      td.textContent = "Nenhum gasto nesta quinzena.";
+      const copyBtn = n === 1 && !m.fixed.length ? copyFixedButton(m) : null;
+      if (copyBtn) {
+        td.appendChild(document.createElement("br"));
+        td.appendChild(copyBtn);
+      }
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+    rows.forEach(([entry, kind]) => tbody.appendChild(buildFinanceRow(entry, kind, m)));
+  });
+}
+// Mês novo começa vazio: oferece trazer os fixos (com dia de vencimento)
+// do mês anterior, já desmarcados como pagos.
+function copyFixedButton(m) {
+  const previous = isMonthEditable(m)
+    ? financeState.months.filter((x) => x.key < m.key && x.fixed.length).sort((a, b) => b.key.localeCompare(a.key))[0]
+    : null;
+  if (!previous) return null;
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "fin-copy-fixed-btn";
+  copyBtn.textContent = `Trazer os ${previous.fixed.length} gastos fixos de ${previous.label}`;
+  copyBtn.addEventListener("click", () => {
+    m.fixed = previous.fixed.map((e) => ({ id: makeId(), name: e.name, value: e.value, paid: false, dueDay: e.dueDay || 0, entrada: e.entrada || 0 }));
+    saveFinance();
+    renderFinance();
+    showToast(`${m.fixed.length} gastos fixos copiados de ${previous.label}`);
+  });
+  return copyBtn;
 }
 
 // "Quanto posso gastar por dia": o que sobra no mês, menos as parcelas de
@@ -8536,6 +8593,9 @@ function renderMonthChips() {
   }
 }
 function renderFinanceRows(kind) {
+  if (financeSplitOn()) return renderFinanceQuinzenas();
+  document.getElementById("finQuinzenaGrid")?.classList.add("hidden");
+  document.getElementById("finKindGrid")?.classList.remove("hidden");
   const m = financeActiveMonth();
   const entries = m[kind];
   const tbody = document.getElementById(kind === "fixed" ? "fixedRows" : "variableRows");
@@ -8546,22 +8606,8 @@ function renderFinanceRows(kind) {
     const td = document.createElement("td");
     td.colSpan = 5;
     td.textContent = "Nenhum gasto adicionado neste mês.";
-    // Mês novo começa vazio: oferece trazer os fixos (com dia de vencimento)
-    // do mês anterior, já desmarcados como pagos.
-    const previous = kind === "fixed" && isMonthEditable(m)
-      ? financeState.months.filter((x) => x.key < m.key && x.fixed.length).sort((a, b) => b.key.localeCompare(a.key))[0]
-      : null;
-    if (previous) {
-      const copyBtn = document.createElement("button");
-      copyBtn.type = "button";
-      copyBtn.className = "fin-copy-fixed-btn";
-      copyBtn.textContent = `Trazer os ${previous.fixed.length} gastos fixos de ${previous.label}`;
-      copyBtn.addEventListener("click", () => {
-        m.fixed = previous.fixed.map((e) => ({ id: makeId(), name: e.name, value: e.value, paid: false, dueDay: e.dueDay || 0, entrada: e.entrada || 0 }));
-        saveFinance();
-        renderFinance();
-        showToast(`${m.fixed.length} gastos fixos copiados de ${previous.label}`);
-      });
+    const copyBtn = kind === "fixed" ? copyFixedButton(m) : null;
+    if (copyBtn) {
       td.appendChild(document.createElement("br"));
       td.appendChild(copyBtn);
     }
@@ -8569,7 +8615,10 @@ function renderFinanceRows(kind) {
     tbody.appendChild(tr);
     return;
   }
-  entries.forEach((entry) => {
+  entries.forEach((entry) => tbody.appendChild(buildFinanceRow(entry, kind, m)));
+}
+function buildFinanceRow(entry, kind, m) {
+  {
     const tr = document.createElement("tr");
     tr.dataset.id = entry.id;
     tr.dataset.kind = kind;
@@ -8617,6 +8666,8 @@ function renderFinanceRows(kind) {
         dueInput.setAttribute("aria-label", "Dia de vencimento");
         dueInput.value = entry.dueDay || "";
         dueInput.addEventListener("change", () => {
+          // Nas quinzenas, mudar o vencimento não tira a conta da tabela onde está.
+          if (financeSplitOn() && !entry.entrada) entry.entrada = entryEntrada(entry, m.key, "fixed");
           entry.dueDay = normalizeDueDay(dueInput.value);
           dueInput.value = entry.dueDay || "";
           syncRecurringFromEntry(entry);
@@ -8649,7 +8700,13 @@ function renderFinanceRows(kind) {
     } else {
       extraTd.textContent = entry.category || "—";
     }
-    if (financeSplitOn()) extraTd.appendChild(entradaChip(entry, m, kind));
+    if (financeSplitOn()) {
+      const tag = document.createElement("small");
+      tag.className = "fin-kind-tag";
+      tag.textContent = kind === "fixed" ? "fixo" : "variável";
+      extraTd.prepend(tag);
+      if (isMonthEditable(m)) extraTd.appendChild(quinzenaMoveBtn(entry, m, kind));
+    }
 
     const paidTd = document.createElement("td");
     if (isMonthEditable(m)) {
@@ -8708,8 +8765,8 @@ function renderFinanceRows(kind) {
     tr.appendChild(extraTd);
     tr.appendChild(paidTd);
     tr.appendChild(delTd);
-    tbody.appendChild(tr);
-  });
+    return tr;
+  }
 }
 let financeSaveTimer = null;
 function saveFinanceSoon() {
@@ -8775,16 +8832,16 @@ function renderBudgets() {
       : (value ? formatMoney(value) : "—");
   });
 }
-function addFinanceEntry(kind) {
+function addFinanceEntry(kind, quinzena) {
   const m = financeActiveMonth();
   if (!isMonthEditable(m)) return;
   const entry = { id: makeId(), name: "", value: 0, paid: false };
-  // Duas entradas: o gasto variável entra no período em que é lançado.
-  if (kind === "variable" && financeSplitOn()) entry.entrada = financeSplitTotals(m).active === 2 ? 2 : 1;
+  // Duas entradas: entra na quinzena do botão ou, sem botão, na de agora.
+  if (financeSplitOn()) entry.entrada = quinzena || (financeSplitTotals(m).active === 2 ? 2 : 1);
   m[kind].push(entry);
   saveFinance();
   renderFinanceRows(kind);
-  const input = document.querySelector("#" + (kind === "fixed" ? "fixedRows" : "variableRows") + " tr:last-child input");
+  const input = document.querySelector('tr[data-id="' + entry.id + '"] input');
   if (input) input.focus();
 }
 function renderFinanceChart() {
@@ -14543,6 +14600,10 @@ $("#backupsBackdrop")?.addEventListener("click", (event) => { if (event.target =
 
 $("#addFixedBtn")?.addEventListener("click", () => addFinanceEntry("fixed"));
 $("#addVariableBtn")?.addEventListener("click", () => addFinanceEntry("variable"));
+document.querySelectorAll("[data-q-add]").forEach((btn) => btn.addEventListener("click", () => {
+  const [n, kind] = btn.dataset.qAdd.split("|");
+  addFinanceEntry(kind, Number(n));
+}));
 $("#newMonthBtn")?.addEventListener("click", addNextMonth);
 $("#openBoardBtn")?.addEventListener("click", openFinanceBoard);
 $("#closeBoardBtn")?.addEventListener("click", closeFinanceBoard);

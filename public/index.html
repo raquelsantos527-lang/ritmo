@@ -211,7 +211,40 @@
             </div>
           </div>
 
-          <div class="finance-grid">
+          <div class="finance-grid hidden" id="finQuinzenaGrid">
+            <div class="spreadsheet quinzena q1">
+              <div class="sheet-head">
+                <div class="quinzena-head"><h3>1ª quinzena</h3><small data-q-total="1"></small></div>
+                <div class="quinzena-add">
+                  <button class="add-row-btn" data-q-add="1|fixed">+ Fixo</button>
+                  <button class="add-row-btn" data-q-add="1|variable">+ Variável</button>
+                </div>
+              </div>
+              <table class="fin-table">
+                <thead>
+                  <tr><th class="col-name">Descrição</th><th class="col-value">Valor</th><th class="col-extra">Vence · categoria</th><th class="col-paid">Pago</th><th class="col-del"></th></tr>
+                </thead>
+                <tbody id="quinzenaRows1"></tbody>
+              </table>
+            </div>
+            <div class="spreadsheet quinzena q2">
+              <div class="sheet-head">
+                <div class="quinzena-head"><h3>2ª quinzena</h3><small data-q-total="2"></small></div>
+                <div class="quinzena-add">
+                  <button class="add-row-btn" data-q-add="2|fixed">+ Fixo</button>
+                  <button class="add-row-btn" data-q-add="2|variable">+ Variável</button>
+                </div>
+              </div>
+              <table class="fin-table">
+                <thead>
+                  <tr><th class="col-name">Descrição</th><th class="col-value">Valor</th><th class="col-extra">Vence · categoria</th><th class="col-paid">Pago</th><th class="col-del"></th></tr>
+                </thead>
+                <tbody id="quinzenaRows2"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="finance-grid" id="finKindGrid">
             <div class="spreadsheet">
               <div class="sheet-head">
                 <h3>Gastos fixos</h3>
