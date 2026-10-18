@@ -65,11 +65,11 @@ function yourDayItems() {
     });
   }
 
-  const month = financeState.months.find((m) => m.key === currentMonthKey());
+  const month = financeState.months.find((m) => m.key === financeMonthKeyNow());
   if (month) {
     month.fixed.forEach((e) => {
       if (!e.dueDay || e.paid) return;
-      const due = toIsoDate(dueDateFor(month.key, e.dueDay));
+      const due = toIsoDate(financeDueDate(month.key, e.dueDay));
       if (due > iso) return;
       items.push({
         icon: "💸",
@@ -150,7 +150,7 @@ function initYourDay() {
         setStudiesTab("activities");
         return;
       case "bill": {
-        const month = financeState.months.find((m) => m.key === currentMonthKey());
+        const month = financeState.months.find((m) => m.key === financeMonthKeyNow());
         const entry = month && month.fixed.find((e) => e.id === id);
         if (!entry) return;
         entry.paid = true;

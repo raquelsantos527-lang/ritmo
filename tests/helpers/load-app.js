@@ -29,6 +29,7 @@ const EXPOSE = `
   set financeActiveMonthIndex(v) { financeActiveMonthIndex = v; },
   createStudyPlan, replanStudyPlan, studyPlanStatus, studyPlanFor, renderStudies, get studyLibState() { return studyLibState; }, financePerDay, renderFinanceSummary, parseMoney, moneyInputDisplay, buildMorningSummaryReminders, set userPreferences(v) { userPreferences = v; }, get userPreferences() { return userPreferences; }, exportAllData, beautyShoppingToggle, beautyPriceInfo, renderBeauty, save, saveFinance, saveStudies, saveBeauty, render, renderFinance,
   isMonthEditable, financeActiveMonth, latestFinanceMonthKey,
+  fifthBusinessDay, financeCycleKeyOf, financeCycleBounds, financeDueDate, autoEntrada, financeSplitTotals, financeSplitOn, buildFinancePushReminders,
   mergeValue, itemIdentity, stableStringify, loadSyncBase, pendingDocs,
   reviewsForView, addEditalPack, EDITAL_PACKS, studyTrail, studySubjectGroups, get studiesTab() { return studiesTab; }, setStudiesTab, get calSelectedDate() { return calSelectedDate; }, set calSelectedDate(v) { calSelectedDate = v; },
   SYNCED_DOC_IDS, BACKUP_SECTIONS, STATE_ROW_ID, FINANCE_ROW_ID,
@@ -79,7 +80,7 @@ function fakeFirebase(cloud) {
     // Grava na nuvem "por fora" (outro aparelho), sem avisar os ouvintes ainda.
     _silentSet: (p, data) => cloud.set(p, structuredClone(data)),
     _notify: notify,
-    _signIn: (uid) => authCallback({ uid, email: uid + "@teste.local", displayName: uid, getIdToken: async () => "token-de-teste" })
+    _signIn: (uid, email) => authCallback({ uid, email: email || uid + "@teste.local", displayName: uid, getIdToken: async () => "token-de-teste" })
   };
   return fb;
 }
@@ -146,7 +147,7 @@ async function loadApp({ cloud = new Map(), storage = {}, url = "http://localhos
   return {
     window, document: window.document, cloud, errors, fb, internals,
     get state() { return internals; },
-    async login(uid, settle = 300) { fb._signIn(uid); await wait(settle); },
+    async login(uid, settle = 300, email) { fb._signIn(uid, email); await wait(settle); },
     async logout(settle = 200) {
       window.document.querySelector("#logoutBtn").click();
       await wait(settle);

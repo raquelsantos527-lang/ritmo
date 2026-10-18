@@ -80,10 +80,118 @@ function dueDateFor(monthKey, dueDay) {
   const lastDay = new Date(y, m, 0).getDate();
   return new Date(y, m - 1, Math.min(dueDay, lastDay));
 }
+// ---- Finanças · Duas entradas (só na conta da Raquel) ----
+// O mês financeiro vai do 5º dia útil até a véspera do 5º dia útil do mês
+// seguinte e se divide em dois períodos: a 1ª entrada (5º dia útil) paga o que
+// vence até o dia 19; a 2ª (dia 20) paga o resto, inclusive as contas dos
+// primeiros dias do mês seguinte. O que sobra da 1ª passa para a 2ª.
+// Nas outras contas tudo segue pelo mês do calendário, com uma renda só.
+function financeSplitOn() {
+  return Boolean(authUser && ADMIN_EMAILS.has(String(authUser.email || "").toLowerCase()));
+}
+function easterSunday(year) {
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  return new Date(year, month - 1, ((h + l - 7 * m + 114) % 31) + 1);
+}
+// Feriados nacionais (Sexta-feira Santa incluída; Carnaval e Corpus Christi são ponto facultativo).
+function isNationalHoliday(date) {
+  const md = (date.getMonth() + 1) * 100 + date.getDate();
+  if ([101, 421, 501, 907, 1012, 1102, 1115, 1120, 1225].includes(md)) return true;
+  const easter = easterSunday(date.getFullYear());
+  const goodFriday = new Date(easter.getFullYear(), easter.getMonth(), easter.getDate() - 2);
+  return date.getMonth() === goodFriday.getMonth() && date.getDate() === goodFriday.getDate();
+}
+// 5º dia útil do mês: segunda a sexta, sem feriados nacionais.
+function fifthBusinessDay(monthKey) {
+  const [y, m] = monthKey.split("-").map(Number);
+  let count = 0;
+  for (let day = 1; day <= 31; day++) {
+    const d = new Date(y, m - 1, day);
+    if (d.getDay() === 0 || d.getDay() === 6 || isNationalHoliday(d)) continue;
+    if (++count === 5) return d;
+  }
+  return new Date(y, m - 1, 7);
+}
+function financeCycleBounds(monthKey) {
+  const [y, m] = monthKey.split("-").map(Number);
+  const nextStart = fifthBusinessDay(nextMonthKeyOf(monthKey));
+  return {
+    start1: fifthBusinessDay(monthKey),
+    end1: new Date(y, m - 1, 19),
+    start2: new Date(y, m - 1, 20),
+    end2: new Date(nextStart.getFullYear(), nextStart.getMonth(), nextStart.getDate() - 1)
+  };
+}
+// Mês financeiro de uma data: antes do 5º dia útil ainda é o mês anterior.
+function financeCycleKeyOf(date) {
+  const key = monthKeyOf(date);
+  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  return day < fifthBusinessDay(key) ? previousMonthKeyOf(key) : key;
+}
+function financeMonthKeyNow() {
+  return financeSplitOn() ? financeCycleKeyOf(new Date()) : currentMonthKey();
+}
+function financeMonthKeyOfIso(iso) {
+  const [y, m, d] = String(iso).split("-").map(Number);
+  return financeSplitOn() && d ? financeCycleKeyOf(new Date(y, m - 1, d)) : String(iso).slice(0, 7);
+}
+// Vencimento de uma conta do mês. Nas duas entradas, um dia antes do 5º dia
+// útil é o do mês seguinte (a conta do dia 5 de outubro é a de 05/11).
+function financeDueDate(monthKey, dueDay) {
+  if (financeSplitOn() && dueDay < fifthBusinessDay(monthKey).getDate()) return dueDateFor(nextMonthKeyOf(monthKey), dueDay);
+  return dueDateFor(monthKey, dueDay);
+}
+function autoEntrada(monthKey, dueDay) {
+  if (!dueDay) return 1;
+  return financeDueDate(monthKey, dueDay) < financeCycleBounds(monthKey).start2 ? 1 : 2;
+}
+// De qual entrada sai um gasto: a escolhida à mão ou, nos fixos, a do vencimento.
+function entryEntrada(entry, monthKey, kind) {
+  if (entry.entrada === 1 || entry.entrada === 2) return entry.entrada;
+  return kind === "fixed" ? autoEntrada(monthKey, entry.dueDay) : 1;
+}
+function normalizeEntrada(value) {
+  return value === 1 || value === 2 ? value : 0;
+}
+function financeDayDiff(from, to) {
+  return Math.round((new Date(to.getFullYear(), to.getMonth(), to.getDate()) - new Date(from.getFullYear(), from.getMonth(), from.getDate())) / 86400000);
+}
+function financeSplitTotals(m, now = new Date()) {
+  const bounds = financeCycleBounds(m.key);
+  const period = (income) => ({ income: Number(income) || 0, fixed: 0, fixedCount: 0, fixedPaid: 0, variable: 0, debts: 0 });
+  const p = { 1: period(m.income), 2: period(m.income2) };
+  m.fixed.forEach((e) => {
+    const n = entryEntrada(e, m.key, "fixed");
+    p[n].fixed += Number(e.value) || 0;
+    p[n].fixedCount++;
+    if (e.paid) p[n].fixedPaid++;
+  });
+  m.variable.forEach((e) => { p[entryEntrada(e, m.key, "variable")].variable += Number(e.value) || 0; });
+  const isCurrent = m.key === financeMonthKeyNow();
+  // Parcelas de dívidas que ainda vão sair (como no "por dia" de um mês só).
+  if (isCurrent) {
+    (financeState.debts || [])
+      .filter((d) => !d.closedAt && d.installment > 0 && !debtPaidThisMonth(d) && !debtMatchingFixed(d, m))
+      .forEach((d) => { p[autoEntrada(m.key, d.dueDay)].debts += d.installment; });
+  }
+  const spent = (x) => x.fixed + x.variable + x.debts;
+  const carry = p[1].income - spent(p[1]);
+  p[1].remain = carry;
+  p[2].remain = p[2].income + carry - spent(p[2]);
+  const active = !isCurrent ? 0 : financeDayDiff(bounds.start2, now) < 0 ? 1 : 2;
+  p[1].daysLeft = active === 1 ? financeDayDiff(now, bounds.end1) + 1 : 0;
+  p[2].daysLeft = active === 2 ? financeDayDiff(now, bounds.end2) + 1 : financeDayDiff(bounds.start2, bounds.end2) + 1;
+  return { bounds, active, carry, p1: p[1], p2: p[2] };
+}
+
 // Situação de um gasto fixo no mês corrente: dias até vencer (negativo = atrasado).
 function fixedDueInfo(entry, month) {
-  if (!entry.dueDay || entry.paid || month.key !== currentMonthKey()) return null;
-  const due = dueDateFor(month.key, entry.dueDay);
+  if (!entry.dueDay || entry.paid || month.key !== financeMonthKeyNow()) return null;
+  const due = financeDueDate(month.key, entry.dueDay);
   const now = new Date();
   const days = Math.round((due - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
   return { due, days };
@@ -115,7 +223,7 @@ function ensureFinanceExtras() {
 }
 function checkBudgetAlerts() {
   ensureFinanceExtras();
-  const month = financeState.months.find((m) => m.key === currentMonthKey());
+  const month = financeState.months.find((m) => m.key === financeMonthKeyNow());
   if (!month) return;
   const spent = categorySpending(month);
   const fresh = [];
@@ -139,11 +247,34 @@ function checkBudgetAlerts() {
 function buildFinancePushReminders(now) {
   ensureFinanceExtras();
   const items = [];
-  const month = financeState.months.find((m) => m.key === currentMonthKey());
+  const month = financeState.months.find((m) => m.key === financeMonthKeyNow());
   if (!month) return items;
+  // Duas entradas: aviso às 9h no dia da 2ª entrada deste mês e no da 1ª do
+  // próximo, com o total das contas do período (o próximo mês, se ainda não
+  // existe, é estimado pelos fixos deste).
+  if (financeSplitOn()) {
+    const at9 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9, 0);
+    const day = (d) => String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
+    const t = financeSplitTotals(month, now);
+    items.push({
+      taskId: `fin-income-${month.key}-2`,
+      title: "💰 Caiu a 2ª entrada",
+      body: `Contas até ${day(t.bounds.end2)}: ${formatMoney(t.p2.fixed + t.p2.debts)}`,
+      fireAt: at9(t.bounds.start2)
+    });
+    const nextKey = nextMonthKeyOf(month.key);
+    const next = financeState.months.find((m) => m.key === nextKey) || month;
+    const tn = financeSplitTotals({ ...next, key: nextKey }, now);
+    items.push({
+      taskId: `fin-income-${nextKey}-1`,
+      title: "💰 Caiu a 1ª entrada",
+      body: `Contas até ${day(tn.bounds.end1)}: ${formatMoney(tn.p1.fixed)}`,
+      fireAt: at9(tn.bounds.start1)
+    });
+  }
   month.fixed.forEach((entry) => {
     if (!entry.dueDay || entry.paid) return;
-    const due = dueDateFor(month.key, entry.dueDay);
+    const due = financeDueDate(month.key, entry.dueDay);
     const label = (entry.name || "Conta") + (entry.value ? ` (${formatMoney(entry.value)})` : "");
     const dayBefore = new Date(due.getFullYear(), due.getMonth(), due.getDate() - 1, 9, 0);
     const onDay = new Date(due.getFullYear(), due.getMonth(), due.getDate(), 9, 0);
@@ -156,7 +287,7 @@ function buildFinancePushReminders(now) {
     if (d.closedAt || !d.dueDay || debtPaidThisMonth(d)) return;
     const match = debtMatchingFixed(d, month);
     if (match && match.dueDay) return;
-    const due = dueDateFor(month.key, d.dueDay);
+    const due = financeDueDate(month.key, d.dueDay);
     const label = d.name + (d.installment ? ` (${formatMoney(d.installment)})` : "");
     items.push({ taskId: `fin-debt-${d.id}-${month.key}-1`, title: "💳 Parcela vence amanhã", body: label, fireAt: new Date(due.getFullYear(), due.getMonth(), due.getDate() - 1, 9, 0) });
     items.push({ taskId: `fin-debt-${d.id}-${month.key}-0`, title: "💳 Parcela vence hoje", body: label + " — registre o pagamento no Ritmo", fireAt: new Date(due.getFullYear(), due.getMonth(), due.getDate(), 9, 0) });
@@ -187,8 +318,9 @@ function normalizeFinance(raw) {
         key: m.key,
         label: m.label || monthLabelFor(m.key),
         income: Number(m.income) || 0,
-        fixed: (Array.isArray(m.fixed) ? m.fixed : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), dueDay: normalizeDueDay(e.dueDay), seriesId: String(e.seriesId || "") })),
-        variable: (Array.isArray(m.variable) ? m.variable : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), category: FINANCE_CATEGORIES.includes(e.category) ? e.category : "", seriesId: String(e.seriesId || "") })),
+        income2: Number(m.income2) || 0,
+        fixed: (Array.isArray(m.fixed) ? m.fixed : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), dueDay: normalizeDueDay(e.dueDay), seriesId: String(e.seriesId || ""), entrada: normalizeEntrada(e.entrada) })),
+        variable: (Array.isArray(m.variable) ? m.variable : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), category: FINANCE_CATEGORIES.includes(e.category) ? e.category : "", seriesId: String(e.seriesId || ""), entrada: normalizeEntrada(e.entrada) })),
         goals: (Array.isArray(m.goals) ? m.goals : []).filter(Boolean),
         checklist: (Array.isArray(m.checklist) ? m.checklist : []).map((c) => ({ id: c.id || makeId(), title: String(c.title || ""), done: Boolean(c.done) })).filter((c) => c.title),
         description: String(m.description || "")
@@ -272,6 +404,7 @@ function applyFinanceRemote(data) {
       if (!byKey.has(m.key)) {
         const hasContent =
           Number(m.income) > 0 ||
+          Number(m.income2) > 0 ||
           m.fixed.length > 0 ||
           m.variable.length > 0 ||
           (m.goals && m.goals.length > 0) ||
@@ -312,12 +445,13 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function ensureCurrentMonth() {
-  const key = currentMonthKey();
+  const key = financeMonthKeyNow();
   if (financeState.months.some((m) => m.key === key)) return;
   financeState.months.unshift({
     key: key,
     label: monthLabelFor(key),
     income: 0,
+    income2: 0,
     fixed: [],
     variable: [],
     goals: [],
@@ -333,7 +467,7 @@ function nextMonthKeyOf(key) {
 }
 function addNextMonth() {
   const maxKey = financeState.months.reduce((mx, m) => (String(m.key) > mx ? String(m.key) : mx), "");
-  const baseKey = maxKey || currentMonthKey();
+  const baseKey = maxKey || financeMonthKeyNow();
   let nextKey = nextMonthKeyOf(baseKey);
   let guard = 0;
   while (financeState.months.some((m) => m.key === nextKey) && guard < 60) {
@@ -344,6 +478,7 @@ function addNextMonth() {
     key: nextKey,
     label: monthLabelFor(nextKey),
     income: 0,
+    income2: 0,
     fixed: [],
     variable: [],
     goals: [],
@@ -478,7 +613,10 @@ function activeMonthTotals() {
   const fixed = sumEntries(m.fixed);
   const variable = sumEntries(m.variable);
   const total = fixed + variable;
-  return { fixed, variable, total, remain: (Number(m.income) || 0) - total };
+  return { fixed, variable, total, income: monthIncome(m), remain: monthIncome(m) - total };
+}
+function monthIncome(m) {
+  return (Number(m && m.income) || 0) + (Number(m && m.income2) || 0);
 }
 function financeTotalCount() {
   const m = financeActiveMonth();

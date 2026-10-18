@@ -11,8 +11,130 @@ function renderFinanceSummary() {
   const remainEl = document.getElementById("finRemain");
   remainEl.textContent = formatMoney(t.remain);
   remainEl.classList.toggle("negative", t.remain < 0);
-  renderFinancePerDay(m, t);
+  renderFinanceSplit(m);
+  if (financeSplitOn()) document.getElementById("finPerDay")?.classList.add("hidden");
+  else renderFinancePerDay(m, t);
 }
+// ---- Duas entradas: cartões dos períodos e selo de entrada nos gastos ----
+function financeShortDate(d) {
+  return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
+}
+function financeWeekdayDate(d) {
+  return d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "") + " " + financeShortDate(d);
+}
+function ensureSplitCards() {
+  const wrap = document.getElementById("finSplit");
+  if (!wrap || wrap.children.length) return wrap;
+  wrap.innerHTML = [1, 2].map((n) => `
+    <div class="fin-period p${n}" data-period="${n}">
+      <div class="fin-period-top"><span class="fin-label" data-f="title"></span><span class="fin-period-pill" data-f="pill"></span></div>
+      <input type="text" class="fin-money-input" id="finIncome${n}Input" inputmode="decimal" placeholder="0,00" aria-label="Valor da ${n}ª entrada" />
+      <div class="fin-period-lines">
+        <div><span data-f="fixedLabel"></span><span data-f="fixed"></span></div>
+        <div class="fin-period-sub" data-f="fixedNote"></div>
+        <div><span>Gastos variáveis</span><span data-f="variable"></span></div>
+        <div data-f="debtsRow"><span>Parcelas a pagar</span><span data-f="debts"></span></div>
+      </div>
+      <div class="fin-period-carry" data-f="carry"></div>
+      <div class="fin-period-remain"><span class="fin-label" data-f="remainLabel"></span><strong data-f="remain"></strong><small data-f="perDay"></small></div>
+    </div>`).join("");
+  [1, 2].forEach((n) => {
+    const input = document.getElementById(`finIncome${n}Input`);
+    const field = n === 1 ? "income" : "income2";
+    input.addEventListener("input", () => {
+      const m = financeActiveMonth();
+      if (!isMonthEditable(m)) return;
+      m[field] = parseMoney(input.value);
+      saveFinanceSoon();
+    });
+    input.addEventListener("blur", () => {
+      input.value = moneyInputDisplay(financeActiveMonth()[field]);
+      renderFinanceSummary();
+    });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
+  });
+  return wrap;
+}
+function renderFinanceSplit(m) {
+  const on = financeSplitOn();
+  document.querySelector(".finance-summary")?.classList.toggle("split", on);
+  const wrap = on ? ensureSplitCards() : document.getElementById("finSplit");
+  if (!wrap) return;
+  wrap.classList.toggle("hidden", !on);
+  if (!on) return;
+  const totalEl = document.getElementById("finIncomeTotal");
+  if (totalEl) totalEl.textContent = formatMoney(monthIncome(m));
+  const t = financeSplitTotals(m);
+  const b = t.bounds;
+  const editable = isMonthEditable(m);
+  [1, 2].forEach((n) => {
+    const card = wrap.querySelector(`[data-period="${n}"]`);
+    const p = n === 1 ? t.p1 : t.p2;
+    const f = (name) => card.querySelector(`[data-f="${name}"]`);
+    const start = n === 1 ? b.start1 : b.start2;
+    const end = n === 1 ? b.end1 : b.end2;
+    card.classList.toggle("now", t.active === n);
+    f("title").textContent = `${n}ª entrada · ${financeWeekdayDate(start)}`;
+    const pill = f("pill");
+    const until = financeDayDiff(new Date(), start);
+    pill.textContent = t.active === n ? "Agora" : t.active === 2 && n === 1 ? "Encerrado" : t.active === 1 && n === 2 ? (until === 1 ? "amanhã" : `em ${until} dias`) : "";
+    pill.className = "fin-period-pill" + (t.active === n ? " now" : pill.textContent ? " other" : "");
+    const input = document.getElementById(`finIncome${n}Input`);
+    input.disabled = !editable;
+    if (document.activeElement !== input) input.value = moneyInputDisplay(n === 1 ? m.income : m.income2);
+    f("fixedLabel").textContent = `Contas de ${financeShortDate(start)} a ${financeShortDate(end)} (${p.fixedCount})`;
+    f("fixed").textContent = p.fixed ? "− " + formatMoney(p.fixed) : formatMoney(0);
+    f("fixedNote").textContent = !p.fixedCount ? "" : p.fixedPaid === p.fixedCount ? "todas pagas" : p.fixedPaid ? `${p.fixedPaid} paga${p.fixedPaid === 1 ? "" : "s"} de ${p.fixedCount}` : "nenhuma paga ainda";
+    f("variable").textContent = p.variable ? "− " + formatMoney(p.variable) : formatMoney(0);
+    f("debtsRow").classList.toggle("hidden", !p.debts);
+    f("debts").textContent = "− " + formatMoney(p.debts);
+    const carry = f("carry");
+    carry.classList.toggle("hidden", n === 1 || !t.carry);
+    carry.classList.toggle("negative", t.carry < 0);
+    if (n === 2 && t.carry) {
+      carry.textContent = t.carry > 0
+        ? `+ ${formatMoney(t.carry)} que ${t.active === 1 ? "sobrar" : "sobrou"} da 1ª entrada passa para cá`
+        : `− ${formatMoney(-t.carry)} que faltou na 1ª entrada`;
+    }
+    const preview = n === 2 && t.active === 1;
+    f("remainLabel").textContent = preview ? `Previsto para ${financeShortDate(start)} a ${financeShortDate(end)}` : `Sobra até ${financeShortDate(end)}`;
+    const remain = f("remain");
+    remain.textContent = formatMoney(p.remain);
+    remain.classList.toggle("negative", p.remain < 0);
+    const perDay = f("perDay");
+    const days = p.daysLeft;
+    const show = days > 0 && (t.active === n || preview);
+    perDay.classList.toggle("hidden", !show);
+    perDay.classList.toggle("negative", p.remain < 0);
+    if (show) {
+      const value = formatMoney(Math.floor((p.remain / days) * 100) / 100);
+      perDay.textContent = p.remain < 0
+        ? `Passou ${formatMoney(-p.remain)} do que tinha para o período`
+        : preview ? `≈ ${value} por dia nos ${days} dias`
+        : days === 1 ? `${value} hoje, último dia do período` : `${value} por dia nos ${days} dias que faltam`;
+    }
+  });
+}
+function entradaChip(entry, m, kind) {
+  const n = entryEntrada(entry, m.key, kind);
+  const editable = isMonthEditable(m);
+  const chip = document.createElement(editable ? "button" : "span");
+  chip.className = `fin-entrada-chip p${n}` + (kind === "fixed" && entry.entrada ? " manual" : "");
+  chip.textContent = n === 1 ? `1ª · dia ${financeCycleBounds(m.key).start1.getDate()}` : "2ª · dia 20";
+  if (!editable) return chip;
+  chip.type = "button";
+  chip.title = `Sai da ${n}ª entrada. Toque para trocar.`;
+  chip.addEventListener("click", () => {
+    const other = n === 1 ? 2 : 1;
+    entry.entrada = kind === "fixed" && other === autoEntrada(m.key, entry.dueDay) ? 0 : other;
+    syncRecurringFromEntry(entry);
+    saveFinance();
+    renderFinanceRows(kind);
+    renderFinanceSummary();
+  });
+  return chip;
+}
+
 // "Quanto posso gastar por dia": o que sobra no mês, menos as parcelas de
 // dívidas que ainda vão sair este mês (as que não estão nos fixos nem foram
 // pagas), dividido pelos dias que faltam contando hoje. Só no mês corrente.
@@ -101,7 +223,7 @@ function renderFinanceRows(kind) {
       copyBtn.className = "fin-copy-fixed-btn";
       copyBtn.textContent = `Trazer os ${previous.fixed.length} gastos fixos de ${previous.label}`;
       copyBtn.addEventListener("click", () => {
-        m.fixed = previous.fixed.map((e) => ({ id: makeId(), name: e.name, value: e.value, paid: false, dueDay: e.dueDay || 0 }));
+        m.fixed = previous.fixed.map((e) => ({ id: makeId(), name: e.name, value: e.value, paid: false, dueDay: e.dueDay || 0, entrada: e.entrada || 0 }));
         saveFinance();
         renderFinance();
         showToast(`${m.fixed.length} gastos fixos copiados de ${previous.label}`);
@@ -193,6 +315,7 @@ function renderFinanceRows(kind) {
     } else {
       extraTd.textContent = entry.category || "—";
     }
+    if (financeSplitOn()) extraTd.appendChild(entradaChip(entry, m, kind));
 
     const paidTd = document.createElement("td");
     if (isMonthEditable(m)) {
@@ -272,7 +395,7 @@ function renderBudgets() {
   const wrap = document.getElementById("budgetRows");
   if (!wrap) return;
   ensureFinanceExtras();
-  const month = financeState.months.find((m) => m.key === currentMonthKey()) || financeActiveMonth();
+  const month = financeState.months.find((m) => m.key === financeMonthKeyNow()) || financeActiveMonth();
   const spent = categorySpending(month);
   const note = document.getElementById("budgetMonthNote");
   if (note) note.textContent = month.label;
@@ -321,7 +444,10 @@ function renderBudgets() {
 function addFinanceEntry(kind) {
   const m = financeActiveMonth();
   if (!isMonthEditable(m)) return;
-  m[kind].push({ id: makeId(), name: "", value: 0, paid: false });
+  const entry = { id: makeId(), name: "", value: 0, paid: false };
+  // Duas entradas: o gasto variável entra no período em que é lançado.
+  if (kind === "variable" && financeSplitOn()) entry.entrada = financeSplitTotals(m).active === 2 ? 2 : 1;
+  m[kind].push(entry);
   saveFinance();
   renderFinanceRows(kind);
   const input = document.querySelector("#" + (kind === "fixed" ? "fixedRows" : "variableRows") + " tr:last-child input");
@@ -454,6 +580,7 @@ function normalizeRecurring(raw) {
     value: Math.max(0, Math.round((Number(r && r.value) || 0) * 100) / 100),
     dueDay: normalizeDueDay(r && r.dueDay),
     category: FINANCE_CATEGORIES.includes(r && r.category) ? r.category : "",
+    entrada: normalizeEntrada(r && r.entrada),
     startKey: key(r && r.startKey),
     fromKey: key(r && r.fromKey),
     endKey: key(r && r.endKey),
@@ -504,6 +631,7 @@ function materializeRecurring(month) {
     if (list.some((e) => e.seriesId === rule.id)) return;
     const entry = { id: rule.id + "-" + month.key, name: rule.name, value: rule.value, paid: false, seriesId: rule.id };
     if (rule.kind === "fixed") entry.dueDay = rule.dueDay; else entry.category = rule.category;
+    entry.entrada = rule.entrada || 0;
     list.push(entry);
     added++;
   });
@@ -516,6 +644,7 @@ function syncRecurringFromEntry(entry) {
   rule.name = entry.name;
   rule.value = Number(entry.value) || 0;
   if (rule.kind === "fixed") rule.dueDay = entry.dueDay || 0; else rule.category = entry.category || "";
+  rule.entrada = entry.entrada || 0;
 }
 // Tira regras que já terminaram e que nenhum gasto usa mais (mantém o estado enxuto).
 function pruneRecurring() {
@@ -658,8 +787,8 @@ function debtProgress(d) {
   return base > 0 ? Math.max(0, Math.min(100, Math.round(((base - d.balance) / base) * 100))) : 0;
 }
 function debtPaidThisMonth(d) {
-  const key = currentMonthKey();
-  return d.payments.some((p) => p.date.slice(0, 7) === key);
+  const key = financeMonthKeyNow();
+  return d.payments.some((p) => financeMonthKeyOfIso(p.date) === key);
 }
 // Mês da última parcela (conta a deste mês se ainda não foi paga).
 function debtPayoffKey(d) {
@@ -671,7 +800,7 @@ function debtPayoffKey(d) {
 // Dias até o vencimento deste mês (negativo = atrasada); null se não se aplica.
 function debtDueDays(d) {
   if (!d.dueDay || d.closedAt || debtPaidThisMonth(d)) return null;
-  const due = dueDateFor(currentMonthKey(), d.dueDay);
+  const due = financeDueDate(financeMonthKeyNow(), d.dueDay);
   const now = new Date();
   now.setHours(0, 0, 0, 0);
   return Math.round((due - now) / 86400000);
@@ -695,8 +824,8 @@ function renderDebts() {
   const closed = financeState.debts.filter((d) => d.closedAt).sort((a, b) => b.closedAt.localeCompare(a.closedAt));
   const totalBalance = active.reduce((n, d) => n + d.balance, 0);
   const monthly = active.reduce((n, d) => n + d.installment, 0);
-  const month = financeState.months.find((m) => m.key === currentMonthKey());
-  const income = month ? Number(month.income) || 0 : 0;
+  const month = financeState.months.find((m) => m.key === financeMonthKeyNow());
+  const income = month ? monthIncome(month) : 0;
   const payoffKeys = active.map(debtPayoffKey);
   const lastPayoff = active.length && payoffKeys.every(Boolean) ? payoffKeys.sort().slice(-1)[0] : "";
   const priority = active.filter((d) => d.rate > 0).sort((a, b) => b.rate - a.rate || b.balance - a.balance)[0];
@@ -864,7 +993,7 @@ function undoDebtPayment(paymentId) {
 // Mês de Finanças onde lançar um pagamento feito em `iso` (se ele existir e
 // estiver editável).
 function debtMonthFor(iso) {
-  const month = financeState.months.find((m) => m.key === String(iso).slice(0, 7));
+  const month = financeState.months.find((m) => m.key === financeMonthKeyOfIso(iso));
   return month && isMonthEditable(month) ? month : null;
 }
 function updateDebtPayFixedOption() {

@@ -843,14 +843,17 @@ test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns u
     assert.ok(t0.date < r && r < q, "etapas em dias diferentes");
     assert.deepEqual(Array.from(s.scheduleDayBlocks(r).filter((b) => b.taskId === t0.id), (b) => b.stage), ["reconhecimento"]);
     assert.deepEqual(Array.from(s.scheduleDayBlocks(q).filter((b) => b.taskId === t0.id), (b) => b.stage), ["solidificacao"]);
-    // Marcar a atividade do bloco já conta o bloco do dia.
-    panel.querySelector('[data-cr-view="day"]').click();
-    const box = panel.querySelector(`[data-cr-item^="${s.today()}|1|${t0.id}|conhecimento"]`);
-    assert.ok(box, "bloco 1 de hoje mostra a leitura do tema com caixinha");
-    box.checked = true;
-    box.dispatchEvent(new app.window.Event("change", { bubbles: true }));
-    assert.ok(Array.from(s.studiesState.schedule.done[s.today()] || []).includes(1), "bloco 1 feito");
-    assert.ok(t0.stages.conhecimento[0].done);
+    // Marcar a atividade do bloco já conta o bloco do dia. Domingo não é dia
+    // de estudo: o cronograma criado num domingo começa na segunda.
+    if (t0.date === s.today()) {
+      panel.querySelector('[data-cr-view="day"]').click();
+      const box = panel.querySelector(`[data-cr-item^="${s.today()}|1|${t0.id}|conhecimento"]`);
+      assert.ok(box, "bloco 1 de hoje mostra a leitura do tema com caixinha");
+      box.checked = true;
+      box.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+      assert.ok(Array.from(s.studiesState.schedule.done[s.today()] || []).includes(1), "bloco 1 feito");
+      assert.ok(t0.stages.conhecimento[0].done);
+    }
     // Cronograma da v123 (sem os dias das etapas) ganha os dias ao abrir.
     const t1 = content[1];
     t1.stages.reconhecimento.forEach((i) => { delete i.date; });
@@ -1862,6 +1865,70 @@ test("Cronograma e revisões: o ✓ do bloco marca a etapa e, com as 3 etapas, o
     assert.equal(t1.done, true);
     assert.ok(t1.reviewTopicId, "tema antigo também foi para as revisões");
     assert.equal(s.studiesState.schedule.doneSync, 1);
+  } finally {
+    app.close();
+  }
+});
+
+test("Finanças em duas entradas: 5º dia útil, períodos e só na conta da Raquel", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const day = (d) => d.toISOString().slice(0, 10);
+    // 5º dia útil: seg a sex, sem feriados nacionais.
+    assert.equal(s.fifthBusinessDay("2026-10").getDate(), 7);
+    assert.equal(s.fifthBusinessDay("2026-11").getDate(), 9); // 02/11 Finados
+    assert.equal(s.fifthBusinessDay("2026-04").getDate(), 8); // 03/04 Sexta-feira Santa
+    assert.equal(s.fifthBusinessDay("2026-09").getDate(), 8); // 07/09
+    assert.equal(s.financeCycleKeyOf(new Date(2026, 10, 8)), "2026-10");
+    assert.equal(s.financeCycleKeyOf(new Date(2026, 10, 9)), "2026-11");
+    // Outra conta: nada muda.
+    assert.equal(s.financeSplitOn(), false);
+    assert.equal(s.financeDueDate("2026-10", 5).getMonth(), 9);
+    s.currentView = "finance";
+    s.renderFinanceSummary();
+    assert.ok(app.document.querySelector("#finSplit").classList.contains("hidden"));
+    await app.logout();
+
+    await app.login("R", 300, "raquelsantos527@gmail.com");
+    assert.equal(s.financeSplitOn(), true);
+    assert.equal(day(s.financeDueDate("2026-10", 5)), day(new Date(2026, 10, 5)));
+    assert.equal(s.autoEntrada("2026-10", 12), 1);
+    assert.equal(s.autoEntrada("2026-10", 19), 1);
+    assert.equal(s.autoEntrada("2026-10", 20), 2);
+    assert.equal(s.autoEntrada("2026-10", 5), 2);
+    const b = s.financeCycleBounds("2026-10");
+    assert.equal(day(b.end2), day(new Date(2026, 10, 8)));
+
+    const m = s.financeActiveMonth();
+    m.income = 3200;
+    m.income2 = 2400;
+    m.fixed = [
+      { id: "f1", name: "Aluguel", value: 1400, paid: true, dueDay: 12, entrada: 0 },
+      { id: "f2", name: "Cartão", value: 900, paid: false, dueDay: 25, entrada: 0 },
+      { id: "f3", name: "Luz", value: 180, paid: false, dueDay: 3, entrada: 0 },
+      { id: "f4", name: "Celular", value: 60, paid: false, dueDay: 12, entrada: 2 }
+    ];
+    m.variable = [{ id: "v1", name: "Mercado", value: 1150, paid: true, entrada: 1 }];
+    s.financeState.debts = [];
+    const start1 = s.financeCycleBounds(m.key).start1;
+    const t = s.financeSplitTotals(m, start1);
+    assert.equal(t.active, 1);
+    assert.equal(t.p1.remain, 650);
+    assert.equal(t.p2.remain, 1910);
+    assert.equal(t.p1.daysLeft, 19 - start1.getDate() + 1);
+
+    s.renderFinanceSummary();
+    const split = app.document.querySelector("#finSplit");
+    assert.ok(!split.classList.contains("hidden"));
+    assert.equal(split.querySelectorAll(".fin-period").length, 2);
+    assert.match(app.document.querySelector("#finIncomeTotal").textContent, /5\.600,00/);
+
+    const pushes = s.buildFinancePushReminders(new Date(start1.getFullYear(), start1.getMonth(), start1.getDate(), 8));
+    const second = pushes.find((p) => p.taskId === `fin-income-${m.key}-2`);
+    assert.ok(second);
+    assert.match(second.body, /1\.140,00/);
   } finally {
     app.close();
   }

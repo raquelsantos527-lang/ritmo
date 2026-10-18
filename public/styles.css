@@ -2642,3 +2642,42 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .cr-block.moved { opacity: .6; border-style: dashed; }
 .cr-cell.moved { opacity: .55; text-decoration: line-through; }
 .cr-cell + .cr-cell { margin-top: 6px; }
+
+/* Finanças · duas entradas (só na conta da Raquel) */
+.fin-income-total { display: none; }
+.finance-summary.split .fin-income .fin-money-input { display: none; }
+.finance-summary.split .fin-income-total { display: block; }
+.fin-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.fin-split.hidden { display: none; }
+.fin-period { background: #fff; border: 1px solid var(--fin-line); border-radius: 13px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; box-shadow: 0 4px 14px rgba(6,95,70,.05); }
+.fin-period.p1 { --period: #059669; --period-soft: #d9f4e6; }
+.fin-period.p2 { --period: #2f6fb3; --period-soft: #e1ecf8; }
+.fin-period.now { border: 2px solid var(--period); padding: 15px; }
+.fin-period-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.fin-period-pill { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 99px; white-space: nowrap; }
+.fin-period-pill:empty { display: none; }
+.fin-period-pill.now { background: var(--period); color: #fff; }
+.fin-period-pill.other { background: var(--period-soft); color: var(--period); }
+.fin-period .fin-money-input:disabled { background: transparent; border-color: transparent; padding-left: 0; }
+.fin-period-lines { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; }
+.fin-period-lines > div { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+.fin-period-lines > div.hidden { display: none; }
+.fin-period-sub { font-size: 12px; color: var(--muted); }
+.fin-period-sub:empty { display: none; }
+.fin-period-carry { font-size: 12.5px; background: var(--period-soft); color: var(--period); border-radius: 7px; padding: 5px 9px; }
+.fin-period-carry.negative { background: #fbeae6; color: #b23c32; }
+.fin-period-carry.hidden { display: none; }
+.fin-period-remain { border-top: 1px dashed var(--fin-line); padding-top: 9px; display: flex; flex-direction: column; gap: 2px; }
+.fin-period-remain strong { font-size: 22px; font-weight: 700; color: var(--period); font-variant-numeric: tabular-nums; }
+.fin-period-remain strong.negative, .fin-period-remain small.negative { color: #c0392b; }
+.fin-period-remain small { font-size: 13px; font-weight: 600; }
+.fin-period-remain small.hidden { display: none; }
+.fin-entrada-chip { display: inline-block; margin-top: 3px; font: 600 11px "DM Sans", sans-serif; padding: 2px 8px; border-radius: 99px; border: 1px solid transparent; white-space: nowrap; }
+button.fin-entrada-chip { cursor: pointer; }
+.fin-entrada-chip.p1 { background: #d9f4e6; color: #047857; }
+.fin-entrada-chip.p2 { background: #e1ecf8; color: #2f6fb3; }
+.fin-entrada-chip.manual { border-color: currentColor; }
+.fin-entrada-chip.manual::after { content: " ✎"; }
+@media (max-width: 720px) {
+  .fin-split { grid-template-columns: 1fr; }
+}
