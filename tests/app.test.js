@@ -585,7 +585,7 @@ test("Estudos · Tarefas por prova: agrupa pelo edital, pela escolha na janela e
     assert.ok(groups.length >= 2);
     assert.equal(groups[groups.length - 1].querySelector(".st-exam-title b").textContent, "Sem prova");
     assert.ok(byTitle("c").classList.contains("is-none"));
-    assert.equal(byTitle("a"), groups.find((g) => !g.classList.contains("is-none") && g.textContent.includes(s.studyExamLabel(exam(p1)))));
+    assert.equal(byTitle("a"), groups.find((g) => !g.classList.contains("is-none") && g.querySelector(".st-exam-title b").textContent.includes(s.studyExamLabel(exam(p1)))));
     assert.match(byTitle("d").querySelector(".st-exam-title b").textContent, new RegExp(s.studyExamLabel(exam(p2)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     assert.match(doc.querySelector('[data-studytaskid="b"]').textContent, /também em/);
     assert.match(byTitle("a").querySelector(".st-exam-count").textContent, /^0\/\d+$/);
