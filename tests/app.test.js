@@ -353,6 +353,53 @@ test("Hoje em blocos: arrastar muda a ordem das tarefas e dos passos, e leva a t
   }
 });
 
+test("Próximos dias: arrastar muda a ordem das tarefas e do estudo dentro do bloco", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const now = new Date();
+    const iso = (offset) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12).toISOString().slice(0, 10);
+    s.studiesState.tasks = [{
+      id: "lic", title: "Licitações", date: iso(1), done: false, createdAt: 1,
+      stages: { conhecimento: [{ text: "Videoaula", done: false }], reconhecimento: [], solidificacao: [] }
+    }];
+    s.studiesState.reviewTopics = [];
+    s.tasks = [
+      s.normalizeTask({ id: "v", title: "Vet Shoyu", bucket: "Casa", date: iso(1), slot: "livre", time: "10:00" }),
+      s.normalizeTask({ id: "p", title: "Passeio Shoyu", bucket: "Casa", date: iso(1), slot: "livre" }),
+      s.normalizeTask({ id: "q", title: "Questões", bucket: "Casa", date: iso(2), slot: "livre" })
+    ];
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="week"]').click();
+    const order = () => Array.from(doc.querySelectorAll(`[data-wp-zone="${iso(1)}|livre"] [data-wp-task], [data-wp-zone="${iso(1)}|livre"] [data-piece]`),
+      (el) => el.dataset.wpTask || el.dataset.piece);
+    assert.deepEqual(order(), ["v", "p", "i|lic|conhecimento|0"], "sem arrastar, pelo horário");
+
+    // Estudo para antes do veterinário: tarefas e estudo dividem a mesma ordem.
+    s.placeInWeekPlan("p:i|lic|conhecimento|0", `${iso(1)}|livre`, "t:v", false);
+    assert.deepEqual(order(), ["i|lic|conhecimento|0", "v", "p"]);
+    assert.equal(s.tasks.find((t) => t.id === "v").time, "10:00", "o horário não muda");
+
+    // Passeio para antes do veterinário.
+    s.placeInWeekPlan("t:p", `${iso(1)}|livre`, "t:v", false);
+    assert.deepEqual(order(), ["i|lic|conhecimento|0", "p", "v"]);
+
+    // Tarefa de outro dia solta depois do estudo: muda de dia e entra nessa posição.
+    s.placeInWeekPlan("t:q", `${iso(1)}|livre`, "p:i|lic|conhecimento|0", true);
+    assert.equal(s.tasks.find((t) => t.id === "q").date, iso(1));
+    assert.deepEqual(order(), ["i|lic|conhecimento|0", "q", "p", "v"]);
+
+    // A ordem continua ao abrir de novo (normalizada).
+    const again = s.normalizeStudies(JSON.parse(JSON.stringify(s.studiesState)));
+    assert.equal(again.tasks[0].stages.conhecimento[0].order, 1);
+    assert.equal(s.normalizeTask(JSON.parse(JSON.stringify(s.tasks.find((t) => t.id === "v")))).routineOrder, 4);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
 test("Próximos dias: cada dia com os blocos da rotina, quanto está cheio, bandeja e arrastar para um dia", async () => {
   const app = await loadApp();
   try {
