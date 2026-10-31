@@ -180,6 +180,7 @@ function onStudyTaskCheck(task) {
 // Item de etapa marcado: se era o último, o assunto (ou julgado) é concluído e
 // as revisões R1, R7, R15, R30 e R60 entram sozinhas.
 function onStudyStageItemChanged(task) {
+  flowMarkStudied(task);
   const finished = !task.done && !studyTaskReviewTopic(task) && (studyTaskAllStagesDone(task) || scheduleTaskStagesCovered(task));
   if (finished) {
     task.done = true;

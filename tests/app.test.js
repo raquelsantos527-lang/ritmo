@@ -909,6 +909,22 @@ test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns u
     assert.equal(t6.stages.reconhecimento.length, 0, "o resumo sai");
     assert.equal(s.normalizeStudySchedule(JSON.parse(JSON.stringify(s.studiesState.schedule))).flow, 1, "fica salvo");
 
+    // Tema começado antes da fila sai do cronograma e vai para as revisões.
+    const old = content[7];
+    old.stages.conhecimento.forEach((i) => { i.done = true; });
+    old.date = iso;
+    delete s.studiesState.schedule.flowFix;
+    s.setStudiesTab("schedule");
+    assert.ok(old.done && old.reviewTopicId, "foi para as revisões");
+    assert.ok(old.date < iso && !Array.from(s.scheduleDayBlocks(day0)).some((b) => b.taskId === old.id), "não aparece mais no dia");
+    assert.equal(s.studiesState.schedule.flowFix, 1);
+    // Leitura marcada agora num tema de outro dia: o tema passa para hoje.
+    const ahead = Array.from(s.flowQueue()).find((t) => t.date > iso);
+    ahead.stages.conhecimento[0].done = true;
+    s.onStudyStageItemChanged(ahead);
+    assert.equal(ahead.date, iso);
+    ahead.stages.conhecimento[0].done = false;
+
     // Estudar outro tema hoje: o escolhido entra no primeiro dia de estudo e a fila anda.
     const pick = Array.from(s.flowQueue()).find((t) => t.date > day0);
     assert.ok(s.flowPinToday(pick.id));
