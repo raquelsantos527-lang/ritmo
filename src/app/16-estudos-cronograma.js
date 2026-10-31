@@ -54,7 +54,7 @@ function normalizeStudySchedule(raw) {
       (place[day] = place[day] || {})[String(Number(n))] = { ...(slot ? { slot } : {}), ...(time ? { time } : {}), title: text(v.title, 200) };
     });
   });
-  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(raw.mode === "mix" ? { mode: "mix", ...(raw.stageDates ? { stageDates: 1 } : {}), ...(raw.doneSync ? { doneSync: 1 } : {}) } : {}), tracks, done, ...(moves.length ? { moves } : {}), ...(Object.keys(place).length ? { place } : {}) };
+  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(raw.mode === "mix" ? { mode: "mix", ...(raw.stageDates ? { stageDates: 1 } : {}), ...(raw.doneSync ? { doneSync: 1 } : {}), ...(raw.flow ? { flow: 1 } : {}), ...(raw.pin && iso(raw.pin.date) && raw.pin.taskId ? { pin: { date: iso(raw.pin.date), taskId: String(raw.pin.taskId).slice(0, 60) } } : {}) } : {}), tracks, done, ...(moves.length ? { moves } : {}), ...(Object.keys(place).length ? { place } : {}) };
 }
 
 // ---- Fases ----
@@ -262,7 +262,7 @@ function replanStudySchedule() {
 
 function scheduleBehind() {
   const sched = studiesState.schedule;
-  if (!sched) return 0;
+  if (!sched || isFlowSchedule(sched)) return 0; // na fila contínua nada fica atrasado
   const ids = new Set(sched.tracks.map((t) => t.planId));
   const iso = today();
   return studiesState.tasks.filter((t) => ids.has(t.planId) && !t.done && t.date && t.date < iso).length;
@@ -658,6 +658,8 @@ function scheduleBlockHtml(block, n, iso, done) {
   // Tema novo, etapa e treino mudam o assunto de data; os outros blocos
   // (revisões, questões mistas…) vão inteiros para outro dia.
   const movable = scheduleMovable(block);
+  // Na fila contínua o bloco de etapa não se reagenda: o que não for feito volta amanhã.
+  const flowFixed = Boolean(block.stage && isFlowSchedule());
   const key = movable ? block.taskId + "|" + (block.stage || "") : `b|${iso}|${n}`;
   return `
     <div class="cr-block t-${block.track}${done ? " done" : ""}">
@@ -666,7 +668,7 @@ function scheduleBlockHtml(block, n, iso, done) {
         <span class="cr-mat">${escapeHtml(block.label)}${block.sub ? " · " + escapeHtml(block.sub) : ""}${block.movedFrom ? ` · veio de ${short(block.movedFrom)}` : ""}</span>
         <strong>${escapeHtml(block.title)}</strong>
         ${scheduleStageItemsHtml(block, n, iso)}
-        <div class="cr-links">${block.taskId ? `<button type="button" class="exam-link" data-cr-open="${escapeHtml(block.taskId)}">Abrir assunto</button>` : ""}<button type="button" class="exam-link" data-cr-resched="${escapeHtml(key)}" aria-expanded="${scheduleMoving === key}">Reagendar</button></div>
+        <div class="cr-links">${block.taskId ? `<button type="button" class="exam-link" data-cr-open="${escapeHtml(block.taskId)}">Abrir assunto</button>` : ""}${flowFixed ? "" : `<button type="button" class="exam-link" data-cr-resched="${escapeHtml(key)}" aria-expanded="${scheduleMoving === key}">Reagendar</button>`}</div>
         ${scheduleMoving === key ? (movable ? scheduleMoveHtml(block, iso) : scheduleBlockMoveHtml(iso, n)) : ""}
       </div>
       <button type="button" class="cr-check" data-cr-block="${iso}|${n}" aria-pressed="${done}" aria-label="Marcar bloco ${n} como feito">✓</button>
@@ -688,13 +690,17 @@ function scheduleDayHtml(iso) {
     </div>`;
   if (!phase) return nav + `<p class="hj-empty">${iso < studiesState.schedule.start ? "O cronograma começa em " + escapeHtml(formatShortDateBR(studiesState.schedule.start)) + "." : "O cronograma terminou. Boa prova! 🎉"}</p>`;
   if (!blocks.length) return nav + `<p class="cr-examday">📝 Dia da prova ${escapeHtml(phase.main.short)}. Sem blocos hoje: descanse e confira o local.</p>`;
-  return nav + `<div class="cr-blocks">${blocks.map((b, i) => scheduleBlockHtml(b, i + 1, iso, done.includes(i + 1))).join("")}</div>
-    <p class="cr-note">Os blocos são uma divisão do dia, sem cronômetro: marque quando terminar. Não deu para fazer um? Toque em "Reagendar" e escolha outro dia. As etapas e as questões de cada assunto ficam em "Abrir assunto".</p>`;
+  const flow = isFlowSchedule();
+  const waiting = flow && iso === today() && phase.key === "mix" && blocks.some((b) => b.stage) && !blocks.some((b) => b.stage === "conhecimento") && flowQueue().length;
+  return nav + (waiting ? `<p class="cr-wait">Hoje o tema novo espera: primeiro o que ficou dos últimos dias. Assim que estiver em dia, a fila volta a andar.</p>` : "") + `<div class="cr-blocks">${blocks.map((b, i) => scheduleBlockHtml(b, i + 1, iso, done.includes(i + 1))).join("")}</div>${flow && iso === today() ? flowPinHtml() : ""}
+    <p class="cr-note">${flow
+      ? "Os blocos são uma ordem para o dia, sem cronômetro: leitura ou videoaula, as questões do tema e as revisões. Feitas as questões, o tema entra sozinho no ciclo de revisões. Não deu para fazer tudo? Não precisa reagendar: o que ficou volta amanhã, na frente, e a fila anda junto."
+      : 'Os blocos são uma divisão do dia, sem cronômetro: marque quando terminar. Não deu para fazer um? Toque em "Reagendar" e escolha outro dia. As etapas e as questões de cada assunto ficam em "Abrir assunto".'}</p>`;
 }
 
 function scheduleWeekHtml(iso) {
   const days = Array.from({ length: 7 }, (_, i) => addDaysIso(iso, i));
-  const cell = (b) => b ? `<div class="cr-cell t-${b.track}${b.movedTo ? " moved" : ""}">${b.movedTo ? `<small>foi para ${escapeHtml(formatShortDateBR(b.movedTo).slice(0, 5))}</small> ` : b.movedFrom ? "<small>reagendado</small> " : ""}${b.stage ? `<small>${escapeHtml(SCHEDULE_STAGE_TEXT[b.stage])}</small> ` : ""}${escapeHtml(b.title)}</div>` : "";
+  const cell = (b) => b ? `<div class="cr-cell t-${b.track}${b.movedTo ? " moved" : ""}">${b.movedTo ? `<small>foi para ${escapeHtml(formatShortDateBR(b.movedTo).slice(0, 5))}</small> ` : b.movedFrom ? "<small>reagendado</small> " : ""}${b.stage ? `<small>${escapeHtml(scheduleStageText(b.stage))}</small> ` : ""}${escapeHtml(b.title)}</div>` : "";
   const rows = days.map((d) => {
     const blocks = scheduleDayBlocks(d);
     const phase = schedulePhaseOn(d);
@@ -767,7 +773,7 @@ function renderStudySchedule() {
   const iso = scheduleDate || today();
   const behind = scheduleBehind();
   const views = [["day", "Dia"], ["week", "Semana"], ["phases", "Fases"], ["edit", "Editar"]];
-  panel.innerHTML = head + scheduleExamCardsHtml() + `
+  panel.innerHTML = head + scheduleExamCardsHtml() + (isFlowSchedule() ? flowPaceHtml() : "") + `
     <div class="cr-views" role="tablist">${views.map(([k, l]) => `<button type="button" role="tab" data-cr-view="${k}" aria-selected="${scheduleView === k}">${l}</button>`).join("")}</div>
     <section class="hj-card">${scheduleView === "week" ? scheduleWeekHtml(iso) : scheduleView === "phases" ? schedulePhasesHtml() : scheduleView === "edit" ? scheduleEditHtml() : scheduleDayHtml(iso)}</section>
     <div class="cr-actions">
@@ -929,7 +935,7 @@ function scheduleTodayListHtml(st, { routine = false } = {}) {
       if (p && !p.slot) return studyPieceHtml(p, { compact: true, moveTo: blocks });
       return `<label class="cr-item"><input type="checkbox" data-crt-item="${st.iso}|${n}|${escapeHtml(task.id)}|${b.stage}|${k}"${item.done ? " checked" : ""} /> <span>${escapeHtml(item.text)}</span>${p ? schedulePlacedLabel(p.slot, p.time, st.iso) : schedulePlacedLabel(item.slot, item.time, st.iso)}</label>`;
     };
-    const head = `<small>Bloco ${n} · ${escapeHtml(b.label)}${b.stage ? " · " + escapeHtml(SCHEDULE_STAGE_TEXT[b.stage]) : b.sub ? " · " + escapeHtml(b.sub) : ""}</small>`;
+    const head = `<small>Bloco ${n} · ${escapeHtml(b.label)}${b.stage ? " · " + escapeHtml(scheduleStageText(b.stage)) : b.sub ? " · " + escapeHtml(b.sub) : ""}</small>`;
     const title = self && !self.slot
       ? `<button type="button" class="crt-when" data-piece-when="${escapeHtml(self.key)}" title="Escolher parte do dia e horário">${self.time ? `<span class="sp-time">${escapeHtml(self.time)}</span>` : ""}<b>${escapeHtml(b.title)}</b></button>`
       : `<b>${escapeHtml(b.title)}</b>`;
@@ -1057,6 +1063,12 @@ function initStudySchedule() {
       return;
     }
     if (d.crView) { scheduleView = d.crView; return renderStudySchedule(); }
+    if (d.crPin !== undefined) {
+      const select = panel.querySelector("[data-cr-pin-select]");
+      const task = select && flowPinToday(select.value);
+      scheduleRerender();
+      return task && showToast(`"${task.title}" é o tema de hoje; o resto da fila andou.`);
+    }
     if (d.crDay !== undefined) {
       const step = Number(d.crDay);
       scheduleDate = step ? addDaysIso(scheduleDate || today(), step) : "";

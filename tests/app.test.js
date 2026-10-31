@@ -836,61 +836,86 @@ test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns u
     assert.equal(s.scheduleDayBlocks(s.today()).length, 3);
     assert.ok(s.scheduleDayBlocks("2027-03-03").length === 3, "reta final da AGU");
 
-    // Um tema em 3 dias: leitura, resumo (2 dias de estudo depois) e questões.
-    const t0 = content[0];
-    const stageDay = (stage) => Array.from(t0.stages[stage], (i) => i.date)[0];
-    const r = stageDay("reconhecimento"), q = stageDay("solidificacao");
-    assert.ok(t0.date < r && r < q, "etapas em dias diferentes");
-    assert.deepEqual(Array.from(s.scheduleDayBlocks(r).filter((b) => b.taskId === t0.id), (b) => b.stage), ["reconhecimento"]);
-    assert.deepEqual(Array.from(s.scheduleDayBlocks(q).filter((b) => b.taskId === t0.id), (b) => b.stage), ["solidificacao"]);
+    // Pedido de 31/10/2026: nesse dia o tema de hoje é a Lei 14.133.
+    if (s.today() === "2026-10-31") assert.equal(lic[0].date, s.today(), "Lei 14.133 hoje");
+    s.studiesState.schedule.pin = { date: "2000-01-01", taskId: "x" };
+    s.flowSync();
+    // Fila contínua: leitura e questões no dia do tema.
+    assert.equal(sched.flow, 1);
+    const t0 = content[0], t1 = content[1], t2 = content[2];
+    const stageDay = (t, stage) => Array.from(t.stages[stage], (i) => i.date)[0];
+    assert.equal(t0.stages.reconhecimento.length, 0, "sem resumo/flashcards");
+    assert.equal(stageDay(t0, "solidificacao"), t0.date, "questões no mesmo dia da leitura");
+    assert.equal(t1.date, s.scheduleNextStudyDay(t0.date), "um tema novo por dia");
+    const day1 = Array.from(s.scheduleDayBlocks(t0.date));
+    assert.deepEqual(day1.slice(0, 2).map((b) => [b.taskId, b.stage]), [[t0.id, "conhecimento"], [t0.id, "solidificacao"]]);
+    assert.ok(!day1[2].stage, "o terceiro bloco é de revisão");
+    let sunday = s.today();
+    while (new Date(sunday + "T12:00").getDay() !== 0) sunday = s.addDaysIso(sunday, 1);
+    assert.equal(s.scheduleDayBlocks(sunday)[1].title, "Caderno de erros", "caderno de erros toda semana");
     // Marcar a atividade do bloco já conta o bloco do dia. Domingo não é dia
     // de estudo: o cronograma criado num domingo começa na segunda.
     if (t0.date === s.today()) {
       panel.querySelector('[data-cr-view="day"]').click();
       const box = panel.querySelector(`[data-cr-item^="${s.today()}|1|${t0.id}|conhecimento"]`);
-      assert.ok(box, "bloco 1 de hoje mostra a leitura do tema com caixinha");
+      assert.ok(box, "bloco 1 de hoje mostra o estudo do tema com caixinha");
+      assert.ok(!panel.querySelector(`[data-cr-resched="${t0.id}|conhecimento"]`), "bloco de etapa não precisa reagendar");
+      assert.ok(panel.querySelector(".cr-pace"), "ritmo da 1ª volta");
       box.checked = true;
       box.dispatchEvent(new app.window.Event("change", { bubbles: true }));
       assert.ok(Array.from(s.studiesState.schedule.done[s.today()] || []).includes(1), "bloco 1 feito");
       assert.ok(t0.stages.conhecimento[0].done);
+      t0.stages.conhecimento[0].done = false;
     }
-    // Cronograma da v123 (sem os dias das etapas) ganha os dias ao abrir.
-    const t1 = content[1];
-    t1.stages.reconhecimento.forEach((i) => { delete i.date; });
-    delete s.studiesState.schedule.stageDates;
+
+    // Dias sem estudar: nada fica atrasado. As questões de um tema começado
+    // voltam para o primeiro dia de estudo, na frente, e a fila anda junto.
+    const iso = s.today();
+    const past = s.addDaysIso(iso, -3);
+    t1.date = past;
+    t1.stages.conhecimento.forEach((i) => { i.done = true; });
+    t1.stages.solidificacao.forEach((i) => { i.date = s.addDaysIso(past, 1); });
+    t2.date = s.addDaysIso(iso, -2);
     s.setStudiesTab("schedule");
-    assert.ok(t1.stages.reconhecimento[0].date > t1.date);
-    assert.equal(s.studiesState.schedule.stageDates, 1);
+    const day0 = s.mixBaseDays(s.studiesState.schedule, iso)[0];
+    assert.equal(s.scheduleBehind(), 0, "nada atrasado");
+    assert.ok(!panel.querySelector("[data-cr-replan]"));
+    assert.equal(stageDay(t1, "solidificacao"), day0, "questões pendentes vão para o primeiro dia");
+    assert.ok(s.flowQueue().every((t) => t.date >= iso), "a fila começa de hoje");
+    const first = Array.from(s.scheduleDayBlocks(day0));
+    assert.equal(first[0].taskId, t1.id);
+    assert.equal(first[0].stage, "solidificacao");
+    assert.ok(first.filter((b) => b.stage).length <= 2, "no máximo 2 blocos de tema");
+    assert.equal(s.flowSync(), 0, "acertar de novo não muda nada");
 
-    const openResched = (key, iso) => {
-      panel.querySelector('[data-cr-view="day"]').click();
-      panel.querySelector('[data-cr-day="0"]')?.click();
-      for (let i = 0; i < 90 && !panel.querySelector(`[data-cr-resched="${key}"]`); i++) panel.querySelector('[data-cr-day="1"]').click();
-      panel.querySelector(`[data-cr-resched="${key}"]`).click();
-    };
-    const t2 = content[2];
-    const leitura = t2.date;
-    openResched(`${t2.id}|conhecimento`);
-    panel.querySelector(`[data-cr-move-to^="${t2.id}|conhecimento|"]`).click();
-    assert.ok(t2.date > leitura && new Date(t2.date + "T12:00").getDay() !== 0, "leitura no próximo dia de estudo");
-    assert.ok(t2.stages.reconhecimento[0].date > t2.date && t2.stages.solidificacao[0].date > t2.stages.reconhecimento[0].date, "as etapas andam junto");
+    // Muita coisa pendente: o tema novo espera até ficar em dia.
+    const late = content.slice(3, 6);
+    late.forEach((t) => {
+      t.date = past;
+      t.stages.conhecimento.forEach((i) => { i.done = true; });
+      t.stages.reconhecimento.forEach((i) => { i.done = true; i.date = past; });
+    });
+    s.flowSync();
+    assert.ok(!Array.from(s.scheduleDayBlocks(day0)).some((b) => b.stage === "conhecimento"), "sem tema novo no dia de pôr em dia");
+    [t1, ...late].forEach((t) => { t.stages.solidificacao.forEach((i) => { i.done = true; }); s.onStudyStageItemChanged(t); });
+    assert.ok(late.every((t) => t.done && t.reviewTopicId), "com as questões feitas, o tema vai para as revisões");
 
-    const resumo = t1.stages.reconhecimento[0].date;
-    const leitura1 = t1.date;
-    openResched(`${t1.id}|reconhecimento`);
-    const only = panel.querySelector(`[data-cr-move-date="${t1.id}|reconhecimento"]`);
-    assert.ok(!panel.querySelector(`[data-cr-push="${t1.id}|reconhecimento"]`), "etapa sozinha não adia a fila");
-    only.value = s.addDaysIso(resumo, 3);
-    only.dispatchEvent(new app.window.Event("change", { bubbles: true }));
-    assert.equal(t1.stages.reconhecimento[0].date, s.addDaysIso(resumo, 3));
-    assert.equal(t1.date, leitura1, "a leitura não muda");
-    assert.ok(t1.stages.solidificacao[0].date > t1.stages.reconhecimento[0].date, "questões depois do resumo");
+    // Cronograma mesclado antigo (3 dias por tema) passa para a fila ao abrir.
+    const t6 = content[6];
+    delete s.studiesState.schedule.flow;
+    t6.stages.reconhecimento.forEach((i) => { i.date = s.addDaysIso(t6.date, 2); });
+    s.setStudiesTab("schedule");
+    assert.equal(s.studiesState.schedule.flow, 1);
+    assert.equal(t6.stages.reconhecimento.length, 0, "o resumo sai");
+    assert.equal(s.normalizeStudySchedule(JSON.parse(JSON.stringify(s.studiesState.schedule))).flow, 1, "fica salvo");
 
-    const t3 = content[3];
-    const queue = Array.from(s.mixContentTasks()).filter((t) => !t.done && t.date >= t3.date).map((t) => [t, t.date]);
-    openResched(`${t3.id}|conhecimento`);
-    panel.querySelector(`[data-cr-push="${t3.id}|conhecimento"]`).click();
-    assert.ok(queue.length > 3 && queue.every(([t, d]) => t.date > d), "o tema e os seguintes andaram");
+    // Estudar outro tema hoje: o escolhido entra no primeiro dia de estudo e a fila anda.
+    const pick = Array.from(s.flowQueue()).find((t) => t.date > day0);
+    assert.ok(s.flowPinToday(pick.id));
+    assert.equal(pick.date, day0);
+    assert.equal(s.normalizeStudySchedule(JSON.parse(JSON.stringify(s.studiesState.schedule))).pin.taskId, pick.id);
+    assert.ok(Array.from(s.flowQueue()).filter((t) => t.date === day0).length === 1, "um tema novo por dia");
+    s.studiesState.schedule.pin = { date: "2000-01-01", taskId: "x" };
 
     // Bloco sem tema (a Revisão da semana, no domingo) vai inteiro para outro dia.
     let sun = s.today();
@@ -1848,7 +1873,7 @@ test("Cronograma e revisões: o ✓ do bloco marca a etapa e, com as 3 etapas, o
     s.setStudiesTab("schedule");
     doc.querySelector("#studiesPanelSchedule [data-cr-create-mix]").click();
     const [t0, t1] = Array.from(s.mixContentTasks());
-    const stages = ["conhecimento", "reconhecimento", "solidificacao"];
+    const stages = ["conhecimento", "solidificacao"]; // a fila não usa o resumo
     const dayOf = (t, k) => k === "conhecimento" ? t.date : t.stages[k][0].date;
     const blockOf = (t, k) => Array.from(s.scheduleDayBlocks(dayOf(t, k))).findIndex((b) => b.taskId === t.id && b.stage === k) + 1;
 

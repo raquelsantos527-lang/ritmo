@@ -114,7 +114,7 @@ function createMixSchedule() {
     return { planId: makeId(), examId: exam.id, editalId: edital.id, short: pack.short, examDate: exam.date, key };
   });
   saveStudyLib();
-  const sched = { id: makeId(), createdAt: Date.now(), start: today(), mode: "mix", stageDates: 1, tracks, done: {} };
+  const sched = { id: makeId(), createdAt: Date.now(), start: today(), mode: "mix", stageDates: 1, flow: 1, tracks, done: {} };
   tracks.forEach((track) => {
     for (let old = studyPlanFor(track.examId); old; old = studyPlanFor(track.examId)) removeStudyPlan(old);
     studiesState.studyPlans = [...(studiesState.studyPlans || []), { id: track.planId, examId: track.examId, editalId: track.editalId, scheduleId: sched.id, weekdays: [0, 1, 2, 3, 4, 5, 6], reserve: true, includeLow: true, createdAt: Date.now() }];
@@ -241,6 +241,7 @@ function mixStageDays(task, days) {
 }
 // Grava nos itens o dia de cada etapa dos temas pendentes do cronograma.
 function mixApplyStageDates(sched = studiesState.schedule) {
+  if (isFlowSchedule(sched)) return flowSync(sched);
   const days = mixBaseDays(sched, sched.start);
   mixContentTasks(sched).forEach((task) => {
     if (task.done) return;
@@ -250,14 +251,20 @@ function mixApplyStageDates(sched = studiesState.schedule) {
     }));
   });
 }
-// Cronograma mesclado criado antes dos 3 dias por tema (v123): preenche os
-// dias das etapas uma vez.
+// Cronograma mesclado de antes da fila contínua (v132) passa para ela sem
+// perder o que já foi feito; depois, a fila se acerta com o dia de hoje.
 function mixEnsureStageDates() {
   const sched = studiesState.schedule;
-  if (!isMixSchedule(sched) || sched.stageDates) return;
-  mixApplyStageDates(sched);
-  sched.stageDates = 1;
-  saveStudies();
+  if (!isMixSchedule(sched)) return;
+  let changed = 0;
+  if (!sched.flow) { sched.flow = 1; sched.stageDates = 1; changed++; }
+  // Pedido de 31/10/2026: nesse dia o tema estudado é a Lei 14.133/2021.
+  if (today() === "2026-10-31" && !sched.pin) {
+    const lic = flowQueue(sched).find((t) => /14\.133/.test(t.title));
+    if (lic) { sched.pin = { date: today(), taskId: lic.id }; changed++; }
+  }
+  changed += flowSync(sched);
+  if (changed) saveStudies();
 }
 function mixStageDay(task, stage) {
   const items = task.stages[stage] || [];
@@ -270,7 +277,8 @@ function mixStageTasks(iso, stage, sched = studiesState.schedule) {
   return mixContentTasks(sched).filter((t) => (t.stages[stage] || []).length && mixStageDay(t, stage) === iso);
 }
 function mixStageBlock(task, stage, iso) {
-  const block = mixTaskBlock(task, "stage-" + stage, task.title, `${studyStageTitle(stage)} · ${SCHEDULE_STAGE_TEXT[stage]} · ${scheduleTaskSubject(task)}`, iso);
+  const what = isFlowSchedule() ? FLOW_STAGE_TEXT[stage] : `${studyStageTitle(stage)} · ${SCHEDULE_STAGE_TEXT[stage]}`;
+  const block = mixTaskBlock(task, "stage-" + stage, task.title, `${what} · ${scheduleTaskSubject(task)}`, iso);
   block.stage = stage;
   return block;
 }
@@ -279,13 +287,16 @@ function mixStageBlock(task, stage, iso) {
 function scheduleBlockDone(block, iso, n) {
   if (block.movedTo) return false;
   if (block.movedFrom) return Boolean((scheduleMoveOf(block) || {}).done);
+  // Bloco de etapa vale pelas atividades (o número dele no dia pode mudar).
+  if (block.stage && block.taskId) {
+    const task = studiesState.tasks.find((t) => t.id === block.taskId);
+    return Boolean(task && (task.done || (task.stages[block.stage] || []).some((i) => i.done)));
+  }
   if (scheduleDoneOn(iso).includes(n)) return true;
   if (block.kind === "review" && !block.taskId) {
     return !reviewEntries((r) => !r.done && r.dueDate <= iso).length && reviewEntries((r) => reviewDoneOn(r, iso)).length > 0;
   }
-  if (!block.stage || !block.taskId) return false;
-  const task = studiesState.tasks.find((t) => t.id === block.taskId);
-  return Boolean(task && (task.done || (task.stages[block.stage] || []).some((i) => i.done)));
+  return false;
 }
 
 function mixDayBlocks(iso, sched = studiesState.schedule) {
@@ -297,6 +308,18 @@ function mixDayBlocks(iso, sched = studiesState.schedule) {
   const style = board ? "estilo " + board.replace(/\s*\(simulado\)/i, "") : focus.short;
   const wd = dateOfIsoSafe(iso).getDay();
   const k = Math.round((dateOfIsoSafe(iso) - dateOfIsoSafe(sched.start)) / 86400000);
+  if (wd === 0 && isFlowSchedule(sched)) {
+    // Fila contínua: o caderno de erros entra toda semana; o treino alterna
+    // discursiva com português/inglês.
+    const week = Math.floor(k / 7);
+    const lang = week % 4 === 1 ? mixSkillBlock(iso, "Língua Inglesa", "Inglês: 1 texto técnico e as questões") : mixSkillBlock(iso, "Língua Portuguesa", "Português: 1 texto e as questões");
+    const disc = mixSkillBlock(iso, "Discursiva", "Discursiva: 1 peça, parecer ou caso prático");
+    return [
+      scheduleBlock(null, "week", "Revisão da semana", "Revisões atrasadas e questões dos temas da semana"),
+      scheduleBlock(null, "week", "Caderno de erros", "Releia as questões que errou na semana e anote o porquê de cada erro"),
+      (week % 2 ? lang || disc : disc || lang) || scheduleBlock(focus, "mixed", "Questões mistas da semana", style)
+    ];
+  }
   if (wd === 0) {
     const week = Math.floor(k / 7);
     return [
@@ -308,30 +331,206 @@ function mixDayBlocks(iso, sched = studiesState.schedule) {
         || scheduleBlock(null, "week", "Caderno de erros", "Releia os erros da semana e anote o que repetiu")
     ];
   }
-  // Uma etapa por bloco: leitura do tema novo, resumo do tema de 2 dias atrás
-  // e questões do tema de 4 dias atrás.
-  const slots = STUDY_STAGE_KEYS.map((stage) => mixStageTasks(iso, stage, sched).map((t) => mixStageBlock(t, stage, iso)));
-  const blocks = slots.map((list) => list[0] || null);
-  const extra = slots.flatMap((list) => list.slice(1));
+  const flow = isFlowSchedule(sched);
+  // Fila contínua: leitura e questões do tema do dia, depois as revisões.
+  // Cronograma mesclado antigo: uma etapa por bloco (leitura do tema
+  // novo, resumo do de 2 dias atrás e questões do de 4 dias atrás).
+  const slots = flow ? [] : STUDY_STAGE_KEYS.map((stage) => mixStageTasks(iso, stage, sched).map((t) => mixStageBlock(t, stage, iso)));
+  const staged = flow ? flowStageBlocks(iso, sched) : slots.flat();
+  const blocks = flow ? staged.slice() : slots.map((list) => list[0] || null);
+  const extra = flow ? [] : slots.flatMap((list) => list.slice(1));
   // Começo e fim da fila: os blocos vagos viram revisão e questões.
   const content = mixContentTasks(sched);
   const focusTitles = mixTitleSet(focus);
-  const busy = new Set(slots.flat().map((b) => b.taskId));
+  const busy = new Set(staged.map((b) => b.taskId));
   const pool = content.filter((t) => t.date < iso && !busy.has(t.id) && focusTitles.has(normalizeSearchText(t.title)));
   const edital = mixEditalOf(focus);
   const subjects = edital ? [...new Set(edital.topics.filter((t) => t.priority === "alta" && !scheduleIsSkill(t)).map((t) => t.subject))] : [];
   const due = reviewEntries((r) => !r.done && r.dueDate <= iso).length;
   const reviews = due ? plural(due, "revisão para hoje", "revisões para hoje") : "sem revisão vencida";
-  const backups = [
+  // Fila contínua: o bloco que sobra é sempre o das revisões do dia; sem
+  // revisão vencida, questões de um tema já estudado.
+  const spare = pool.length ? pool[k % pool.length] : null;
+  const backups = flow ? [
+    scheduleBlock(null, "review", "Revisões do dia", due ? reviews : spare ? "sem revisão vencida: questões de " + spare.title : "sem revisão vencida"),
+    scheduleBlock(focus, "practice", "Questões de " + (subjects.length ? subjects[k % subjects.length] : "matérias 🔥"), "revisão por matéria · " + style)
+  ] : [
     pool.length ? mixTaskBlock(pool[k % pool.length], "review", "Revisão ativa: " + pool[k % pool.length].title, "resumo de memória e questões · " + reviews, iso) : null,
     scheduleBlock(focus, "practice", "Questões de " + (subjects.length ? subjects[k % subjects.length] : "matérias 🔥"), "revisão por matéria · " + style),
     scheduleBlock(null, "review", "Revisões do dia", reviews)
   ].filter(Boolean);
+  while (blocks.length < 3) blocks.push(null);
   return blocks.map((b) => b || extra.shift() || backups.shift() || scheduleBlock(focus, "mixed", "Questões da banca", style));
+}
+
+// ---- Fila contínua (v132) ----
+// O cronograma não marca mais um dia fixo para cada tema: os temas são uma
+// fila, um por dia de estudo. No dia do tema, leitura ou videoaula (etapa
+// Conhecimento) e logo depois as questões dele (Solidificação); feitas as
+// questões, o tema entra no ciclo de revisões. O terceiro bloco do dia é o
+// das revisões. A etapa Reconhecimento (resumo/flashcards) não é usada aqui.
+// O que não foi feito volta no dia seguinte, na frente, e a fila anda junto:
+// nada fica atrasado. Com mais coisa pendente do que cabe no dia, o tema novo
+// espera. As datas continuam nos mesmos campos (task.date e item.date),
+// recalculadas por flowSync sempre que o cronograma aparece.
+const FLOW_DAY_BLOCKS = 2; // blocos de tema por dia; o terceiro é o das revisões
+const FLOW_STAGE_TEXT = { conhecimento: "Leitura ou videoaula", reconhecimento: "Resumo", solidificacao: "Questões do tema" };
+
+function isFlowSchedule(sched = studiesState.schedule) {
+  return isMixSchedule(sched) && Boolean(sched.flow);
+}
+function scheduleStageText(stage) {
+  return (isFlowSchedule() ? FLOW_STAGE_TEXT : SCHEDULE_STAGE_TEXT)[stage] || "";
+}
+function flowTasks(sched = studiesState.schedule) {
+  return mixScheduleTasks(sched).filter((t) => !scheduleIsSkill({ subject: studiesSubjectName(t.subject) }));
+}
+function flowCovered(task, stage) {
+  return (task.stages[stage] || []).some((i) => i.done);
+}
+function flowStarted(task) {
+  return STUDY_STAGE_KEYS.some((k) => flowCovered(task, k));
+}
+function flowQueue(sched = studiesState.schedule) {
+  return flowTasks(sched).filter((t) => !t.done && !flowStarted(t));
+}
+
+// Escolhe o tema novo de hoje; o resto da fila anda.
+function flowPinToday(taskId) {
+  const sched = studiesState.schedule;
+  const task = flowQueue(sched).find((t) => t.id === taskId);
+  if (!task) return null;
+  sched.pin = { date: today(), taskId };
+  flowSync(sched);
+  saveStudies();
+  return task;
+}
+function flowPinHtml() {
+  const iso = today();
+  const queue = flowQueue().sort((x, y) => (x.date || "9999").localeCompare(y.date || "9999") || x.createdAt - y.createdAt);
+  const current = queue.find((t) => t.date === iso);
+  const options = queue.filter((t) => t !== current).slice(0, 40);
+  if (!options.length) return "";
+  return `
+    <details class="cr-pin">
+      <summary>Estudar outro tema hoje</summary>
+      <p class="cr-note">O tema escolhido entra hoje e o resto da fila anda um dia.</p>
+      <div class="cr-move">
+        <select data-cr-pin-select>${options.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.title)} · ${escapeHtml(scheduleTaskSubject(t))}</option>`).join("")}</select>
+        <button type="button" class="hj-btn" data-cr-pin>Estudar hoje</button>
+      </div>
+    </details>`;
+}
+
+// Acerta os dias: o que foi feito hoje ocupa os blocos de hoje; o que ficou
+// pendente de temas começados entra nos primeiros blocos livres (questões
+// nunca antes da leitura); a fila preenche o resto, um tema por dia.
+function flowSync(sched = studiesState.schedule) {
+  if (!isFlowSchedule(sched)) return 0;
+  const iso = today();
+  let changed = 0;
+  // Bloco marcado num dia que ainda não chegou não vale: os blocos desse dia mudam.
+  Object.keys(sched.done).forEach((d) => { if (d > iso) { delete sched.done[d]; changed++; } });
+  const days = mixBaseDays(sched, iso);
+  if (!days.length) return changed;
+  const cap = new Map(days.map((d) => [d, FLOW_DAY_BLOCKS]));
+  const take = (d, n = 1) => { if (cap.has(d)) cap.set(d, cap.get(d) - n); };
+  const free = (from, n = 1) => days.find((d) => d >= from && cap.get(d) >= n) || "";
+  const has = (t, k) => (t.stages[k] || []).length > 0;
+  const setDay = (t, k, d) => {
+    if (k === "conhecimento") { if (t.date !== d) { t.date = d; changed++; } return; }
+    t.stages[k].forEach((i) => { if (!i.done && i.date !== d) { i.date = d; changed++; } });
+  };
+  const byDate = (x, y) => (x.date || "9999").localeCompare(y.date || "9999") || x.createdAt - y.createdAt;
+  const tasks = flowTasks(sched);
+  // Sem resumo/flashcards: a etapa Reconhecimento sai dos temas que ainda não a começaram.
+  tasks.forEach((t) => {
+    if (t.done || !has(t, "reconhecimento") || flowCovered(t, "reconhecimento")) return;
+    t.stages.reconhecimento = [];
+    changed++;
+  });
+
+  tasks.forEach((t) => STUDY_STAGE_KEYS.forEach((k) => {
+    if (!has(t, k) || !flowCovered(t, k)) return;
+    // Feito antes do dia marcado (adiantou): conta como feito hoje.
+    if (k === "conhecimento" && !t.done && (!t.date || t.date > iso)) setDay(t, k, iso);
+    if (k !== "conhecimento") t.stages[k].forEach((i) => { if (i.done && i.date > iso) { i.date = iso; changed++; } });
+    if (mixStageDay(t, k) === iso) take(iso);
+  }));
+
+  // Tema escolhido para hoje ("Estudar hoje"): entra hoje, antes do resto.
+  const pin = sched.pin && sched.pin.date === iso ? tasks.find((t) => t.id === sched.pin.taskId && !t.done && !flowStarted(t)) : null;
+  if (pin) {
+    const d = cap.has(iso) ? iso : days[0];
+    take(d, FLOW_DAY_BLOCKS);
+    STUDY_STAGE_KEYS.forEach((k) => { if (has(pin, k)) setDay(pin, k, d); });
+  }
+
+  tasks.filter((t) => !t.done && flowStarted(t)).sort(byDate).forEach((t) => {
+    let after = "";
+    STUDY_STAGE_KEYS.forEach((k) => {
+      if (!has(t, k)) return;
+      if (flowCovered(t, k)) { const d = mixStageDay(t, k); if (d > after) after = d; return; }
+      const min = after > iso ? after : iso;
+      const d = free(min) || days[days.length - 1];
+      take(d);
+      setDay(t, k, d);
+      after = d;
+    });
+  });
+
+  tasks.filter((t) => !t.done && !flowStarted(t) && t !== pin).sort(byDate).forEach((t) => {
+    const d = free(iso, FLOW_DAY_BLOCKS) || days[days.length - 1];
+    take(d, FLOW_DAY_BLOCKS);
+    STUDY_STAGE_KEYS.forEach((k) => { if (has(t, k)) setDay(t, k, d); });
+  });
+  return changed;
+}
+
+// Blocos de tema do dia: o que ficou de outro dia primeiro, depois a leitura
+// e as questões de cada tema do dia.
+function flowStageBlocks(iso, sched = studiesState.schedule) {
+  const tasks = flowTasks(sched);
+  const on = (k) => tasks.filter((t) => (t.stages[k] || []).length && mixStageDay(t, k) === iso);
+  const study = on("conhecimento");
+  const later = ["reconhecimento", "solidificacao"];
+  return [
+    ...later.flatMap((k) => on(k).filter((t) => !study.includes(t)).map((t) => mixStageBlock(t, k, iso))),
+    ...study.flatMap((t) => [mixStageBlock(t, "conhecimento", iso), ...later.filter((k) => on(k).includes(t)).map((k) => mixStageBlock(t, k, iso))])
+  ];
+}
+
+// Ritmo da 1ª volta: quantos temas já foram estudados, quando a fila acaba no
+// ritmo de um tema por dia de estudo e quanto sobra para a 2ª volta.
+function flowPaceHtml() {
+  const sched = studiesState.schedule;
+  const tasks = flowTasks(sched);
+  if (!tasks.length) return "";
+  const iso = today();
+  const queue = flowQueue(sched);
+  const studied = tasks.length - queue.length;
+  const week = tasks.filter((t) => flowCovered(t, "conhecimento") && t.date > addDaysIso(iso, -7) && t.date <= iso).length;
+  const end = queue.reduce((m, t) => (t.date > m ? t.date : m), "");
+  const final = mixSchedulePhases(sched).find((p) => p.key === "final" && p.end >= iso);
+  const short = (d) => escapeHtml(formatShortDateBR(d).slice(0, 5));
+  let text;
+  if (!queue.length) text = "1ª volta concluída 🎉 Agora os blocos livres são de questões por matéria e revisão ativa.";
+  else if (final && end >= final.start) text = `No ritmo de um tema por dia de estudo, a fila passa da reta final ${escapeHtml(final.main.short)} (${short(final.start)}). Em Editar, suba as matérias que mais pesam.`;
+  else {
+    const spare = final ? scheduleStudyDays(addDaysIso(end, 1), addDaysIso(final.start, -1)).length : 0;
+    text = `No ritmo de um tema por dia de estudo, a 1ª volta termina em ${short(end)}.${final && spare ? ` Até a reta final ${escapeHtml(final.main.short)} (${short(final.start)}) sobram ${plural(spare, "dia", "dias")} de estudo para a 2ª volta: questões por matéria e revisão.` : ""}`;
+  }
+  return `
+    <section class="cr-pace">
+      <div class="cr-exam-top"><strong>1ª volta pelo edital</strong><b>${studied} de ${tasks.length} temas</b></div>
+      <div class="exam-plan-bar"><span style="width:${Math.round((studied / tasks.length) * 100)}%"></span></div>
+      <small>${week ? plural(week, "tema estudado", "temas estudados") + " nos últimos 7 dias. " : ""}${text}</small>
+    </section>`;
 }
 
 // ---- Replanejar, reorganizar e excluir ----
 function mixRespread(sched = studiesState.schedule, { onlyIfLate = false } = {}) {
+  if (isFlowSchedule(sched)) return flowSync(sched);
   const iso = today();
   const list = mixContentTasks(sched).filter((t) => !t.done && t.date >= (onlyIfLate ? "" : iso));
   if (!list.length || (onlyIfLate && !list.some((t) => t.date < iso))) return 0;
@@ -410,7 +609,9 @@ function mixPhasesHtml() {
     const title = p.key === "final" ? `Reta final ${p.main.short}` : `Base mesclada: ${live.map((t) => t.short).join(" + ")}`;
     const text = p.key === "final"
       ? `3 h só de ${p.main.short}: revisão geral, questões da banca, discursiva e dois simulados completos.`
-      : `Um tema novo por dia (segunda a sábado) na ordem de probabilidade: ${live.map((t) => t.short).join(", ")}. Cada tema volta em 3 dias, uma atividade por dia (leitura, resumo e questões). Tema comum às provas entra uma vez e conta para todas. Domingo: revisão da semana.`;
+      : isFlowSchedule()
+        ? `Fila de temas na ordem de probabilidade (${live.map((t) => t.short).join(", ")}), um tema por dia de estudo, de segunda a sábado: leitura ou videoaula, questões do tema e as revisões do dia. Feitas as questões, o tema entra no ciclo de revisões. O que não der volta no dia seguinte e a fila anda junto. Acabou a fila, 2ª volta: questões por matéria e revisão. Domingo: revisão da semana e caderno de erros.`
+        : `Um tema novo por dia (segunda a sábado) na ordem de probabilidade: ${live.map((t) => t.short).join(", ")}. Cada tema volta em 3 dias, uma atividade por dia (leitura, resumo e questões). Tema comum às provas entra uma vez e conta para todas. Domingo: revisão da semana.`;
     return `<div class="cr-phase${iso >= p.start && iso <= p.end ? " now" : ""}">
       <span class="cr-when">${escapeHtml(formatShortDateBR(p.start).slice(0, 5))} – ${escapeHtml(formatShortDateBR(p.end).slice(0, 5))}</span>
       <div><strong>${escapeHtml(title)}</strong><div class="cr-split">${split}</div><p>${escapeHtml(text)}</p></div>
@@ -473,8 +674,9 @@ function mixIntroHtml(replacing) {
       </ol>
       <ul class="cr-intro-list">
         <li>Os temas das duas provas viram uma fila só: o que cai nas duas é estudado uma vez e vem antes; a prova mais provável pesa mais.</li>
-        <li>Cada tema volta em 3 dias: leitura no dia dele, resumo ou flashcards 2 dias depois e questões mais 2 dias depois. Cada bloco de 1 hora é uma atividade de um tema, e marcar a atividade já vale o bloco.</li>
-        <li>Domingo: revisão da semana, português ou inglês e discursiva.</li>
+        <li>Os temas são uma fila, sem data fixa: um por dia de estudo. No dia do tema, leitura ou videoaula e depois as questões dele; feitas as questões, o tema entra no ciclo de revisões (R1, R7, R15, R30 e R60). O terceiro bloco do dia é o das revisões.</li>
+        <li>O que não der para fazer volta no dia seguinte, na frente, e a fila anda junto: nada fica atrasado.</li>
+        <li>Domingo: revisão da semana, caderno de erros e um treino (discursiva, português ou inglês).</li>
         <li>Uma semana de reta final antes de cada prova. As datas são estimativas: ajuste em Provas quando o edital sair.</li>
         ${replacing ? `<li>O cronograma atual sai. Os assuntos já começados ficam, e os que se repetem no novo continuam de onde pararam.</li>` : ""}
       </ul>
