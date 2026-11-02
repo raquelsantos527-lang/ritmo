@@ -40,8 +40,8 @@ function studyNextItem(task) {
 
 // Tema do edital: em que pé está (não começado, em andamento, em revisão...).
 function studyEditalTopicState(topic) {
-  const task = studyTaskByTitle(topic.title);
-  const review = (task && studyTaskReviewTopic(task)) || studyTopicByTitle(topic.title);
+  const task = studyTaskByTitle(topic.aka || topic.title);
+  const review = (task && studyTaskReviewTopic(task)) || studyTopicByTitle(topic.aka || topic.title);
   const trail = task || review ? studyTrail(task, review) : null;
   return { task, review, trail, started: Boolean((task && studyTaskStarted(task)) || review) };
 }
@@ -210,7 +210,7 @@ function startEditalTopic(editalId, index) {
   const edital = studiesState.editalHistory.find((h) => h.id === editalId);
   const topic = edital && edital.topics[index];
   if (!topic) return;
-  let task = studyTaskByTitle(topic.title);
+  let task = studyTaskByTitle(topic.aka || topic.title);
   if (!task) {
     task = { id: makeId(), title: topic.title, subject: ensureStudySubject(topic.subject), date: today(), done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", notes: "", questions: [], stages: editalTopicStages(topic.title) };
     studiesState.tasks.push(task);

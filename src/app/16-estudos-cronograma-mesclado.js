@@ -30,7 +30,7 @@ function mixEditalOf(track) {
 }
 function mixTitleSet(track) {
   const edital = mixEditalOf(track);
-  return new Set(edital ? edital.topics.map((t) => normalizeSearchText(t.title)) : []);
+  return new Set(edital ? edital.topics.flatMap((t) => [normalizeSearchText(t.title), ...(t.aka ? [normalizeSearchText(t.aka)] : [])]) : []);
 }
 
 // ---- Fila mesclada ----
@@ -39,8 +39,9 @@ function mixMergedTopics(tracks, editais) {
   tracks.forEach((track, rank) => {
     const weight = mixTrackWeight(rank, tracks.length);
     editais.get(track.editalId).topics.forEach((topic, index) => {
-      const key = normalizeSearchText(topic.title);
-      const item = merged.get(key) || { title: topic.title, subject: topic.subject, ranks: [], score: 0, firstRank: rank, index };
+      // Tema com outro nome no edital oficial conta pelo nome do assunto (aka).
+      const key = normalizeSearchText(topic.aka || topic.title);
+      const item = merged.get(key) || { title: topic.aka || topic.title, subject: topic.subject, ranks: [], score: 0, firstRank: rank, index };
       item.ranks.push(rank);
       item.score += weight * (SCHEDULE_MIX_PRIORITY[topic.priority] || 1);
       merged.set(key, item);
@@ -552,6 +553,7 @@ function mixEditHtml() {
   const examRows = tracks.map((t, i) => `<li class="t-${t.key}">
       <span class="cr-edit-mat"><b>${i + 1}º · ${escapeHtml(t.short)}</b><small>prova estimada em ${escapeHtml(formatShortDateBR(t.date))} · peso ${mixTrackWeight(i, tracks.length)}</small></span>
       <span class="cr-edit-arrows">${arrow("data-cr-rank", t.planId, -1, i === 0, "prova")}${arrow("data-cr-rank", t.planId, 1, i === tracks.length - 1, "prova")}
+        <button type="button" class="exam-link" data-cr-swap="${escapeHtml(t.planId)}" aria-expanded="${Boolean(scheduleSwap && scheduleSwap.planId === t.planId)}">Edital oficial</button>
         <button type="button" class="exam-link danger" data-cr-del-track="${escapeHtml(t.planId)}">Excluir</button></span>
     </li>`).join("");
   const order = scheduleSubjectOrder(null);
@@ -566,9 +568,10 @@ function mixEditHtml() {
   return `<div class="cr-edit">
     <section class="cr-edit-track mix">
       <div class="cr-edit-head"><strong>Provas</strong><small>ordem de probabilidade do edital sair</small></div>
-      <p class="cr-note">Quando um edital for publicado, ajuste a data da prova em Provas e suba a prova para o 1º lugar: a fila dos temas pendentes é refeita com os pesos novos.</p>
+      <p class="cr-note">Quando um edital for publicado, analise-o em Provas › Editais e toque em "Edital oficial" na prova: os temas trocam sem perder o que você fez. Ajuste a data em Provas e suba a prova para o 1º lugar: a fila dos temas pendentes é refeita com os pesos novos.</p>
       <ol class="cr-edit-list">${examRows}</ol>
     </section>
+    ${scheduleSwapHtml()}
     <section class="cr-edit-track mix">
       <div class="cr-edit-head"><strong>Matérias</strong><small>as duas provas juntas</small></div>
       ${rows ? `<p class="cr-note">Ordem das matérias nos próximos dias. Use as setas para estudar uma matéria antes de outra: os temas trocam de dia, o ritmo continua o mesmo.</p><ol class="cr-edit-list">${rows}</ol>`

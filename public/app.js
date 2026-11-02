@@ -644,7 +644,10 @@ function normalizeEditalAnalysis(raw) {
       title: String((t && t.title) || ""),
       priority: ["alta", "media", "baixa"].includes(t && t.priority) ? t.priority : "media",
       reason: String((t && t.reason) || ""),
-      added: Boolean(t && t.added)
+      added: Boolean(t && t.added),
+      // Título do assunto quando o tema veio de outro edital com outro nome
+      // (troca do simulado pelo oficial, 16-estudos-cronograma-edital.js).
+      ...(t && t.aka ? { aka: String(t.aka).slice(0, 300) } : {})
     })).filter((t) => t.title && t.subject)
   };
 }
@@ -5364,12 +5367,12 @@ function editalTagIndex() {
   studiesState.editalHistory.forEach((h) => {
     const label = h.short || h.banca || (h.examName || "").slice(0, 18);
     if (!label) return;
-    h.topics.forEach((t) => {
-      const key = normalizeSearchText(t.title);
+    h.topics.forEach((t) => [t.title, t.aka].filter(Boolean).forEach((title) => {
+      const key = normalizeSearchText(title);
       const list = index.get(key) || [];
       if (!list.some((x) => x.label === label)) list.push({ label, priority: t.priority, editalId: h.id });
       index.set(key, list);
-    });
+    }));
   });
   return index;
 }
@@ -5648,6 +5651,173 @@ function addSelectedEditalTopics() {
   showToast(addedCount + (addedCount === 1 ? " tema virou assunto" : " temas viraram assuntos") + " com as 3 etapas. Para espalhar pelos dias até a prova, use \"Montar plano\" em Provas.");
 }
 
+// ==================== Estudos · Cronograma · edital oficial ====================
+// Quando o edital de uma prova do cronograma sair, ele é analisado em Provas ›
+// Editais (como qualquer edital) e, em Cronograma › Editar, troca o simulado
+// sem perder o que já foi feito:
+// - tema do oficial parecido com um do simulado: o assunto continua o mesmo,
+//   com leitura, questões e revisões. O tema do oficial guarda em `aka` o
+//   título do assunto, para o cronograma reconhecer os dois nomes;
+// - tema novo: vira assunto e entra na fila;
+// - tema que saiu: o assunto pendente sai (ou passa para a outra prova, se
+//   cair nela); o já começado ou concluído fica.
+// No fim, a fila dos temas pendentes é refeita com as prioridades do oficial.
+let scheduleSwap = null; // { planId, editalId } com a troca aberta em Editar
+
+const EDITAL_MATCH_MIN = 0.5;
+const EDITAL_STOPWORDS = new Set("das dos para com sem por pela pelo nas nos uma que art arts lei leis sobre entre suas seus".split(" "));
+
+function editalWords(title) {
+  return new Set(normalizeSearchText(title).split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3 && !EDITAL_STOPWORDS.has(w))
+    .map((w) => (w.length > 4 ? w.replace(/s$/, "") : w)));
+}
+// Parecença de dois temas (0 a 1): palavras em comum, com um empurrão quando
+// são da mesma matéria.
+function editalTopicSimilarity(a, b) {
+  if (normalizeSearchText(a.title) === normalizeSearchText(b.title)) return 1;
+  const x = editalWords(a.title), y = editalWords(b.title);
+  if (!x.size || !y.size) return 0;
+  let common = 0;
+  x.forEach((w) => { if (y.has(w)) common++; });
+  const sameSubject = normalizeSearchText(a.subject) === normalizeSearchText(b.subject);
+  return Math.min(1, (2 * common) / (x.size + y.size) + (sameSubject ? 0.15 : 0));
+}
+// Casa os temas, um para um, do par mais parecido para o menos.
+function editalMatchTopics(oldTopics, newTopics) {
+  const pairs = [];
+  oldTopics.forEach((o, i) => newTopics.forEach((n, j) => {
+    const score = editalTopicSimilarity(o, n);
+    if (score >= EDITAL_MATCH_MIN) pairs.push({ i, j, score });
+  }));
+  pairs.sort((a, b) => b.score - a.score || a.i - b.i || a.j - b.j);
+  const usedOld = new Set(), usedNew = new Set(), out = new Map();
+  pairs.forEach(({ i, j }) => {
+    if (usedOld.has(i) || usedNew.has(j)) return;
+    usedOld.add(i); usedNew.add(j);
+    out.set(j, i);
+  });
+  return out; // índice no oficial -> índice no simulado
+}
+
+// Editais que podem entrar no lugar: os analisados que nenhuma prova do
+// cronograma usa.
+function scheduleSwapCandidates(sched = studiesState.schedule) {
+  const used = new Set(sched.tracks.map((t) => t.editalId));
+  return studiesState.editalHistory.filter((h) => !used.has(h.id) && h.topics.length);
+}
+
+// O que a troca faria, sem mudar nada.
+function scheduleSwapPlan(planId, editalId, sched = studiesState.schedule) {
+  const track = sched && sched.tracks.find((t) => t.planId === planId);
+  const official = studiesState.editalHistory.find((h) => h.id === editalId);
+  const current = track && mixEditalOf(track);
+  if (!track || !official || !current) return null;
+  const key = (t) => normalizeSearchText(t.aka || t.title);
+  const tasks = mixScheduleTasks(sched);
+  const taskOf = (topic) => tasks.find((t) => normalizeSearchText(t.title) === key(topic)) || null;
+  const matches = editalMatchTopics(current.topics, official.topics);
+  const same = [], added = [];
+  official.topics.forEach((topic, j) => {
+    if (matches.has(j)) {
+      const old = current.topics[matches.get(j)];
+      same.push({ topic, old, task: taskOf(old) });
+    } else {
+      added.push({ topic, task: tasks.find((t) => normalizeSearchText(t.title) === normalizeSearchText(topic.title)) || null });
+    }
+  });
+  const matchedOld = new Set(matches.values());
+  const others = mixTracks(sched).filter((t) => t.planId !== planId);
+  const removed = current.topics.filter((_, i) => !matchedOld.has(i)).map((old) => {
+    const task = taskOf(old);
+    const other = others.find((t) => mixTitleSet(t).has(key(old))) || null;
+    const started = Boolean(task && (task.done || flowStarted(task)));
+    return { old, task, other, keep: !task || started || Boolean(other) || task.planId !== planId };
+  });
+  return { track, official, current, same, added, removed };
+}
+
+function applyScheduleSwap(planId, editalId) {
+  const sched = studiesState.schedule;
+  const plan = scheduleSwapPlan(planId, editalId, sched);
+  if (!plan) return null;
+  const { track, official } = plan;
+  // Temas iguais: o oficial passa a reconhecer o nome do assunto.
+  plan.same.forEach(({ topic, old }) => {
+    const name = old.aka || old.title;
+    if (normalizeSearchText(name) !== normalizeSearchText(topic.title)) topic.aka = name;
+    topic.added = true;
+  });
+  // Temas novos: viram assuntos pendentes (a fila os põe no lugar).
+  let created = 0;
+  plan.added.forEach(({ topic, task }) => {
+    topic.added = true;
+    if (task) return;
+    studiesState.tasks.push({
+      id: makeId(), title: topic.title, subject: ensureStudySubject(topic.subject), date: today(), done: false,
+      createdAt: Date.now(), planId, reviewTopicId: "", stages: editalTopicStages(topic.title)
+    });
+    created++;
+  });
+  // Temas que saíram: o pendente sai ou passa para a outra prova.
+  let dropped = 0;
+  const drop = new Set();
+  plan.removed.forEach(({ task, other, keep }) => {
+    if (!task || task.planId !== planId) return;
+    if (other && !task.done) task.planId = other.planId;
+    else if (!keep) { drop.add(task.id); dropped++; }
+  });
+  studiesState.tasks = studiesState.tasks.filter((t) => !drop.has(t.id));
+  // A prova, o plano e o cronograma passam a usar o oficial.
+  track.editalId = official.id;
+  const exam = studyLibState.exams.find((e) => e.id === track.examId);
+  if (exam) exam.editalId = official.id;
+  (studiesState.studyPlans || []).forEach((p) => { if (p.id === planId) p.editalId = official.id; });
+  saveStudyLib();
+  mixRequeue(sched); // refaz a fila com as prioridades do oficial e salva
+  return { kept: plan.same.length, created, dropped };
+}
+
+function scheduleSwapHtml() {
+  if (!scheduleSwap) return "";
+  const sched = studiesState.schedule;
+  const track = sched.tracks.find((t) => t.planId === scheduleSwap.planId);
+  if (!track) return "";
+  const candidates = scheduleSwapCandidates(sched);
+  const head = `<div class="cr-edit-head"><strong>Edital oficial · ${escapeHtml(track.short)}</strong><small>troca o simulado sem perder o que foi feito</small></div>`;
+  const cancel = `<button type="button" class="exam-link" data-cr-swap-cancel>Cancelar</button>`;
+  if (!candidates.length) {
+    return `<section class="cr-edit-track cr-swap">${head}
+      <p class="cr-note">Primeiro analise o edital oficial em Provas › Editais (anexe o PDF ou cole o texto). Depois volte aqui para trocar.</p>
+      <div class="cr-links"><button type="button" class="hj-btn primary" data-cr-edital>Analisar o edital oficial</button>${cancel}</div>
+    </section>`;
+  }
+  const label = (h) => [h.short || h.examName || "Edital", h.banca, formatShortDateBR(toIsoDate(new Date(h.analyzedAt))), plural(h.topics.length, "tema", "temas")].filter(Boolean).join(" · ");
+  const select = `<label class="cr-swap-pick">Edital oficial analisado
+      <select data-cr-swap-select><option value="">Escolha…</option>${candidates.map((h) => `<option value="${escapeHtml(h.id)}"${h.id === scheduleSwap.editalId ? " selected" : ""}>${escapeHtml(label(h))}</option>`).join("")}</select>
+    </label>`;
+  const plan = scheduleSwap.editalId ? scheduleSwapPlan(track.planId, scheduleSwap.editalId, sched) : null;
+  if (!plan) return `<section class="cr-edit-track cr-swap">${head}${select}<div class="cr-links">${cancel}</div></section>`;
+  const renamed = plan.same.filter(({ topic, old }) => normalizeSearchText(topic.title) !== normalizeSearchText(old.aka || old.title));
+  const goes = plan.removed.filter((r) => r.task && r.task.planId === track.planId && !r.keep);
+  const moves = plan.removed.filter((r) => r.task && r.task.planId === track.planId && r.other && !r.task.done);
+  const stays = plan.removed.filter((r) => r.task && r.task.planId === track.planId && r.keep && !r.other);
+  const list = (items, fn) => `<ul class="cr-swap-list">${items.map((x) => `<li>${fn(x)}</li>`).join("")}</ul>`;
+  const part = (title, items, fn, open = false) => items.length ? `<details${open ? " open" : ""}><summary>${title}</summary>${list(items, fn)}</details>` : "";
+  return `<section class="cr-edit-track cr-swap">${head}${select}
+    <ul class="cr-swap-sum">
+      <li><b>${plan.same.length}</b> ${plan.same.length === 1 ? "tema continua" : "temas continuam"} com o que você já fez${renamed.length ? ` (${renamed.length} com outro nome no oficial)` : ""}</li>
+      <li><b>${plan.added.length}</b> ${plan.added.length === 1 ? "tema novo entra" : "temas novos entram"} na fila</li>
+      <li><b>${goes.length}</b> ${goes.length === 1 ? "tema pendente sai" : "temas pendentes saem"}${moves.length ? `; ${moves.length} ${moves.length === 1 ? "passa" : "passam"} para a outra prova` : ""}${stays.length ? `; ${stays.length} já ${stays.length === 1 ? "começado fica" : "começados ficam"}` : ""}</li>
+    </ul>
+    ${part("Temas novos", plan.added, ({ topic }) => `${escapeHtml(topic.title)} <small>${escapeHtml(topic.subject)} · ${escapeHtml(topic.priority)}</small>`, true)}
+    ${part("Com outro nome no oficial", renamed, ({ topic, old }) => `${escapeHtml(old.aka || old.title)} <small>→ ${escapeHtml(topic.title)}</small>`)}
+    ${part("Saem do cronograma", goes, ({ old }) => escapeHtml(old.aka || old.title))}
+    ${part("Saíram do edital, mas ficam", [...moves, ...stays], (r) => `${escapeHtml(r.old.aka || r.old.title)} <small>${r.other && !r.task.done ? "passa para " + escapeHtml(r.other.short) : "já começado"}</small>`)}
+    <p class="cr-note">A fila dos temas pendentes é refeita com as prioridades do oficial. Ajuste a data da prova em Provas, se mudou.</p>
+    <div class="cr-links"><button type="button" class="hj-btn primary" data-cr-swap-apply>Trocar pelo oficial</button>${cancel}</div>
+  </section>`;
+}
 // ==================== Estudos · Cronograma mesclado ====================
 // Cronograma de 3 horas por dia para provas sem edital publicado (AGU e
 // ANPD, com editais simulados), na ordem de probabilidade de o edital sair
@@ -5680,7 +5850,7 @@ function mixEditalOf(track) {
 }
 function mixTitleSet(track) {
   const edital = mixEditalOf(track);
-  return new Set(edital ? edital.topics.map((t) => normalizeSearchText(t.title)) : []);
+  return new Set(edital ? edital.topics.flatMap((t) => [normalizeSearchText(t.title), ...(t.aka ? [normalizeSearchText(t.aka)] : [])]) : []);
 }
 
 // ---- Fila mesclada ----
@@ -5689,8 +5859,9 @@ function mixMergedTopics(tracks, editais) {
   tracks.forEach((track, rank) => {
     const weight = mixTrackWeight(rank, tracks.length);
     editais.get(track.editalId).topics.forEach((topic, index) => {
-      const key = normalizeSearchText(topic.title);
-      const item = merged.get(key) || { title: topic.title, subject: topic.subject, ranks: [], score: 0, firstRank: rank, index };
+      // Tema com outro nome no edital oficial conta pelo nome do assunto (aka).
+      const key = normalizeSearchText(topic.aka || topic.title);
+      const item = merged.get(key) || { title: topic.aka || topic.title, subject: topic.subject, ranks: [], score: 0, firstRank: rank, index };
       item.ranks.push(rank);
       item.score += weight * (SCHEDULE_MIX_PRIORITY[topic.priority] || 1);
       merged.set(key, item);
@@ -6202,6 +6373,7 @@ function mixEditHtml() {
   const examRows = tracks.map((t, i) => `<li class="t-${t.key}">
       <span class="cr-edit-mat"><b>${i + 1}º · ${escapeHtml(t.short)}</b><small>prova estimada em ${escapeHtml(formatShortDateBR(t.date))} · peso ${mixTrackWeight(i, tracks.length)}</small></span>
       <span class="cr-edit-arrows">${arrow("data-cr-rank", t.planId, -1, i === 0, "prova")}${arrow("data-cr-rank", t.planId, 1, i === tracks.length - 1, "prova")}
+        <button type="button" class="exam-link" data-cr-swap="${escapeHtml(t.planId)}" aria-expanded="${Boolean(scheduleSwap && scheduleSwap.planId === t.planId)}">Edital oficial</button>
         <button type="button" class="exam-link danger" data-cr-del-track="${escapeHtml(t.planId)}">Excluir</button></span>
     </li>`).join("");
   const order = scheduleSubjectOrder(null);
@@ -6216,9 +6388,10 @@ function mixEditHtml() {
   return `<div class="cr-edit">
     <section class="cr-edit-track mix">
       <div class="cr-edit-head"><strong>Provas</strong><small>ordem de probabilidade do edital sair</small></div>
-      <p class="cr-note">Quando um edital for publicado, ajuste a data da prova em Provas e suba a prova para o 1º lugar: a fila dos temas pendentes é refeita com os pesos novos.</p>
+      <p class="cr-note">Quando um edital for publicado, analise-o em Provas › Editais e toque em "Edital oficial" na prova: os temas trocam sem perder o que você fez. Ajuste a data em Provas e suba a prova para o 1º lugar: a fila dos temas pendentes é refeita com os pesos novos.</p>
       <ol class="cr-edit-list">${examRows}</ol>
     </section>
+    ${scheduleSwapHtml()}
     <section class="cr-edit-track mix">
       <div class="cr-edit-head"><strong>Matérias</strong><small>as duas provas juntas</small></div>
       ${rows ? `<p class="cr-note">Ordem das matérias nos próximos dias. Use as setas para estudar uma matéria antes de outra: os temas trocam de dia, o ritmo continua o mesmo.</p><ol class="cr-edit-list">${rows}</ol>`
@@ -7280,6 +7453,11 @@ function initStudySchedule() {
       if (task) showToast(`"${task.title}" foi para ${formatShortDateBR(input.value)}.`);
       return;
     }
+    const swap = e.target.closest("[data-cr-swap-select]");
+    if (swap && scheduleSwap) {
+      scheduleSwap.editalId = swap.value;
+      return scheduleRerender();
+    }
     const day = e.target.closest("[data-cr-block-date]");
     if (day) {
       if (!day.value) return;
@@ -7368,6 +7546,22 @@ function initStudySchedule() {
       scheduleRerender();
       return showToast(moved ? `${plural(moved, "tema mudou", "temas mudaram")} de data, a partir de hoje.` : "Nada para replanejar.");
     }
+    if (d.crSwap) {
+      scheduleSwap = scheduleSwap && scheduleSwap.planId === d.crSwap ? null : { planId: d.crSwap, editalId: "" };
+      return scheduleRerender();
+    }
+    if (d.crSwapCancel !== undefined) {
+      scheduleSwap = null;
+      return scheduleRerender();
+    }
+    if (d.crSwapApply !== undefined && scheduleSwap) {
+      const track = mixTracks().find((t) => t.planId === scheduleSwap.planId);
+      const r = applyScheduleSwap(scheduleSwap.planId, scheduleSwap.editalId);
+      scheduleSwap = null;
+      scheduleRerender();
+      if (!r) return showToast("Não deu para trocar: escolha o edital oficial de novo.");
+      return showToast(`${track ? track.short : "Prova"} com o edital oficial: ${plural(r.kept, "tema continua", "temas continuam")}, ${plural(r.created, "tema novo", "temas novos")}${r.dropped ? `, ${plural(r.dropped, "tema pendente saiu", "temas pendentes saíram")}` : ""}.`);
+    }
     if (d.crRank) {
       const [planId, step] = d.crRank.split("|");
       const moved = mixMoveTrack(planId, Number(step));
@@ -7441,8 +7635,8 @@ function studyNextItem(task) {
 
 // Tema do edital: em que pé está (não começado, em andamento, em revisão...).
 function studyEditalTopicState(topic) {
-  const task = studyTaskByTitle(topic.title);
-  const review = (task && studyTaskReviewTopic(task)) || studyTopicByTitle(topic.title);
+  const task = studyTaskByTitle(topic.aka || topic.title);
+  const review = (task && studyTaskReviewTopic(task)) || studyTopicByTitle(topic.aka || topic.title);
   const trail = task || review ? studyTrail(task, review) : null;
   return { task, review, trail, started: Boolean((task && studyTaskStarted(task)) || review) };
 }
@@ -7611,7 +7805,7 @@ function startEditalTopic(editalId, index) {
   const edital = studiesState.editalHistory.find((h) => h.id === editalId);
   const topic = edital && edital.topics[index];
   if (!topic) return;
-  let task = studyTaskByTitle(topic.title);
+  let task = studyTaskByTitle(topic.aka || topic.title);
   if (!task) {
     task = { id: makeId(), title: topic.title, subject: ensureStudySubject(topic.subject), date: today(), done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", notes: "", questions: [], stages: editalTopicStages(topic.title) };
     studiesState.tasks.push(task);
@@ -8270,14 +8464,19 @@ function submitCompleteReview(event) {
   // As questões da revisão também contam no acerto do assunto e da matéria.
   const task = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
   if (task && total) task.questions = [...(task.questions || []), { date: today(), total, correct, note: "" }];
-  const wentBad = review.grade === "mal" ? studyReviewWentBad(topic, review) : null;
+  const pct = total ? Math.round((correct / total) * 100) : null;
+  const low = pct != null && pct < REVIEW_PACE_LOW;
+  const wentBad = review.grade === "mal" ? studyReviewWentBad(topic, review, { shift: !low }) : null;
+  const paced = studyReviewPace(topic, review, pct, { minDays: wentBad ? 3 : 1, grade: review.grade });
   saveStudies();
   closeCompleteReviewModal();
   // Também pode ser concluída pelo planejamento (Hoje, semana, calendário).
   studyRerender();
-  showToast(wentBad
-    ? "Revisão registrada. \"Refazer questões\" entrou na Solidificação para " + formatDate(wentBad.date) + " e as próximas revisões andaram 2 dias."
-    : total ? `Revisão concluída: ${Math.round((correct / total) * 100)}% de acerto. 🎉` : "Revisão concluída! 🎉");
+  const parts = [pct != null ? `Revisão concluída: ${pct}% de acerto.` : "Revisão concluída!"];
+  if (wentBad) parts.push(`"Refazer questões" entrou na Solidificação para ${formatDate(wentBad.date)}.`);
+  if (paced) parts.push(`A ${paced.review.stage} ${paced.sooner ? "veio para" : "foi para"} ${formatDate(paced.review.dueDate)}${paced.sooner ? ", para reforçar" : ", porque você foi bem"}.`);
+  else if (wentBad && !low) parts.push("As próximas revisões andaram 2 dias.");
+  showToast(parts.length > 1 ? parts.join(" ") : parts[0] + " 🎉");
 }
 
 function initStudiesEvents() {
@@ -8525,8 +8724,9 @@ function sendDoneTaskToReview(task) {
 
 // ---- Revisão: "Como foi?" ----
 // Fui mal: o assunto volta para a Solidificação (item "Refazer questões" daqui
-// a 2 dias) e as revisões seguintes andam 2 dias.
-function studyReviewWentBad(topic, review) {
+// a 2 dias) e as revisões seguintes andam 2 dias (`shift`; com acerto baixo
+// quem acerta as datas é studyReviewPace).
+function studyReviewWentBad(topic, review, { shift = true } = {}) {
   const retryDate = addDaysIso(today(), 2);
   let task = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
   if (!task) {
@@ -8540,8 +8740,35 @@ function studyReviewWentBad(topic, review) {
   task.stages.solidificacao.push({ text: `Refazer questões (${review.stage} com dificuldade)`, done: false });
   task.done = false;
   task.date = retryDate;
-  topic.reviews.forEach((r) => { if (!r.done && r.dueDate) r.dueDate = addDaysIso(r.dueDate, 2); });
+  if (shift) topic.reviews.forEach((r) => { if (!r.done && r.dueDate) r.dueDate = addDaysIso(r.dueDate, 2); });
   return task;
+}
+
+// ---- Revisão: intervalo pelo acerto ----
+// Com as questões da revisão registradas, a próxima revisão se ajusta ao
+// acerto: abaixo de 60% ela vem antes (metade do intervalo, contado de hoje);
+// com 85% ou mais (e sem "fui mal") ela vai mais longe (1,5 vez o intervalo).
+// Entre os dois, nada muda. As revisões depois dela andam junto, sem mudar o
+// espaço entre elas. `minDays`: dias mínimos até a próxima (3 quando há
+// "Refazer questões" daqui a 2 dias). Devolve { review, sooner } ou null.
+const REVIEW_PACE_LOW = 60;
+const REVIEW_PACE_HIGH = 85;
+function studyReviewPace(topic, review, pct, { minDays = 1, grade = "" } = {}) {
+  const at = topic.reviews.indexOf(review);
+  const next = topic.reviews.find((r, i) => i > at && !r.done && r.dueDate);
+  if (!next || pct == null) return null;
+  const days = (a, b) => Math.round((dateOfIsoSafe(b) - dateOfIsoSafe(a)) / 86400000);
+  const gap = Math.max(1, Number(next.dayOffset) - Number(review.dayOffset) || days(review.dueDate, next.dueDate));
+  const now = today();
+  let target = "";
+  if (pct < REVIEW_PACE_LOW) target = addDaysIso(now, Math.max(minDays, Math.ceil(gap / 2)));
+  else if (pct >= REVIEW_PACE_HIGH && grade !== "mal") target = addDaysIso(now, Math.round(gap * 1.5));
+  if (!target) return null;
+  const sooner = pct < REVIEW_PACE_LOW;
+  if (sooner ? target >= next.dueDate : target <= next.dueDate) return null;
+  const delta = days(next.dueDate, target);
+  topic.reviews.forEach((r, i) => { if (i > at && !r.done && r.dueDate) r.dueDate = addDaysIso(r.dueDate, delta); });
+  return { review: next, sooner };
 }
 
 function initStudyTrail() {

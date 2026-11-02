@@ -202,8 +202,9 @@ function sendDoneTaskToReview(task) {
 
 // ---- Revisão: "Como foi?" ----
 // Fui mal: o assunto volta para a Solidificação (item "Refazer questões" daqui
-// a 2 dias) e as revisões seguintes andam 2 dias.
-function studyReviewWentBad(topic, review) {
+// a 2 dias) e as revisões seguintes andam 2 dias (`shift`; com acerto baixo
+// quem acerta as datas é studyReviewPace).
+function studyReviewWentBad(topic, review, { shift = true } = {}) {
   const retryDate = addDaysIso(today(), 2);
   let task = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
   if (!task) {
@@ -217,8 +218,35 @@ function studyReviewWentBad(topic, review) {
   task.stages.solidificacao.push({ text: `Refazer questões (${review.stage} com dificuldade)`, done: false });
   task.done = false;
   task.date = retryDate;
-  topic.reviews.forEach((r) => { if (!r.done && r.dueDate) r.dueDate = addDaysIso(r.dueDate, 2); });
+  if (shift) topic.reviews.forEach((r) => { if (!r.done && r.dueDate) r.dueDate = addDaysIso(r.dueDate, 2); });
   return task;
+}
+
+// ---- Revisão: intervalo pelo acerto ----
+// Com as questões da revisão registradas, a próxima revisão se ajusta ao
+// acerto: abaixo de 60% ela vem antes (metade do intervalo, contado de hoje);
+// com 85% ou mais (e sem "fui mal") ela vai mais longe (1,5 vez o intervalo).
+// Entre os dois, nada muda. As revisões depois dela andam junto, sem mudar o
+// espaço entre elas. `minDays`: dias mínimos até a próxima (3 quando há
+// "Refazer questões" daqui a 2 dias). Devolve { review, sooner } ou null.
+const REVIEW_PACE_LOW = 60;
+const REVIEW_PACE_HIGH = 85;
+function studyReviewPace(topic, review, pct, { minDays = 1, grade = "" } = {}) {
+  const at = topic.reviews.indexOf(review);
+  const next = topic.reviews.find((r, i) => i > at && !r.done && r.dueDate);
+  if (!next || pct == null) return null;
+  const days = (a, b) => Math.round((dateOfIsoSafe(b) - dateOfIsoSafe(a)) / 86400000);
+  const gap = Math.max(1, Number(next.dayOffset) - Number(review.dayOffset) || days(review.dueDate, next.dueDate));
+  const now = today();
+  let target = "";
+  if (pct < REVIEW_PACE_LOW) target = addDaysIso(now, Math.max(minDays, Math.ceil(gap / 2)));
+  else if (pct >= REVIEW_PACE_HIGH && grade !== "mal") target = addDaysIso(now, Math.round(gap * 1.5));
+  if (!target) return null;
+  const sooner = pct < REVIEW_PACE_LOW;
+  if (sooner ? target >= next.dueDate : target <= next.dueDate) return null;
+  const delta = days(next.dueDate, target);
+  topic.reviews.forEach((r, i) => { if (i > at && !r.done && r.dueDate) r.dueDate = addDaysIso(r.dueDate, delta); });
+  return { review: next, sooner };
 }
 
 function initStudyTrail() {

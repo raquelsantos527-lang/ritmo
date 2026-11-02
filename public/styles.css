@@ -2194,6 +2194,15 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .cr-edit-track.mix { border-left-color: #f0cf91; }
 .cr-edit-list li.t-ag, .cr-edit-list li.t-an { border-left: 4px solid var(--cr-tp); }
 .cr-edit-list li.t-an { --cr-tp: var(--cr-an); }
+/* Cronograma › Editar: trocar o edital simulado pelo oficial */
+.cr-edit-arrows { flex-wrap: wrap; justify-content: flex-end; }
+.cr-swap { border-left-color: #c4b5fd; background: #faf8ff; border-radius: 0 12px 12px 0; padding: 10px 12px; gap: 10px; }
+.cr-swap-pick { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: #646174; }
+.cr-swap-pick select { width: 100%; border: 1px solid #ddd9d2; border-radius: 8px; padding: 9px 10px; font-size: 13px; background: #fff; color: var(--ink); }
+.cr-swap-sum { margin: 0; padding-left: 18px; display: grid; gap: 3px; font-size: 13px; color: #3b3850; }
+.cr-swap details summary { cursor: pointer; font-size: 12.5px; font-weight: 700; color: #5b54a0; }
+.cr-swap-list { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 3px; font-size: 12.5px; color: #3b3850; max-height: 240px; overflow-y: auto; }
+.cr-swap-list small { color: #8a87a0; }
 .cr-intro-list + .cr-intro-list { margin-top: 0; }
 .cr-items { display: grid; gap: 4px; margin-top: 4px; }
 .cr-item { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #3b3850; cursor: pointer; }

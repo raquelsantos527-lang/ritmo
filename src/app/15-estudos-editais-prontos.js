@@ -260,12 +260,12 @@ function editalTagIndex() {
   studiesState.editalHistory.forEach((h) => {
     const label = h.short || h.banca || (h.examName || "").slice(0, 18);
     if (!label) return;
-    h.topics.forEach((t) => {
-      const key = normalizeSearchText(t.title);
+    h.topics.forEach((t) => [t.title, t.aka].filter(Boolean).forEach((title) => {
+      const key = normalizeSearchText(title);
       const list = index.get(key) || [];
       if (!list.some((x) => x.label === label)) list.push({ label, priority: t.priority, editalId: h.id });
       index.set(key, list);
-    });
+    }));
   });
   return index;
 }

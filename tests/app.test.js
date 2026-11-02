@@ -2072,3 +2072,103 @@ test("Revisões do dia: o bloco abre a janela para escolher o tema revisado e o 
     app.close();
   }
 });
+
+test("Revisão pelo acerto: abaixo de 60% a próxima vem antes, com 85% ou mais vai mais longe", async () => {
+  const app = await loadApp();
+  try {
+    const s = app.state;
+    const doc = app.document;
+    const d = (n) => s.addDaysIso(s.today(), n);
+    const topic = (id) => ({ id, subject: "Civil", title: "Tema " + id, studyDate: d(-1), reviews: [
+      { stage: "R1", dayOffset: 1, dueDate: d(0), done: false, completedAt: null, score: "", notes: "" },
+      { stage: "R7", dayOffset: 7, dueDate: d(6), done: false, completedAt: null, score: "", notes: "" },
+      { stage: "R15", dayOffset: 15, dueDate: d(14), done: false, completedAt: null, score: "", notes: "" }
+    ] });
+    s.studiesState.reviewTopics = [topic("a"), topic("b"), topic("c")];
+    const finish = (id, total, correct, grade) => {
+      s.openCompleteReviewModal(id, 0);
+      doc.querySelector("#completeReviewQTotal").value = String(total);
+      doc.querySelector("#completeReviewQCorrect").value = String(correct);
+      if (grade) doc.querySelector(`#completeReviewForm input[value='${grade}']`).checked = true;
+      doc.querySelector("#completeReviewForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+      return s.studiesState.reviewTopics.find((t) => t.id === id).reviews.map((r) => r.dueDate);
+    };
+    // 40%: a R7 (6 dias depois da R1) vem em 3 dias; a R15 anda junto.
+    assert.deepEqual(finish("a", 10, 4).slice(1), [d(3), d(11)]);
+    // 90%: a R7 vai para 9 dias; a R15 anda junto.
+    assert.deepEqual(finish("b", 10, 9, "bem").slice(1), [d(9), d(17)]);
+    // 30% e "fui mal": "Refazer questões" em 2 dias e a R7 depois dele (3 dias), sem os +2 de antes.
+    assert.deepEqual(finish("c", 10, 3, "mal").slice(1), [d(3), d(11)]);
+    const redo = s.studiesState.tasks.find((t) => t.reviewTopicId === "c");
+    assert.ok(redo && redo.date === d(2), "refazer questões em 2 dias");
+  } finally {
+    app.close();
+  }
+});
+
+test("Edital oficial: troca o simulado no cronograma sem perder o que foi feito", async () => {
+  const app = await loadApp({ cloud: new Map() });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    if (s.today() > "2027-01-31") return;
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("schedule");
+    const panel = doc.querySelector("#studiesPanelSchedule");
+    panel.querySelector("[data-cr-create-mix]").click();
+    const [agu, anpd] = Array.from(s.mixTracks());
+    const sim = s.studiesState.editalHistory.find((h) => h.id === agu.editalId);
+    const anpdTitles = s.mixTitleSet(anpd);
+    const norm = (t) => s.normalizeSearchText(t);
+    const tasks = () => s.studiesState.tasks;
+    const taskOf = (title) => tasks().find((t) => norm(t.title) === norm(title));
+    // Temas só da AGU, com assunto pendente.
+    const only = sim.topics.filter((t) => !anpdTitles.has(norm(t.title)) && taskOf(t.title) && !s.scheduleIsSkill(t));
+    const [renamed, same, gone, started] = only;
+    const startedTask = taskOf(started.title);
+    startedTask.stages.conhecimento[0].done = true;
+    const renamedTask = taskOf(renamed.title);
+
+    // O oficial: um tema com outro nome, um igual, um que sumiu, um começado que sumiu e um novo.
+    const keep = sim.topics.filter((t) => t !== gone && t !== started && t !== renamed);
+    const official = {
+      id: "oficial-agu", banca: "Cebraspe", examName: "AGU 2027", short: "AGU", summary: "", analyzedAt: Date.now(),
+      topics: [
+        { ...renamed, title: renamed.title + " (atualizado)", added: false },
+        ...keep.map((t) => ({ ...t, added: false })),
+        { subject: "Direito Administrativo", title: "Lei de Introdução às Normas do Direito Brasileiro (LINDB)", priority: "alta", reason: "", added: false }
+      ]
+    };
+    s.studiesState.editalHistory.unshift(official);
+    s.saveStudies();
+
+    // Pela tela: Editar › Edital oficial › escolher › prévia.
+    panel.querySelector('[data-cr-view="edit"]').click();
+    panel.querySelector(`[data-cr-swap="${agu.planId}"]`).click();
+    const select = panel.querySelector("[data-cr-swap-select]");
+    assert.ok(select, "lista os editais analisados");
+    select.value = "oficial-agu";
+    select.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    const preview = panel.querySelector(".cr-swap").textContent;
+    assert.match(preview, /1\s+tema novo entra/);
+    assert.ok(preview.includes("LINDB"));
+    panel.querySelector("[data-cr-swap-apply]").click();
+
+    assert.equal(s.studiesState.schedule.tracks.find((t) => t.planId === agu.planId).editalId, "oficial-agu");
+    assert.equal(s.studyLibState.exams.find((e) => e.id === agu.examId).editalId, "oficial-agu");
+    assert.ok(tasks().includes(renamedTask), "o tema com outro nome continua o mesmo assunto");
+    assert.equal(official.topics[0].aka, renamed.title, "o oficial guarda o nome do assunto");
+    assert.ok(s.mixTitleSet(s.studiesState.schedule.tracks.find((t) => t.planId === agu.planId)).has(norm(renamed.title)));
+    assert.ok(taskOf(same.title), "tema igual fica");
+    assert.ok(!taskOf(gone.title), "tema pendente que saiu do edital sai");
+    assert.ok(tasks().includes(startedTask), "tema já começado fica");
+    const lindb = taskOf("Lei de Introdução às Normas do Direito Brasileiro (LINDB)");
+    assert.ok(lindb && lindb.planId === agu.planId && lindb.date >= s.today(), "tema novo entra na fila");
+    // Salvo e lido de novo, o aka continua.
+    const again = s.normalizeStudies(JSON.parse(JSON.stringify(s.studiesState)));
+    assert.equal(again.editalHistory.find((h) => h.id === "oficial-agu").topics[0].aka, renamed.title);
+  } finally {
+    app.close();
+  }
+});

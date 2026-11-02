@@ -172,14 +172,19 @@ function submitCompleteReview(event) {
   // As questões da revisão também contam no acerto do assunto e da matéria.
   const task = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
   if (task && total) task.questions = [...(task.questions || []), { date: today(), total, correct, note: "" }];
-  const wentBad = review.grade === "mal" ? studyReviewWentBad(topic, review) : null;
+  const pct = total ? Math.round((correct / total) * 100) : null;
+  const low = pct != null && pct < REVIEW_PACE_LOW;
+  const wentBad = review.grade === "mal" ? studyReviewWentBad(topic, review, { shift: !low }) : null;
+  const paced = studyReviewPace(topic, review, pct, { minDays: wentBad ? 3 : 1, grade: review.grade });
   saveStudies();
   closeCompleteReviewModal();
   // Também pode ser concluída pelo planejamento (Hoje, semana, calendário).
   studyRerender();
-  showToast(wentBad
-    ? "Revisão registrada. \"Refazer questões\" entrou na Solidificação para " + formatDate(wentBad.date) + " e as próximas revisões andaram 2 dias."
-    : total ? `Revisão concluída: ${Math.round((correct / total) * 100)}% de acerto. 🎉` : "Revisão concluída! 🎉");
+  const parts = [pct != null ? `Revisão concluída: ${pct}% de acerto.` : "Revisão concluída!"];
+  if (wentBad) parts.push(`"Refazer questões" entrou na Solidificação para ${formatDate(wentBad.date)}.`);
+  if (paced) parts.push(`A ${paced.review.stage} ${paced.sooner ? "veio para" : "foi para"} ${formatDate(paced.review.dueDate)}${paced.sooner ? ", para reforçar" : ", porque você foi bem"}.`);
+  else if (wentBad && !low) parts.push("As próximas revisões andaram 2 dias.");
+  showToast(parts.length > 1 ? parts.join(" ") : parts[0] + " 🎉");
 }
 
 function initStudiesEvents() {

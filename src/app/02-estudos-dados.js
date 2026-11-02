@@ -374,7 +374,10 @@ function normalizeEditalAnalysis(raw) {
       title: String((t && t.title) || ""),
       priority: ["alta", "media", "baixa"].includes(t && t.priority) ? t.priority : "media",
       reason: String((t && t.reason) || ""),
-      added: Boolean(t && t.added)
+      added: Boolean(t && t.added),
+      // Título do assunto quando o tema veio de outro edital com outro nome
+      // (troca do simulado pelo oficial, 16-estudos-cronograma-edital.js).
+      ...(t && t.aka ? { aka: String(t.aka).slice(0, 300) } : {})
     })).filter((t) => t.title && t.subject)
   };
 }

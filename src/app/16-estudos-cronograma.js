@@ -1032,6 +1032,11 @@ function initStudySchedule() {
       if (task) showToast(`"${task.title}" foi para ${formatShortDateBR(input.value)}.`);
       return;
     }
+    const swap = e.target.closest("[data-cr-swap-select]");
+    if (swap && scheduleSwap) {
+      scheduleSwap.editalId = swap.value;
+      return scheduleRerender();
+    }
     const day = e.target.closest("[data-cr-block-date]");
     if (day) {
       if (!day.value) return;
@@ -1119,6 +1124,22 @@ function initStudySchedule() {
       const moved = replanStudySchedule();
       scheduleRerender();
       return showToast(moved ? `${plural(moved, "tema mudou", "temas mudaram")} de data, a partir de hoje.` : "Nada para replanejar.");
+    }
+    if (d.crSwap) {
+      scheduleSwap = scheduleSwap && scheduleSwap.planId === d.crSwap ? null : { planId: d.crSwap, editalId: "" };
+      return scheduleRerender();
+    }
+    if (d.crSwapCancel !== undefined) {
+      scheduleSwap = null;
+      return scheduleRerender();
+    }
+    if (d.crSwapApply !== undefined && scheduleSwap) {
+      const track = mixTracks().find((t) => t.planId === scheduleSwap.planId);
+      const r = applyScheduleSwap(scheduleSwap.planId, scheduleSwap.editalId);
+      scheduleSwap = null;
+      scheduleRerender();
+      if (!r) return showToast("Não deu para trocar: escolha o edital oficial de novo.");
+      return showToast(`${track ? track.short : "Prova"} com o edital oficial: ${plural(r.kept, "tema continua", "temas continuam")}, ${plural(r.created, "tema novo", "temas novos")}${r.dropped ? `, ${plural(r.dropped, "tema pendente saiu", "temas pendentes saíram")}` : ""}.`);
     }
     if (d.crRank) {
       const [planId, step] = d.crRank.split("|");
