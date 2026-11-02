@@ -446,6 +446,21 @@ document.addEventListener("visibilitychange", () => {
 
 function ensureCurrentMonth() {
   const key = financeMonthKeyNow();
+  // Nas duas entradas o mês é o ciclo: do dia 1 ao 5º dia útil ainda vale o
+  // mês anterior. O mês do calendário criado vazio nesses dias (estado novo,
+  // antes de saber da conta) ficava como o mais recente e travava o do ciclo.
+  const early = financeSplitOn() && currentMonthKey() > key
+    ? financeState.months.find((m) => m.key === currentMonthKey() && !m.income && !m.income2 && !m.fixed.length && !m.variable.length && !(m.goals || []).length && !(m.checklist || []).length && !m.description)
+    : null;
+  if (early) {
+    financeState.months = financeState.months.filter((m) => m !== early);
+    financeActiveMonthIndex = 0;
+    if (financeState.months.some((m) => m.key === key)) {
+      financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === key);
+      saveFinance();
+      return;
+    }
+  }
   if (financeState.months.some((m) => m.key === key)) return;
   financeState.months.unshift({
     key: key,

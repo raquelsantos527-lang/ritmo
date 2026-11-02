@@ -3374,6 +3374,21 @@ document.addEventListener("visibilitychange", () => {
 
 function ensureCurrentMonth() {
   const key = financeMonthKeyNow();
+  // Nas duas entradas o mês é o ciclo: do dia 1 ao 5º dia útil ainda vale o
+  // mês anterior. O mês do calendário criado vazio nesses dias (estado novo,
+  // antes de saber da conta) ficava como o mais recente e travava o do ciclo.
+  const early = financeSplitOn() && currentMonthKey() > key
+    ? financeState.months.find((m) => m.key === currentMonthKey() && !m.income && !m.income2 && !m.fixed.length && !m.variable.length && !(m.goals || []).length && !(m.checklist || []).length && !m.description)
+    : null;
+  if (early) {
+    financeState.months = financeState.months.filter((m) => m !== early);
+    financeActiveMonthIndex = 0;
+    if (financeState.months.some((m) => m.key === key)) {
+      financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === key);
+      saveFinance();
+      return;
+    }
+  }
   if (financeState.months.some((m) => m.key === key)) return;
   financeState.months.unshift({
     key: key,
@@ -6426,7 +6441,10 @@ function normalizeStudySchedule(raw) {
       (place[day] = place[day] || {})[String(Number(n))] = { ...(slot ? { slot } : {}), ...(time ? { time } : {}), title: text(v.title, 200) };
     });
   });
-  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(raw.mode === "mix" ? { mode: "mix", ...(raw.stageDates ? { stageDates: 1 } : {}), ...(raw.doneSync ? { doneSync: 1 } : {}), ...(raw.flow ? { flow: 1 } : {}), ...(raw.flowFix ? { flowFix: 1 } : {}), ...(raw.pin && iso(raw.pin.date) && raw.pin.taskId ? { pin: { date: iso(raw.pin.date), taskId: String(raw.pin.taskId).slice(0, 60) } } : {}) } : {}), tracks, done, ...(moves.length ? { moves } : {}), ...(Object.keys(place).length ? { place } : {}) };
+  // Dias pausados (sem bloco nenhum): só os dos últimos 60 dias em diante.
+  const pauseFrom = addDaysIso(today(), -60);
+  const pause = [...new Set((Array.isArray(raw.pause) ? raw.pause : []).map(iso).filter((d) => d && d >= pauseFrom))].sort().slice(-120);
+  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(pause.length ? { pause } : {}), ...(raw.mode === "mix" ? { mode: "mix", ...(raw.stageDates ? { stageDates: 1 } : {}), ...(raw.doneSync ? { doneSync: 1 } : {}), ...(raw.flow ? { flow: 1 } : {}), ...(raw.flowFix ? { flowFix: 1 } : {}), ...(raw.pin && iso(raw.pin.date) && raw.pin.taskId ? { pin: { date: iso(raw.pin.date), taskId: String(raw.pin.taskId).slice(0, 60) } } : {}) } : {}), tracks, done, ...(moves.length ? { moves } : {}), ...(Object.keys(place).length ? { place } : {}) };
 }
 
 // ---- Fases ----
@@ -6468,7 +6486,38 @@ function schedulePhaseOn(iso, sched = studiesState.schedule) {
 }
 function scheduleStudyDays(start, end, from) {
   const first = from && from > start ? from : start;
-  return first <= end ? studyPlanDays(first, end, [1, 2, 3, 4, 5, 6]) : [];
+  return first <= end ? studyPlanDays(first, end, [1, 2, 3, 4, 5, 6]).filter((d) => !schedulePaused(d)) : [];
+}
+
+// ---- Dias pausados ----
+// Num dia pausado o cronograma não tem bloco nenhum e a fila não põe tema
+// nele: o que seria desse dia vai para o próximo dia de estudo.
+function schedulePaused(iso, sched = studiesState.schedule) {
+  return Boolean(sched && sched.pause && sched.pause.includes(iso));
+}
+function setSchedulePause(iso, paused) {
+  const sched = studiesState.schedule;
+  if (!sched || !/^\d{4}-\d{2}-\d{2}$/.test(iso || "") || iso < today()) return false;
+  const list = (sched.pause || []).filter((d) => d !== iso);
+  if (paused) list.push(iso);
+  if (list.length) sched.pause = list.sort(); else delete sched.pause;
+  mixEnsureStageDates();
+  saveStudies();
+  return true;
+}
+function schedulePauseHtml(iso) {
+  const day = iso >= today() ? iso : today();
+  const next = ((studiesState.schedule && studiesState.schedule.pause) || []).filter((d) => d >= today());
+  return `
+    <details class="cr-pin">
+      <summary>⏸ Pausar o cronograma num dia</summary>
+      <p class="cr-note">Para um dia em que você sabe que não vai conseguir estudar. Nesse dia não entra tema nem bloco, e a fila anda um dia: nada fica atrasado.</p>
+      <div class="cr-move">
+        <input type="date" data-cr-pause-date value="${escapeHtml(day)}" min="${escapeHtml(today())}" aria-label="Dia para pausar" />
+        <button type="button" class="hj-btn" data-cr-pause>Pausar</button>
+      </div>
+      ${next.length ? `<ul class="cr-paused">${next.map((d) => `<li>⏸ ${escapeHtml(formatShortDateBR(d))} <button type="button" class="exam-link" data-cr-unpause="${escapeHtml(d)}">Retomar</button></li>`).join("")}</ul>` : ""}
+    </details>`;
 }
 
 // ---- Distribuição dos temas ----
@@ -6772,7 +6821,7 @@ function scheduleFinalBlocks(phase, iso) {
 }
 
 function scheduleBaseDayBlocks(iso, sched = studiesState.schedule) {
-  if (!sched) return [];
+  if (!sched || schedulePaused(iso, sched)) return [];
   if (isMixSchedule(sched)) return mixDayBlocks(iso, sched);
   const phase = schedulePhaseOn(iso, sched);
   if (!phase || phase.key === "examA" || phase.key === "examB") return [];
@@ -7060,11 +7109,15 @@ function scheduleDayHtml(iso) {
       <button type="button" class="hj-btn" data-cr-day="1" aria-label="Próximo dia">›</button>
       ${iso !== today() ? `<button type="button" class="exam-link" data-cr-day="0">Voltar para hoje</button>` : `<span class="cr-hours">${done.length} de ${counted.length} h feitas</span>`}
     </div>`;
+  const flow = isFlowSchedule();
+  if (phase && schedulePaused(iso)) {
+    return nav + `<p class="cr-examday">⏸ Cronograma pausado neste dia. Os temas seguem a partir do próximo dia de estudo; as revisões que vencerem hoje esperam até você voltar.</p>
+      ${iso >= today() ? `<div class="cr-links"><button type="button" class="hj-btn" data-cr-unpause="${escapeHtml(iso)}">Retomar este dia</button></div>` : ""}`;
+  }
   if (!phase) return nav + `<p class="hj-empty">${iso < studiesState.schedule.start ? "O cronograma começa em " + escapeHtml(formatShortDateBR(studiesState.schedule.start)) + "." : "O cronograma terminou. Boa prova! 🎉"}</p>`;
   if (!blocks.length) return nav + `<p class="cr-examday">📝 Dia da prova ${escapeHtml(phase.main.short)}. Sem blocos hoje: descanse e confira o local.</p>`;
-  const flow = isFlowSchedule();
   const waiting = flow && iso === today() && phase.key === "mix" && blocks.some((b) => b.stage) && !blocks.some((b) => b.stage === "conhecimento") && flowQueue().length;
-  return nav + (waiting ? `<p class="cr-wait">Hoje o tema novo espera: primeiro o que ficou dos últimos dias. Assim que estiver em dia, a fila volta a andar.</p>` : "") + `<div class="cr-blocks">${blocks.map((b, i) => scheduleBlockHtml(b, i + 1, iso, done.includes(i + 1))).join("")}</div>${flow && iso === today() ? flowPinHtml() : ""}
+  return nav + (waiting ? `<p class="cr-wait">Hoje o tema novo espera: primeiro o que ficou dos últimos dias. Assim que estiver em dia, a fila volta a andar.</p>` : "") + `<div class="cr-blocks">${blocks.map((b, i) => scheduleBlockHtml(b, i + 1, iso, done.includes(i + 1))).join("")}</div>${flow && iso === today() ? flowPinHtml() : ""}${flow && iso >= today() ? schedulePauseHtml(iso) : ""}
     <p class="cr-note">${flow
       ? "Os blocos são uma ordem para o dia, sem cronômetro: leitura ou videoaula, as questões do tema e as revisões. Feitas as questões, o tema entra sozinho no ciclo de revisões. Não deu para fazer tudo? Não precisa reagendar: o que ficou volta amanhã, na frente, e a fila anda junto."
       : 'Os blocos são uma divisão do dia, sem cronômetro: marque quando terminar. Não deu para fazer um? Toque em "Reagendar" e escolha outro dia. As etapas e as questões de cada assunto ficam em "Abrir assunto".'}</p>`;
@@ -7079,7 +7132,7 @@ function scheduleWeekHtml(iso) {
     const wd = new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(dateOfIsoSafe(d)).replace(".", "");
     // Blocos que vieram de outro dia entram na última coluna.
     const body = blocks.length ? blocks.slice(0, 3).map((b, i) => `<td>${cell(b)}${i === 2 ? blocks.slice(3).map(cell).join("") : ""}</td>`).join("")
-      : `<td colspan="3"><div class="cr-cell t-rv">${phase && /^exam/.test(phase.key) ? "📝 Prova " + escapeHtml(phase.main.short) : "—"}</div></td>`;
+      : `<td colspan="3"><div class="cr-cell t-rv">${phase && /^exam/.test(phase.key) ? "📝 Prova " + escapeHtml(phase.main.short) : phase && schedulePaused(d) ? "⏸ Pausado" : "—"}</div></td>`;
     return `<tr class="${d === today() ? "today" : ""}"><th scope="row">${escapeHtml(wd)} ${escapeHtml(formatShortDateBR(d).slice(0, 5))}</th>${body}</tr>`;
   }).join("");
   return `
@@ -7440,6 +7493,12 @@ function initStudySchedule() {
       const task = select && flowPinToday(select.value);
       scheduleRerender();
       return task && showToast(`"${task.title}" é o tema de hoje; o resto da fila andou.`);
+    }
+    if (d.crPause !== undefined || d.crUnpause) {
+      const day = d.crUnpause || (panel.querySelector("[data-cr-pause-date]") || {}).value || "";
+      if (!setSchedulePause(day, !d.crUnpause)) return alert("Escolha hoje ou um dia que ainda não chegou.");
+      scheduleRerender();
+      return showToast(d.crUnpause ? `Cronograma de volta em ${formatShortDateBR(day)}.` : `Cronograma pausado em ${formatShortDateBR(day)}; a fila andou um dia.`);
     }
     if (d.crDay !== undefined) {
       const step = Number(d.crDay);

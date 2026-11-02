@@ -933,6 +933,25 @@ test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns u
     assert.ok(Array.from(s.flowQueue()).filter((t) => t.date === day0).length === 1, "um tema novo por dia");
     s.studiesState.schedule.pin = { date: "2000-01-01", taskId: "x" };
 
+    // Pausar um dia: sem blocos nesse dia, e o tema dele vai para o próximo dia de estudo.
+    const [pd, pd2] = s.mixBaseDays(s.studiesState.schedule, s.addDaysIso(iso, 1));
+    const was = Array.from(s.flowQueue()).find((t) => t.date === pd);
+    {
+      panel.querySelector('[data-cr-view="day"]').click();
+      panel.querySelector("[data-cr-pause-date]").value = pd;
+      panel.querySelector("[data-cr-pause]").click();
+    }
+    assert.ok(s.schedulePaused(pd));
+    assert.equal(s.scheduleDayBlocks(pd).length, 0, "dia pausado sem blocos");
+    assert.ok(!s.mixBaseDays(s.studiesState.schedule, iso).includes(pd));
+    assert.ok(was.date >= pd2 && !Array.from(s.flowQueue()).some((t) => t.date === pd), "o tema do dia pausado vai para depois");
+    assert.deepEqual(Array.from(s.normalizeStudySchedule(JSON.parse(JSON.stringify(s.studiesState.schedule))).pause), [pd], "a pausa é salva");
+    assert.ok(panel.querySelector(`[data-cr-unpause="${pd}"]`));
+    assert.equal(s.setSchedulePause(s.addDaysIso(s.today(), -1), true), false, "dia que já passou não pausa");
+    panel.querySelector(`[data-cr-unpause="${pd}"]`).click();
+    assert.ok(!s.schedulePaused(pd) && !s.studiesState.schedule.pause);
+    assert.ok(Array.from(s.flowQueue()).some((t) => t.date === pd), "retomar devolve um tema ao dia");
+
     // Bloco sem tema (a Revisão da semana, no domingo) vai inteiro para outro dia.
     let sun = s.today();
     while (new Date(sun + "T12:00").getDay() !== 0) sun = s.addDaysIso(sun, 1);
