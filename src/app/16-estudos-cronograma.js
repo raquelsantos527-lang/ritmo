@@ -681,7 +681,7 @@ function scheduleBlockHtml(block, n, iso, done) {
         <span class="cr-mat">${escapeHtml(block.label)}${block.sub ? " · " + escapeHtml(block.sub) : ""}${block.movedFrom ? ` · veio de ${short(block.movedFrom)}` : ""}</span>
         <strong>${escapeHtml(block.title)}</strong>
         ${scheduleStageItemsHtml(block, n, iso)}
-        <div class="cr-links">${block.taskId ? `<button type="button" class="exam-link" data-cr-open="${escapeHtml(block.taskId)}">Abrir assunto</button>` : ""}${flowFixed ? "" : `<button type="button" class="exam-link" data-cr-resched="${escapeHtml(key)}" aria-expanded="${scheduleMoving === key}">Reagendar</button>`}</div>
+        <div class="cr-links">${scheduleReviewPickHtml(block)}${block.taskId ? `<button type="button" class="exam-link" data-cr-open="${escapeHtml(block.taskId)}">Abrir assunto</button>` : ""}${flowFixed ? "" : `<button type="button" class="exam-link" data-cr-resched="${escapeHtml(key)}" aria-expanded="${scheduleMoving === key}">Reagendar</button>`}</div>
         ${scheduleMoving === key ? (movable ? scheduleMoveHtml(block, iso) : scheduleBlockMoveHtml(iso, n)) : ""}
       </div>
       <button type="button" class="cr-check" data-cr-block="${iso}|${n}" aria-pressed="${done}" aria-label="Marcar bloco ${n} como feito">✓</button>
@@ -937,9 +937,16 @@ function scheduleTodayListHtml(st, { routine = false } = {}) {
         ${title}${self && self.slot ? schedulePlacedLabel(self.slot, self.time, st.iso) : ""}
         ${self && !self.slot ? studyPieceMoveHtml(self, blocks) : ""}
         ${items.length ? `<div class="cr-items">${items.map(itemHtml).join("")}</div>` : ""}
+        ${self && self.slot ? "" : scheduleReviewPickHtml(b)}
       </div>
     </li>`;
   }).join("")}</ol>`;
+}
+// Bloco "Revisões do dia": abre a janela para escolher o tema revisado e
+// contar como foi (16-estudos-revisoes.js).
+function scheduleReviewPickHtml(block) {
+  if (!block || block.kind !== "review" || block.taskId || block.movedTo) return "";
+  return `<button type="button" class="exam-link cr-review-pick" data-review-pick>🔁 Registrar revisão</button>`;
 }
 // Cartão curto na aba Hoje dos Estudos.
 function scheduleTodayCardHtml() {

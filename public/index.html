@@ -1293,18 +1293,22 @@
           <h2 id="completeReviewModalTitle">Concluir revisão</h2>
           <button class="icon-button" id="closeCompleteReviewModalBtn" aria-label="Fechar">×</button>
         </div>
+        <label for="completeReviewTopicSelect" class="review-pick hidden" id="completeReviewPick">Tema que você revisou
+          <select id="completeReviewTopicSelect"></select>
+        </label>
         <p class="edital-summary" id="completeReviewTitle"></p>
         <div class="complete-review-recap" id="completeReviewRecap"></div>
         <form id="completeReviewForm">
+          <div class="study-q-row">
+            <label for="completeReviewQTotal">Questões feitas <input type="number" id="completeReviewQTotal" min="0" max="500" inputmode="numeric" placeholder="opcional" /></label>
+            <label for="completeReviewQCorrect">Certas <input type="number" id="completeReviewQCorrect" min="0" max="500" inputmode="numeric" placeholder="opcional" /></label>
+          </div>
           <fieldset class="review-grade">
             <legend>Como foi?</legend>
             <label class="g1"><input type="radio" name="reviewGrade" value="bem" /> <span>Bem<small>segue para a próxima</small></span></label>
             <label class="g2"><input type="radio" name="reviewGrade" value="medio" /> <span>Mais ou menos<small>a anotação volta na próxima</small></span></label>
             <label class="g3"><input type="radio" name="reviewGrade" value="mal" /> <span>Fui mal<small>refazer questões em 2 dias</small></span></label>
           </fieldset>
-          <label for="completeReviewScoreInput">Acertos (nota ou %, opcional)
-            <input id="completeReviewScoreInput" maxlength="20" placeholder="Ex.: 8/10, 90%" />
-          </label>
           <label for="completeReviewNotesInput">Notas <textarea id="completeReviewNotesInput" maxlength="400" placeholder="O que precisa reforçar..."></textarea></label>
           <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
             <button class="secondary-button" type="button" id="cancelCompleteReviewModalBtn">Cancelar</button>

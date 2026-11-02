@@ -1717,6 +1717,10 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .study-add-questions { border-color: #fbe3b5; background: #fff8ec; color: #b45309; }
 .study-add-questions:hover { border-color: #f59e0b; }
 .study-q-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* Revisões do dia: escolher o tema revisado */
+.review-pick { display: grid; gap: 6px; margin: 0 0 12px; color: #646174; font-size: 12px; font-weight: 600; }
+.review-pick select { width: 100%; background: #fff; border: 1px solid #ddd9d2; color: var(--ink); border-radius: 8px; padding: 10px 11px; outline-color: var(--purple); font-size: 13px; }
+.cr-review-pick { justify-self: start; text-align: left; }
 .study-q-history { margin: 0 0 10px; font-size: 12px; color: #8a87a0; }
 
 /* caderno de erros */

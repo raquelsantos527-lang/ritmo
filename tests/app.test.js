@@ -1074,9 +1074,11 @@ test("Revisões entram sozinhas em Hoje, na semana e no Calendário, e dá para 
     // Concluir pelo check abre a janela da revisão; ao salvar, fica marcada no dia.
     block.querySelectorAll(".check-button")[1].click();
     assert.ok(!app.document.querySelector("#completeReviewModalBackdrop").classList.contains("hidden"));
-    app.document.querySelector("#completeReviewScoreInput").value = "8/10";
+    app.document.querySelector("#completeReviewQTotal").value = "10";
+    app.document.querySelector("#completeReviewQCorrect").value = "8";
     app.document.querySelector("#completeReviewModalBackdrop form").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
     assert.equal(s.studiesState.reviewTopics[1].reviews[0].done, true);
+    assert.equal(s.studiesState.reviewTopics[1].reviews[0].score, "8/10", "questões feitas/certas viram o acerto da revisão");
     block = app.document.querySelector("#taskList .day-reviews-block");
     assert.ok(block.querySelector(".review-plan-item.done"), "feita hoje continua na lista, marcada");
     assert.equal(app.document.querySelector("#todayCount").textContent, "1");
@@ -2003,6 +2005,70 @@ test("datas no fuso local: previsão do tempo e toIsoDate não voltam um dia", a
     assert.equal(s.toIsoDate(new Date(2026, 10, 3)), "2026-11-03");
   } finally {
     if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+    app.close();
+  }
+});
+
+test("Revisões do dia: o bloco abre a janela para escolher o tema revisado e o desempenho", async () => {
+  const app = await loadApp({ cloud: new Map() });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    if (s.today() > "2027-01-31") return;
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("schedule");
+    doc.querySelector("#studiesPanelSchedule [data-cr-create-mix]").click();
+    // Um tema do cronograma já nas revisões, com a R1 atrasada; outro avulso para hoje.
+    const [t0] = Array.from(s.mixContentTasks());
+    ["conhecimento", "solidificacao"].forEach((k) => t0.stages[k].forEach((i) => { i.done = true; }));
+    s.onStudyStageItemChanged(t0);
+    const topic = s.studiesState.reviewTopics.find((r) => r.id === t0.reviewTopicId);
+    topic.reviews[0].dueDate = s.addDaysIso(s.today(), -2);
+    s.studiesState.reviewTopics.push({ id: "avulso", subject: "Civil", title: "Posse", studyDate: s.today(), reviews: [
+      { stage: "R1", dayOffset: 1, dueDate: s.today(), done: false, completedAt: null, score: "", notes: "" }
+    ] });
+    s.saveStudies();
+    s.setStudiesTab("schedule");
+    const panel = doc.querySelector("#studiesPanelSchedule");
+    // Domingo não tem o bloco "Revisões do dia": vai para segunda.
+    if (!panel.querySelector("[data-review-pick]")) panel.querySelector('[data-cr-day="1"]').click();
+    panel.querySelector("[data-review-pick]").click();
+
+    const backdrop = doc.querySelector("#completeReviewModalBackdrop");
+    assert.ok(!backdrop.classList.contains("hidden"), "a janela abre");
+    assert.ok(!doc.querySelector("#completeReviewPick").classList.contains("hidden"), "com a lista de temas");
+    const options = Array.from(doc.querySelectorAll("#completeReviewTopicSelect option"), (o) => o.textContent);
+    assert.ok(options[0].startsWith(t0.title) && options[0].includes("atrasada"), "atrasada primeiro");
+    assert.ok(options[1].startsWith("Posse — R1"));
+    assert.ok(doc.querySelector("#completeReviewTitle").textContent.startsWith(t0.title));
+
+    // Escolher o tema e contar como foi: o acerto marca o "Como foi?".
+    const select = doc.querySelector("#completeReviewTopicSelect");
+    select.value = select.options[1].value;
+    select.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    assert.equal(doc.querySelector("#completeReviewTitle").textContent, "Posse — R1");
+    select.value = select.options[0].value;
+    select.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    const type = (id, v) => { const el = doc.querySelector(id); el.value = v; el.dispatchEvent(new app.window.Event("input", { bubbles: true })); };
+    type("#completeReviewQTotal", "10");
+    type("#completeReviewQCorrect", "9");
+    assert.equal(doc.querySelector("#completeReviewForm input[name='reviewGrade']:checked").value, "bem");
+    type("#completeReviewQCorrect", "7");
+    assert.equal(doc.querySelector("#completeReviewForm input[name='reviewGrade']:checked").value, "medio");
+    doc.querySelector("#completeReviewForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+
+    assert.ok(backdrop.classList.contains("hidden"));
+    assert.equal(topic.reviews[0].done, true);
+    assert.equal(topic.reviews[0].grade, "medio");
+    assert.equal(topic.reviews[0].score, "7/10");
+    assert.deepEqual(Array.from(t0.questions.slice(-1), (q) => [q.total, q.correct]), [[10, 7]], "conta no acerto do assunto");
+    assert.equal(s.studiesState.reviewTopics.find((r) => r.id === "avulso").reviews[0].done, false, "o outro tema continua para fazer");
+
+    // Abrir de novo: só sobra o outro tema para hoje.
+    panel.querySelector("[data-review-pick]").click();
+    assert.ok(doc.querySelector("#completeReviewTopicSelect option").textContent.startsWith("Posse — R1"));
+  } finally {
     app.close();
   }
 });

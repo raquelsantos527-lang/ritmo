@@ -75,6 +75,7 @@ function studyPieceHtml(p, { compact = false, moveTo = null } = {}) {
       ${when}<span class="sp-title">${p.kind === "review" ? "🔁 " : p.kind === "block" ? "🗓 " : "📘 "}${escapeHtml(p.title)}</span>
       <small>${escapeHtml(p.sub)}</small>
     </button>
+    ${p.kind === "block" ? scheduleReviewPickHtml(p.block) : ""}
     ${studyPieceMoveHtml(p, moveTo)}
   </div>`;
 }

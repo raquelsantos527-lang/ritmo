@@ -59,12 +59,25 @@ function openCompleteReviewModal(topicId, stageIndex) {
   if (!topic || !topic.reviews[stageIndex]) return;
   const owner = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
   if (owner && owner.kind === "juris") return openJurisCard(owner, topic, stageIndex);
-  currentCompleteReviewTopicId = topicId;
-  currentCompleteReviewStageIndex = stageIndex;
-  $("#completeReviewTitle").textContent = topic.title + " — " + topic.reviews[stageIndex].stage;
-  $("#completeReviewScoreInput").value = "";
+  $("#completeReviewPick").classList.add("hidden");
+  resetCompleteReviewForm();
+  showCompleteReviewTopic(topic, stageIndex);
+  $("#completeReviewModalBackdrop").classList.remove("hidden");
+}
+
+function resetCompleteReviewForm() {
+  $("#completeReviewQTotal").value = "";
+  $("#completeReviewQCorrect").value = "";
   $("#completeReviewNotesInput").value = "";
   $$("#completeReviewForm input[name='reviewGrade']").forEach((r) => { r.checked = false; });
+  delete $("#completeReviewForm").dataset.autoGrade;
+}
+
+// Título e o que já foi feito do tema escolhido (sem mexer no que foi preenchido).
+function showCompleteReviewTopic(topic, stageIndex) {
+  currentCompleteReviewTopicId = topic.id;
+  currentCompleteReviewStageIndex = stageIndex;
+  $("#completeReviewTitle").textContent = topic.title + " — " + topic.reviews[stageIndex].stage;
   // O que foi feito nas etapas: da tarefa ligada ou, sem ela, das notas do tópico.
   const task = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
   const recap = task ? studyStagesRecap(task) : "";
@@ -75,7 +88,66 @@ function openCompleteReviewModal(topicId, stageIndex) {
       (recap ? "<div class='review-recap'><b>O que você fez nas etapas</b><span>" + escapeHtml(recap).replace(/\n/g, "</span><span>") + "</span></div>" : "") +
       (prev.length ? "<small class='review-recap-prev'>Antes: " + escapeHtml(prev.join(" · ")) + "</small>" : "");
   }
+}
+
+// ---- "Revisões do dia": escolher o tema revisado ----
+// O bloco do cronograma abre a mesma janela com a lista dos temas: primeiro as
+// revisões vencidas até o dia (atrasadas antes), depois a próxima revisão dos
+// outros temas, para adiantar. Julgados ficam de fora: revisam pelo cartão.
+function reviewPickerOptions(iso = today()) {
+  const isJuris = (topic) => studiesState.tasks.some((t) => t.reviewTopicId === topic.id && t.kind === "juris");
+  const due = reviewEntries((r) => !r.done && r.dueDate <= iso).filter((e) => !isJuris(e.topic));
+  const seen = new Set(due.map((e) => e.topic.id));
+  const ahead = [];
+  studiesState.reviewTopics.forEach((topic) => {
+    if (seen.has(topic.id) || isJuris(topic)) return;
+    const stageIndex = topic.reviews.findIndex((r) => !r.done);
+    if (stageIndex >= 0) ahead.push({ topic, review: topic.reviews[stageIndex], stageIndex });
+  });
+  ahead.sort((a, b) => a.review.dueDate.localeCompare(b.review.dueDate) || a.topic.title.localeCompare(b.topic.title));
+  return { due, ahead };
+}
+function openReviewPicker(iso = today()) {
+  const { due, ahead } = reviewPickerOptions(iso);
+  if (!due.length && !ahead.length) {
+    showToast("Nenhum tema em revisão ainda: o tema entra nas revisões quando as questões dele ficam feitas.");
+    return;
+  }
+  const option = (e) => {
+    const when = e.review.dueDate < iso ? ` · atrasada desde ${formatDate(e.review.dueDate)}` : e.review.dueDate > iso ? ` · ${formatDate(e.review.dueDate)}` : "";
+    return `<option value="${escapeHtml(e.topic.id)}|${e.stageIndex}">${escapeHtml(e.topic.title)} — ${escapeHtml(e.review.stage + when)}</option>`;
+  };
+  $("#completeReviewTopicSelect").innerHTML =
+    (due.length ? `<optgroup label="Para hoje">${due.map(option).join("")}</optgroup>` : "") +
+    (ahead.length ? `<optgroup label="Adiantar a próxima revisão">${ahead.map(option).join("")}</optgroup>` : "");
+  $("#completeReviewPick").classList.remove("hidden");
+  resetCompleteReviewForm();
+  pickReviewTopic();
   $("#completeReviewModalBackdrop").classList.remove("hidden");
+}
+function pickReviewTopic() {
+  const [topicId, idx] = $("#completeReviewTopicSelect").value.split("|");
+  const topic = studiesState.reviewTopics.find((t) => t.id === topicId);
+  if (topic && topic.reviews[Number(idx)]) showCompleteReviewTopic(topic, Number(idx));
+}
+// Com as questões preenchidas, o "Como foi?" vem marcado pelo acerto (dá para
+// trocar): 80% ou mais, bem; 60% ou mais, mais ou menos; abaixo, fui mal.
+function suggestReviewGrade() {
+  const form = $("#completeReviewForm");
+  const chosen = form.querySelector("input[name='reviewGrade']:checked");
+  if (chosen && !form.dataset.autoGrade) return; // escolhido à mão: fica
+  const total = Number($("#completeReviewQTotal").value) || 0;
+  const correctText = $("#completeReviewQCorrect").value;
+  const correct = Number(correctText);
+  if (!total || correctText === "" || correct > total) {
+    if (chosen) chosen.checked = false;
+    delete form.dataset.autoGrade;
+    return;
+  }
+  const pct = (correct / total) * 100;
+  const grade = pct >= 80 ? "bem" : pct >= 60 ? "medio" : "mal";
+  form.querySelector(`input[name='reviewGrade'][value='${grade}']`).checked = true;
+  form.dataset.autoGrade = "1";
 }
 
 function closeCompleteReviewModal() {
@@ -88,12 +160,18 @@ function submitCompleteReview(event) {
   event.preventDefault();
   const topic = studiesState.reviewTopics.find((t) => t.id === currentCompleteReviewTopicId);
   if (!topic || currentCompleteReviewStageIndex === null || !topic.reviews[currentCompleteReviewStageIndex]) return;
+  const total = Math.round(Number($("#completeReviewQTotal").value) || 0);
+  const correct = Math.round(Number($("#completeReviewQCorrect").value) || 0);
+  if (total < 0 || correct < 0 || correct > total) { showToast("Confira os números: as certas não podem passar das feitas."); return; }
   const review = topic.reviews[currentCompleteReviewStageIndex];
   review.done = true;
   review.completedAt = new Date().toISOString();
-  review.score = $("#completeReviewScoreInput").value.trim();
+  review.score = total ? `${correct}/${total}` : "";
   review.notes = $("#completeReviewNotesInput").value.trim();
   review.grade = $("#completeReviewForm input[name='reviewGrade']:checked")?.value || "";
+  // As questões da revisão também contam no acerto do assunto e da matéria.
+  const task = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
+  if (task && total) task.questions = [...(task.questions || []), { date: today(), total, correct, note: "" }];
   const wentBad = review.grade === "mal" ? studyReviewWentBad(topic, review) : null;
   saveStudies();
   closeCompleteReviewModal();
@@ -101,7 +179,7 @@ function submitCompleteReview(event) {
   studyRerender();
   showToast(wentBad
     ? "Revisão registrada. \"Refazer questões\" entrou na Solidificação para " + formatDate(wentBad.date) + " e as próximas revisões andaram 2 dias."
-    : "Revisão concluída! 🎉");
+    : total ? `Revisão concluída: ${Math.round((correct / total) * 100)}% de acerto. 🎉` : "Revisão concluída! 🎉");
 }
 
 function initStudiesEvents() {
@@ -117,6 +195,18 @@ function initStudiesEvents() {
   $("#cancelCompleteReviewModalBtn")?.addEventListener("click", closeCompleteReviewModal);
   $("#completeReviewModalBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeCompleteReviewModal(); });
   $("#completeReviewForm")?.addEventListener("submit", submitCompleteReview);
+  $("#completeReviewTopicSelect")?.addEventListener("change", pickReviewTopic);
+  $("#completeReviewForm")?.addEventListener("input", (e) => {
+    if (e.target.id === "completeReviewQTotal" || e.target.id === "completeReviewQCorrect") suggestReviewGrade();
+  });
+  // Escolher o "Como foi?" à mão: o acerto não troca mais a escolha.
+  $("#completeReviewForm")?.addEventListener("change", (e) => {
+    if (e.target.name === "reviewGrade") delete $("#completeReviewForm").dataset.autoGrade;
+  });
+  // Bloco "Revisões do dia" (cronograma, Hoje dos Estudos e Hoje): escolher o tema revisado.
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-review-pick]")) openReviewPicker();
+  });
 }
 initStudiesEvents();
 initStudiesScreen();
