@@ -51,7 +51,9 @@ function renderWeather(data) {
   (data.forecast || []).forEach((day, index) => {
     const card = document.createElement("div");
     card.className = "weather-day";
-    const date = new Date(day.date);
+    // "AAAA-MM-DD" com new Date() vira meia-noite UTC, que no Brasil ainda é o
+    // dia anterior: o dia da semana saía um dia atrasado.
+    const date = dateOfIsoSafe(day.date);
     const label = index === 0 ? "Hoje" : new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(date).replace(".", "");
     card.innerHTML = '<strong></strong><span class="weather-day-icon"></span><div class="weather-day-temp"><b></b> / <span></span>°</div><small class="weather-day-rain"></small>';
     card.querySelector("strong").textContent = label;

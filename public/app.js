@@ -16,7 +16,8 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 const makeId = () => globalThis.crypto?.randomUUID?.() || ("ritmo-" + Date.now() + "-" + Math.random().toString(16).slice(2));
-const toIsoDate = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).toISOString().slice(0, 10);
+// Data local (não UTC): toISOString() dava o dia anterior em fusos a leste de Greenwich.
+const toIsoDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const today = () => toIsoDate(new Date());
 const inDays = (amount) => {
   const value = new Date();
@@ -11479,7 +11480,9 @@ function renderWeather(data) {
   (data.forecast || []).forEach((day, index) => {
     const card = document.createElement("div");
     card.className = "weather-day";
-    const date = new Date(day.date);
+    // "AAAA-MM-DD" com new Date() vira meia-noite UTC, que no Brasil ainda é o
+    // dia anterior: o dia da semana saía um dia atrasado.
+    const date = dateOfIsoSafe(day.date);
     const label = index === 0 ? "Hoje" : new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(date).replace(".", "");
     card.innerHTML = '<strong></strong><span class="weather-day-icon"></span><div class="weather-day-temp"><b></b> / <span></span>°</div><small class="weather-day-rain"></small>';
     card.querySelector("strong").textContent = label;

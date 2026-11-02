@@ -1987,3 +1987,22 @@ test("Finanças em duas entradas: 5º dia útil, períodos e só na conta da Raq
     app.close();
   }
 });
+
+test("datas no fuso local: previsão do tempo e toIsoDate não voltam um dia", async () => {
+  const app = await loadApp();
+  const tz = process.env.TZ;
+  try {
+    const s = app.state;
+    // Brasil (a oeste de Greenwich): "2026-11-04" lido como UTC virava terça.
+    process.env.TZ = "America/Sao_Paulo";
+    s.renderWeather({ location: {}, current: {}, forecast: [{ date: "2026-11-03" }, { date: "2026-11-04" }] });
+    const labels = Array.from(app.document.querySelectorAll("#weatherForecast .weather-day strong"), (el) => el.textContent);
+    assert.deepEqual(labels, ["Hoje", "qua"]);
+    // A leste de Greenwich, toISOString() dava o dia anterior.
+    process.env.TZ = "Asia/Tokyo";
+    assert.equal(s.toIsoDate(new Date(2026, 10, 3)), "2026-11-03");
+  } finally {
+    if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+    app.close();
+  }
+});
