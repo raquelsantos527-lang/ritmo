@@ -195,6 +195,8 @@ function render() {
 const list = viewTasks();
   const container = $("#taskList");
   container.innerHTML = "";
+  renderOverdueTasks(container);
+  const hasOverdue = Boolean(container.firstChild);
   if (routineUsesLayout()) {
     $("#emptyState").classList.add("hidden");
     renderRoutineToday(container);
@@ -210,7 +212,7 @@ const list = viewTasks();
     return;
   }
   const hasStudies = ["today", "all", "week", "calendar"].includes(currentView) && (studiesForView().length > 0 || reviewsForView().length > 0 || (currentView === "today" && Boolean(scheduleTodayState())));
-  $("#emptyState").classList.toggle("hidden", list.length > 0 || hasStudies);
+  $("#emptyState").classList.toggle("hidden", list.length > 0 || hasStudies || hasOverdue);
 
   list.forEach((task) => container.append(buildTaskNode(task)));
 

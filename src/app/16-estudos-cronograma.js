@@ -60,7 +60,7 @@ function normalizeStudySchedule(raw) {
   // Todo cronograma mesclado é fila contínua. Os marcadores stageDates, doneSync,
   // flow e flowFix (de migrações já feitas) continuam gravados para uma versão
   // antiga do app, aberta em outro aparelho, não repetir essas migrações.
-  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(pause.length ? { pause } : {}), ...(raw.mode === "mix" ? { mode: "mix", stageDates: 1, doneSync: 1, flow: 1, flowFix: 1, ...(raw.pin && iso(raw.pin.date) && raw.pin.taskId ? { pin: { date: iso(raw.pin.date), taskId: String(raw.pin.taskId).slice(0, 60) } } : {}) } : {}), tracks, done, ...(moves.length ? { moves } : {}), ...(Object.keys(place).length ? { place } : {}) };
+  return { id: String(raw.id || makeId()), createdAt: Number(raw.createdAt || Date.now()), start: iso(raw.start), ...(pause.length ? { pause } : {}), ...(raw.mode === "mix" ? { mode: "mix", stageDates: 1, doneSync: 1, flow: 1, flowFix: 1, ...(raw.balance ? { balance: 1 } : {}), ...(iso(raw.hold) ? { hold: iso(raw.hold) } : {}), ...(raw.pin && iso(raw.pin.date) && raw.pin.taskId ? { pin: { date: iso(raw.pin.date), taskId: String(raw.pin.taskId).slice(0, 60) } } : {}), ...(raw.carry && iso(raw.carry.date) && Array.isArray(raw.carry.ids) && raw.carry.ids.length ? { carry: { date: iso(raw.carry.date), ids: raw.carry.ids.map((id) => String(id).slice(0, 60)).slice(0, 300) } } : {}) } : {}), tracks, done, ...(moves.length ? { moves } : {}), ...(Object.keys(place).length ? { place } : {}) };
 }
 
 // ---- Fases ----
@@ -530,7 +530,11 @@ function scheduleMovableTasks(track) {
   const iso = today();
   const list = track ? scheduleTrackTasks(track) : studiesState.tasks.filter((t) => t.date && studiesState.schedule.tracks.some((x) => x.planId === t.planId))
     .sort((x, y) => x.date.localeCompare(y.date) || x.createdAt - y.createdAt);
-  return list.filter((t) => !t.done && t.date >= iso && !scheduleIsSkill({ subject: studiesSubjectName(t.subject) }));
+  // Na fila contínua só a fila anda: tema começado ou que ficou de outro dia fica onde está.
+  const sched = studiesState.schedule;
+  const fixed = isMixSchedule(sched) ? new Set((sched.carry || { ids: [] }).ids) : new Set();
+  return list.filter((t) => !t.done && t.date >= iso && !scheduleIsSkill({ subject: studiesSubjectName(t.subject) })
+    && !(isMixSchedule(sched) && (flowStarted(t) || fixed.has(t.id))));
 }
 // Matérias na ordem em que aparecem no cronograma (pelo primeiro tema).
 function scheduleSubjectOrder(track) {
@@ -708,10 +712,9 @@ function scheduleDayHtml(iso) {
   }
   if (!phase) return nav + `<p class="hj-empty">${iso < studiesState.schedule.start ? "O cronograma começa em " + escapeHtml(formatShortDateBR(studiesState.schedule.start)) + "." : "O cronograma terminou. Boa prova! 🎉"}</p>`;
   if (!blocks.length) return nav + `<p class="cr-examday">📝 Dia da prova ${escapeHtml(phase.main.short)}. Sem blocos hoje: descanse e confira o local.</p>`;
-  const waiting = flow && iso === today() && phase.key === "mix" && blocks.some((b) => b.stage) && !blocks.some((b) => b.stage === "conhecimento") && flowQueue().length;
-  return nav + (waiting ? `<p class="cr-wait">Hoje o tema novo espera: primeiro o que ficou dos últimos dias. Assim que estiver em dia, a fila volta a andar.</p>` : "") + `<div class="cr-blocks">${blocks.map((b, i) => scheduleBlockHtml(b, i + 1, iso, done.includes(i + 1))).join("")}</div>${flow && iso === today() ? flowPinHtml() : ""}${flow && iso >= today() ? schedulePauseHtml(iso) : ""}
+  return nav + `<div class="cr-blocks">${blocks.map((b, i) => scheduleBlockHtml(b, i + 1, iso, done.includes(i + 1))).join("")}</div>${flow && iso === today() ? flowPinHtml() : ""}${flow && iso >= today() ? schedulePauseHtml(iso) : ""}
     <p class="cr-note">${flow
-      ? "Os blocos são uma ordem para o dia, sem cronômetro: leitura ou videoaula, as questões do tema e as revisões. Feitas as questões, o tema entra sozinho no ciclo de revisões. Não deu para fazer tudo? Não precisa reagendar: o que ficou volta amanhã, na frente, e a fila anda junto."
+      ? "Os blocos são uma ordem para o dia, sem cronômetro: leitura ou videoaula, as questões do tema e as revisões. Feitas as questões, o tema entra sozinho no ciclo de revisões. Não deu para fazer tudo? Não precisa reagendar: o que ficou vai para o próximo dia de estudo, somado ao tema novo dele."
       : 'Os blocos são uma divisão do dia, sem cronômetro: marque quando terminar. Não deu para fazer um? Toque em "Reagendar" e escolha outro dia. As etapas e as questões de cada assunto ficam em "Abrir assunto".'}</p>`;
 }
 

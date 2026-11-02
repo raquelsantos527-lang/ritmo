@@ -25,6 +25,53 @@ function isTodayTask(task) {
   return task.bucket === "Hoje";
 }
 
+// ---- Atrasadas em Hoje ----
+// Tarefa com data que passou sem ser feita não muda de dia sozinha: aparece
+// no topo de Hoje, em "Atrasadas", até ser feita ou trazida para hoje (ou
+// mandada para outro dia no "Fechar o dia").
+function overdueTasks() {
+  const now = today();
+  return tasks.filter((t) => !t.done && t.date && t.date < now && (currentFilter !== "high" || t.priority === "high"))
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.time || "99").localeCompare(b.time || "99"));
+}
+function bringTasksToToday(ids) {
+  const now = today();
+  let moved = 0;
+  tasks.forEach((t) => {
+    if (!ids.includes(t.id) || t.done || !t.date || t.date >= now) return;
+    t.date = now;
+    moved++;
+  });
+  if (!moved) return 0;
+  save();
+  render();
+  showToast(moved === 1 ? "Tarefa trazida para hoje." : `${moved} tarefas trazidas para hoje.`);
+  return moved;
+}
+function renderOverdueTasks(container) {
+  if (currentView !== "today" || currentFilter === "done") return;
+  const list = overdueTasks();
+  if (!list.length) return;
+  const section = document.createElement("div");
+  section.className = "day-studies-block overdue-block";
+  section.innerHTML = `<div class="day-studies-head"><span aria-hidden="true">⏰</span> <strong>Atrasadas</strong><span class="overdue-count">${list.length}</span>
+    ${list.length > 1 ? `<button type="button" class="day-reviews-link overdue-all">Trazer todas para hoje</button>` : ""}</div>`;
+  section.querySelector(".overdue-all")?.addEventListener("click", () => bringTasksToToday(list.map((t) => t.id)));
+  list.forEach((task) => {
+    const node = buildTaskNode(task);
+    const item = node.querySelector(".task-item");
+    item.classList.add("is-overdue");
+    const bring = document.createElement("button");
+    bring.type = "button";
+    bring.className = "overdue-bring";
+    bring.textContent = `Atrasada desde ${formatDate(task.date)} · Trazer para hoje`;
+    bring.addEventListener("click", () => bringTasksToToday([task.id]));
+    (item.querySelector(".task-main") || item).appendChild(bring);
+    section.appendChild(node);
+  });
+  container.appendChild(section);
+}
+
 function isThisWeekTask(task) {
   if (task.done) return false;
   const endOfWeek = inDays(6);

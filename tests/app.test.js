@@ -868,27 +868,32 @@ test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns u
       t0.stages.conhecimento[0].done = false;
     }
 
-    // Dias sem estudar: nada fica atrasado. As questões de um tema começado
-    // voltam para o primeiro dia de estudo, na frente, e a fila anda junto.
+    // Dias sem estudar: o que ficou soma no primeiro dia de estudo, junto com
+    // o tema novo dele, e a fila não atrasa.
     const iso = s.today();
     const past = s.addDaysIso(iso, -3);
+    const day0 = s.mixBaseDays(s.studiesState.schedule, iso)[0];
+    const own = Array.from(s.flowQueue()).find((t) => t.date === day0 && t !== t1 && t !== t2);
     t1.date = past;
     t1.stages.conhecimento.forEach((i) => { i.done = true; });
     t1.stages.solidificacao.forEach((i) => { i.date = s.addDaysIso(past, 1); });
     t2.date = s.addDaysIso(iso, -2);
     s.setStudiesTab("schedule");
-    const day0 = s.mixBaseDays(s.studiesState.schedule, iso)[0];
     assert.equal(s.scheduleBehind(), 0, "nada atrasado");
     assert.ok(!panel.querySelector("[data-cr-replan]"));
     assert.equal(stageDay(t1, "solidificacao"), day0, "questões pendentes vão para o primeiro dia");
+    assert.equal(t2.date, day0, "tema que não começou vai para o primeiro dia");
     assert.ok(s.flowQueue().every((t) => t.date >= iso), "a fila começa de hoje");
     const first = Array.from(s.scheduleDayBlocks(day0));
     assert.equal(first[0].taskId, t1.id);
     assert.equal(first[0].stage, "solidificacao");
-    assert.ok(first.filter((b) => b.stage).length <= 2, "no máximo 2 blocos de tema");
+    assert.ok(first.some((b) => b.taskId === t2.id && b.stage === "conhecimento"), "soma o tema que ficou");
+    assert.ok(own && first.some((b) => b.taskId === own.id && b.stage === "conhecimento"), "e o tema novo do dia continua");
+    assert.equal(first[first.length - 1].title, "Revisões do dia", "as revisões continuam no dia");
     assert.equal(s.flowSync(), 0, "acertar de novo não muda nada");
+    assert.equal(s.normalizeStudySchedule(JSON.parse(JSON.stringify(s.studiesState.schedule))).carry.ids[0], t2.id, "fica salvo");
 
-    // Muita coisa pendente: o tema novo espera até ficar em dia.
+    // Com as questões feitas, os temas vão para as revisões.
     const late = content.slice(3, 6);
     late.forEach((t) => {
       t.date = past;
@@ -896,7 +901,6 @@ test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns u
       t.stages.reconhecimento.forEach((i) => { i.done = true; i.date = past; });
     });
     s.flowSync();
-    assert.ok(!Array.from(s.scheduleDayBlocks(day0)).some((b) => b.stage === "conhecimento"), "sem tema novo no dia de pôr em dia");
     [t1, ...late].forEach((t) => { t.stages.solidificacao.forEach((i) => { i.done = true; }); s.onStudyStageItemChanged(t); });
     assert.ok(late.every((t) => t.done && t.reviewTopicId), "com as questões feitas, o tema vai para as revisões");
 
@@ -917,7 +921,8 @@ test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns u
     assert.ok(s.flowPinToday(pick.id));
     assert.equal(pick.date, day0);
     assert.equal(s.normalizeStudySchedule(JSON.parse(JSON.stringify(s.studiesState.schedule))).pin.taskId, pick.id);
-    assert.ok(Array.from(s.flowQueue()).filter((t) => t.date === day0).length === 1, "um tema novo por dia");
+    const carried = new Set((s.studiesState.schedule.carry || { ids: [] }).ids);
+    assert.ok(Array.from(s.flowQueue()).filter((t) => t.date === day0 && !carried.has(t.id)).length === 1, "um tema novo por dia (fora o que ficou de antes)");
     s.studiesState.schedule.pin = { date: "2000-01-01", taskId: "x" };
 
     // Pausar um dia: sem blocos nesse dia, e o tema dele vai para o próximo dia de estudo.
@@ -993,10 +998,12 @@ test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns u
     // Excluir a ANPD: tema comum fica (passa para a AGU), tema só da ANPD sai.
     app.window.confirm = () => true;
     const an = s.studiesState.schedule.tracks.find((t) => t.short === "ANPD");
+    const aguTitles = s.mixTitleSet(s.studiesState.schedule.tracks.find((t) => t.short === "AGU"));
+    const anpdOnly = s.studiesState.tasks.find((t) => t.planId === an.planId && !t.done && !aguTitles.has(s.normalizeSearchText(t.title)));
     panel.querySelector(`[data-cr-del-track="${an.planId}"]`).click();
     assert.equal(s.studiesState.schedule.tracks.length, 1);
     assert.equal(lic[0].planId, s.studiesState.schedule.tracks[0].planId, "tema comum passa para a AGU");
-    assert.ok(!s.studiesState.tasks.some((t) => t.title === "LGPD: fundamentos, princípios e conceitos"));
+    assert.ok(anpdOnly && !s.studiesState.tasks.includes(anpdOnly), "tema pendente só da ANPD sai");
     assert.ok(!s.studyLibState.exams.some((e) => e.id === an.examId));
     assert.equal(s.scheduleDayBlocks(s.addDaysIso(s.today(), 1)).length === 3 || s.scheduleDayBlocks(s.addDaysIso(s.today(), 2)).length === 3, true);
 
@@ -2168,6 +2175,85 @@ test("Edital oficial: troca o simulado no cronograma sem perder o que foi feito"
     // Salvo e lido de novo, o aka continua.
     const again = s.normalizeStudies(JSON.parse(JSON.stringify(s.studiesState)));
     assert.equal(again.editalHistory.find((h) => h.id === "oficial-agu").topics[0].aka, renamed.title);
+  } finally {
+    app.close();
+  }
+});
+
+test("Hoje: tarefas atrasadas aparecem no topo e voltam para hoje num toque", async () => {
+  const app = await loadApp({ cloud: new Map() });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    const d = (n) => s.addDaysIso(s.today(), n);
+    s.tasks = [
+      s.normalizeTask({ id: "a", title: "Pagar boleto", date: d(-2), bucket: "Hoje", done: false }),
+      s.normalizeTask({ id: "b", title: "Ligar para o banco", date: d(-1), bucket: "Hoje", done: false }),
+      s.normalizeTask({ id: "c", title: "Feita ontem", date: d(-1), bucket: "Feito!", done: true }),
+      s.normalizeTask({ id: "h", title: "De hoje", date: d(0), bucket: "Hoje", done: false })
+    ];
+    s.save();
+    doc.querySelector('.nav-item[data-view="today"]').click();
+    const block = () => doc.querySelector("#taskList .overdue-block");
+    assert.ok(block(), "grupo Atrasadas em Hoje");
+    assert.deepEqual(Array.from(block().querySelectorAll(".task-name"), (n) => n.textContent), ["Pagar boleto", "Ligar para o banco"], "mais antiga primeiro, sem as feitas");
+    block().querySelectorAll(".overdue-bring")[1].click();
+    assert.equal(s.tasks.find((t) => t.id === "b").date, d(0));
+    assert.deepEqual(Array.from(block().querySelectorAll(".task-name"), (n) => n.textContent), ["Pagar boleto"]);
+    block().querySelector(".overdue-bring").click();
+    assert.ok(!block(), "sem atrasadas, o grupo some");
+    assert.equal(s.tasks.find((t) => t.id === "a").date, d(0));
+  } finally {
+    app.close();
+  }
+});
+
+test("Cronograma equilibrado: a fila alterna AGU e ANPD e, ao refazer, o dia de hoje fica igual", async () => {
+  const app = await loadApp({ cloud: new Map() });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    if (s.today() > "2027-01-31") return;
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("schedule");
+    doc.querySelector("#studiesPanelSchedule [data-cr-create-mix]").click();
+    const sched = s.studiesState.schedule;
+    assert.equal(sched.balance, 1);
+    const [agu, anpd] = Array.from(s.mixTracks());
+    const A = s.mixTitleSet(agu), N = s.mixTitleSet(anpd);
+    const kind = (t) => { const k = s.normalizeSearchText(t.title); return A.has(k) && N.has(k) ? "ambas" : A.has(k) ? "AGU" : "ANPD"; };
+    const queue = () => Array.from(s.mixContentTasks()).filter((t) => !t.done).sort((x, y) => x.date.localeCompare(y.date));
+    const first20 = queue().slice(0, 20).map(kind);
+    const only = (k) => first20.filter((x) => x === k).length;
+    assert.ok(Math.abs(only("AGU") - only("ANPD")) <= 2, `equilibrado: ${only("AGU")} AGU, ${only("ANPD")} ANPD`);
+
+    // Cronograma antigo (sem o equilíbrio): ao abrir, a fila é refeita só a partir de amanhã.
+    const iso = s.today();
+    const tomorrow = s.mixBaseDays(sched, s.addDaysIso(iso, 1))[0];
+    // Como o cronograma antigo deixava: questões de um tema começado ontem, sem
+    // lugar hoje, marcadas para amanhã.
+    const started = queue().filter((t) => t.date > tomorrow)[0];
+    started.date = s.addDaysIso(iso, -1);
+    started.stages.conhecimento.forEach((i) => { i.done = true; });
+    started.stages.solidificacao.forEach((i) => { i.date = tomorrow; });
+    const todayIds = () => Array.from(s.scheduleDayBlocks(iso), (b) => b.taskId + b.stage + b.title).join(",");
+    const before = todayIds();
+    const todays = queue().filter((t) => t.date === iso).map((t) => t.id);
+    // Volta à ordem antiga: só AGU na frente.
+    queue().filter((t) => t.date > iso).sort((x, y) => (kind(x) === "ANPD") - (kind(y) === "ANPD"))
+      .forEach((t, i) => { t.date = s.mixBaseDays(sched, s.addDaysIso(iso, 1))[i] || t.date; });
+    delete sched.balance;
+    s.setStudiesTab("schedule");
+    assert.equal(sched.balance, 1);
+    assert.deepEqual(queue().filter((t) => t.date === iso).map((t) => t.id), todays, "o tema de hoje não muda");
+    assert.equal(todayIds(), before, "os blocos de hoje não mudam");
+    assert.equal(started.stages.solidificacao[0].date, tomorrow, "o que estava para amanhã não vem para hoje");
+    assert.equal(s.flowSync(), 0, "e acertar de novo hoje não muda nada");
+    const next = queue().filter((t) => t.date > iso).slice(0, 10).map(kind);
+    assert.ok(next.filter((k) => k === "ANPD").length >= 3, "a ANPD aparece logo nos próximos dias");
+    assert.equal(s.normalizeStudySchedule(JSON.parse(JSON.stringify(sched))).balance, 1, "fica salvo");
   } finally {
     app.close();
   }

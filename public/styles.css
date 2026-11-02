@@ -1565,6 +1565,13 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .review-plan-item .task-name, .day-studies-block .study-task .task-name { white-space: normal; }
 .review-plan-item.is-overdue { border-color: #f0c3bd; }
 .review-plan-item.is-overdue .task-meta { color: #b4493b; }
+/* Hoje: tarefas atrasadas no topo */
+.overdue-block { margin-top: 0; padding-top: 0; border-top: 0; margin-bottom: 14px; }
+.overdue-block .day-studies-head { color: #b4493b; }
+.overdue-count { background: #fbe4e1; color: #b4493b; border-radius: 999px; padding: 0 8px; font-size: 11.5px; font-weight: 700; }
+.task-item.is-overdue { border-color: #f0c3bd; }
+.overdue-bring { justify-self: start; border: 0; background: transparent; color: #b4493b; font: 700 11.5px "DM Sans", sans-serif; cursor: pointer; padding: 2px 0; text-align: left; }
+.overdue-bring:hover { text-decoration: underline; }
 .cal-reviews-count { display: inline-block; background: #ede9fe; color: #5b4bc4; font-weight: 800; font-size: 10px; padding: 1px 6px; border-radius: 999px; margin-top: 2px; }
 .cal-reviews-count.overdue { background: #fde2dd; color: #b4493b; }
 .cal-reviews-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #b9aef7; margin-top: 2px; }
@@ -2123,7 +2130,6 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .cr-examday { margin: 0; padding: 12px; border-radius: 12px; background: var(--cr-rv-soft); color: #7c2d12; font-weight: 600; }
 .cr-pace { background: #fff; border: 1px solid #f3e3c3; border-radius: 14px; padding: 12px 14px; display: grid; gap: 6px; margin-bottom: 12px; }
 .cr-pace small { color: #6f6c85; font-size: 12.5px; line-height: 1.45; }
-.cr-wait { margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; background: var(--cr-rv-soft); color: #7c2d12; font-size: 13px; }
 .cr-pin { margin-top: 10px; font-size: 13px; }
 .cr-pin summary { cursor: pointer; color: #9a3412; font-weight: 600; }
 .cr-pin input[type="date"] { padding: 6px 8px; border-radius: 10px; border: 1px solid #f3e3c3; font: inherit; }
