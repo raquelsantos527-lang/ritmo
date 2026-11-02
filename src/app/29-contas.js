@@ -18,16 +18,6 @@ function authErrorMessage(error) {
   return messages[error?.code] || "Não foi possível acessar sua conta. Tente novamente.";
 }
 
-function updateAuthMode() {
-  const registering = authMode === "register";
-  $("#authTitle").textContent = registering ? "Criar sua conta" : "Entrar no ritmo";
-  $("#authTagline").textContent = registering ? "Crie sua conta para começar a organizar sua rotina." : "Entre na sua conta para acessar suas tarefas.";
-  $("#authConfirmRow").classList.toggle("hidden", !registering);
-  $("#passwordUnlockBtn span").textContent = registering ? "Criar conta" : "Entrar";
-  $("#authModeToggle").textContent = registering ? "Já tenho uma conta" : "Ainda não tenho conta";
-  $("#authMessage").textContent = "";
-}
-
 async function submitAuth(event) {
   event.preventDefault();
   await fsReady;

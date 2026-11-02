@@ -105,7 +105,6 @@ try { ["ritmo-portraits-v1", "ritmo-challenges-v1"].forEach((k) => localStorage.
 let fsDb = null;
 let fbAuth = null;
 let authUser = null;
-let authMode = "login";
 const ADMIN_EMAILS = new Set(["raquelsantos527@gmail.com"]);
 const AUTH_LOCAL_UID_KEY = "ritmo-active-user-v1";
 const LEGACY_STATE_KEY = "ritmo-legacy-local-backup-v1";
@@ -125,11 +124,6 @@ let studiesHydrated = false;
 let beautyHydrated = false;
 let studyLibHydrated = false;
 let vaultHydrated = false;
-
-// Documento de marcadores da conta (não guarda dados do usuário, só sinalizações
-// como "a limpeza inicial desta conta já foi feita"). Fica na nuvem para valer
-// para a conta inteira, e não por navegador.
-const ACCOUNT_FLAGS_ROW_ID = 9;
 
 // Assinatura do último conteúdo que NÓS gravamos em cada documento, usada para
 // reconhecer e ignorar o "eco" da própria escrita quando ele volta pelo listener

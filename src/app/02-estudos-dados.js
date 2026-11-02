@@ -411,14 +411,6 @@ function syncStudiesToCloud() {
   fsSet(STUDIES_ROW_ID, studiesState).catch((error) => console.error("Studies sync error:", error));
 }
 
-function pullStudiesFromCloud() {
-  if (!fsDb) return;
-  fsPullForApply(STUDIES_ROW_ID).then((data) => {
-    if (data) applyStudiesRemote(data);
-    studiesHydrated = true;
-  }).catch((error) => console.warn("Studies pull error:", error));
-}
-
 function applyStudiesRemote(data) {
   studiesHydrated = true;
   if (!data || !Array.isArray(data.tasks)) return;

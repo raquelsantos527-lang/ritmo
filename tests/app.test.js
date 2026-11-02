@@ -900,24 +900,11 @@ test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns u
     [t1, ...late].forEach((t) => { t.stages.solidificacao.forEach((i) => { i.done = true; }); s.onStudyStageItemChanged(t); });
     assert.ok(late.every((t) => t.done && t.reviewTopicId), "com as questões feitas, o tema vai para as revisões");
 
-    // Cronograma mesclado antigo (3 dias por tema) passa para a fila ao abrir.
-    const t6 = content[6];
-    delete s.studiesState.schedule.flow;
-    t6.stages.reconhecimento.forEach((i) => { i.date = s.addDaysIso(t6.date, 2); });
-    s.setStudiesTab("schedule");
-    assert.equal(s.studiesState.schedule.flow, 1);
-    assert.equal(t6.stages.reconhecimento.length, 0, "o resumo sai");
-    assert.equal(s.normalizeStudySchedule(JSON.parse(JSON.stringify(s.studiesState.schedule))).flow, 1, "fica salvo");
+    // As marcas das migrações antigas continuam gravadas, para uma versão antiga
+    // do app em outro aparelho não repetir essas migrações.
+    const marks = s.normalizeStudySchedule(JSON.parse(JSON.stringify({ ...s.studiesState.schedule, flow: 0, flowFix: 0, doneSync: 0 })));
+    assert.deepEqual([marks.flow, marks.flowFix, marks.doneSync, marks.stageDates], [1, 1, 1, 1]);
 
-    // Tema começado antes da fila sai do cronograma e vai para as revisões.
-    const old = content[7];
-    old.stages.conhecimento.forEach((i) => { i.done = true; });
-    old.date = iso;
-    delete s.studiesState.schedule.flowFix;
-    s.setStudiesTab("schedule");
-    assert.ok(old.done && old.reviewTopicId, "foi para as revisões");
-    assert.ok(old.date < iso && !Array.from(s.scheduleDayBlocks(day0)).some((b) => b.taskId === old.id), "não aparece mais no dia");
-    assert.equal(s.studiesState.schedule.flowFix, 1);
     // Leitura marcada agora num tema de outro dia: o tema passa para hoje.
     const ahead = Array.from(s.flowQueue()).find((t) => t.date > iso);
     ahead.stages.conhecimento[0].done = true;
@@ -1917,14 +1904,6 @@ test("Cronograma e revisões: o ✓ do bloco marca a etapa e, com as 3 etapas, o
     stages.forEach((k) => assert.ok(t0.stages[k].every((i) => i.done), k + " feita pelo ✓"));
     assert.equal(t0.done, true);
     assert.ok(t0.reviewTopicId && s.studiesState.reviewTopics.some((r) => r.id === t0.reviewTopicId), "revisões criadas");
-
-    // ✓ marcados antes da correção (só no bloco) passam para as atividades uma vez.
-    stages.forEach((k) => { const d = dayOf(t1, k); s.studiesState.schedule.done[d] = [...(s.studiesState.schedule.done[d] || []), blockOf(t1, k)]; });
-    delete s.studiesState.schedule.doneSync;
-    assert.equal(s.scheduleSyncDoneStages(), 1);
-    assert.equal(t1.done, true);
-    assert.ok(t1.reviewTopicId, "tema antigo também foi para as revisões");
-    assert.equal(s.studiesState.schedule.doneSync, 1);
   } finally {
     app.close();
   }
