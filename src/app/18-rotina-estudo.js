@@ -22,7 +22,7 @@ function studyPieces() {
       if (!date) return;
       out.push({
         kind: "item", key: `i|${task.id}|${stage}|${index}`, task, stage, item, date,
-        slot: studyPieceSlotOk(item.slot, date) ? item.slot : "", time: item.time || "",
+        slot: studyPieceSlotOk(item.slot, date) ? item.slot : "", time: item.time || "", order: item.order,
         done: item.done, title: item.text, sub: `${task.title} · ${studyStageTitle(stage)}`
       });
     }));
@@ -35,7 +35,7 @@ function studyPieces() {
     const date = overdue || doneToday ? now : review.dueDate;
     out.push({
       kind: "review", key: `r|${topic.id}|${stageIndex}`, topic, review, stageIndex, date,
-      slot: studyPieceSlotOk(review.slot, date) ? review.slot : "", time: review.time || "",
+      slot: studyPieceSlotOk(review.slot, date) ? review.slot : "", time: review.time || "", order: review.order,
       done: review.done, title: `${review.stage} · ${topic.title}`, sub: overdue ? "Revisão atrasada" : "Revisão", overdue
     });
   }));
@@ -49,9 +49,11 @@ function findStudyPiece(key) {
 }
 
 // Tarefas e pedaços de estudo juntos num bloco: concluídos no fim, depois a
-// ordem arrastada das tarefas, depois pelo horário.
+// ordem arrastada (tarefa: `routineOrder`; item/revisão: `order`), depois pelo
+// horário.
 function routineMixedSort(a, b) {
-  const pos = (e) => (e.task && Number.isFinite(e.task.routineOrder) ? e.task.routineOrder : Infinity);
+  const order = (e) => (e.task ? e.task.routineOrder : e.piece.order);
+  const pos = (e) => (Number.isFinite(order(e)) ? order(e) : Infinity);
   const time = (e) => (e.task ? e.task.time : e.piece.time) || "99:99";
   const done = (e) => Number(e.task ? e.task.done : e.piece.done);
   return done(a) - done(b) || (pos(a) - pos(b) || 0) || time(a).localeCompare(time(b));
@@ -65,6 +67,41 @@ function studyPieceMoveHtml(p, blocks) {
   if (p.slot) options.push({ id: "", label: "Estudo", name: "o quadro Estudo de hoje" });
   return `<div class="rt-chips sp-move">${options.map((o) =>
     `<button type="button" class="rt-${o.id || "livre"}" data-piece-move="${escapeHtml(p.key)}" data-piece-to="${o.id}" aria-label="Mover para ${escapeHtml(o.name)}">${escapeHtml(o.label)}</button>`).join("")}</div>`;
+}
+
+// ---- Ordem dentro do bloco (Hoje e Próximos dias) ----
+// Uma entrada é `{ task }` ou `{ piece }`; a referência ("t:id" / "p:chave")
+// serve para achá-la de novo depois de mudar o dia ou o bloco.
+function routineEntryRef(e) {
+  return e.task ? "t:" + e.task.id : "p:" + e.piece.key;
+}
+// Tudo o que está no bloco `slot` do dia `iso`, na ordem da tela. Em Hoje,
+// "livre" é Para encaixar (só tarefas: o estudo sem bloco fica no quadro dele);
+// nos Próximos dias é Qualquer hora.
+function routineEntriesIn(iso, slot) {
+  const isToday = iso === today();
+  const dayTasks = tasks.filter((t) => (isToday ? isTodayTask(t) || routineDoneToday(t) : weekPlanTaskDay(t) === iso) && resolveTaskSlot(t, iso) === slot);
+  const pieces = studyPieces().filter((p) => p.date === iso && (p.slot || "livre") === slot && (isToday ? Boolean(p.slot) : !p.done));
+  return dayTasks.map((task) => ({ task })).concat(pieces.map((piece) => ({ piece }))).sort(routineMixedSort);
+}
+// Põe a entrada `ref` antes/depois de `targetRef` (sem alvo: no fim das que
+// faltam) e numera o bloco de novo. Devolve true se mexeu em algum estudo,
+// para quem chama gravar também os Estudos.
+function renumberRoutineEntries(iso, slot, ref, targetRef, after) {
+  const all = routineEntriesIn(iso, slot);
+  const dragged = all.find((e) => routineEntryRef(e) === ref);
+  if (!dragged) return false;
+  const scope = all.filter((e) => e !== dragged);
+  const target = targetRef ? scope.findIndex((e) => routineEntryRef(e) === targetRef) : -1;
+  const at = target >= 0 ? target + (after ? 1 : 0) : scope.filter((e) => !(e.task ? e.task.done : e.piece.done)).length;
+  scope.splice(at, 0, dragged);
+  let studies = false;
+  scope.forEach((e, i) => {
+    if (e.task) { e.task.routineOrder = i + 1; return; }
+    const holder = e.piece.kind === "item" ? e.piece.item : e.piece.review;
+    if (holder.order !== i + 1) { holder.order = i + 1; studies = true; }
+  });
+  return studies;
 }
 
 function studyPieceHtml(p, { compact = false, moveTo = null } = {}) {
@@ -233,18 +270,12 @@ function openPieceWhen(key) {
   backdrop.classList.remove("hidden");
 }
 
-// ---- Arrastar pedaços (Hoje e Próximos dias; mouse e toque) ----
-// Onde dá para soltar: blocos de Hoje, o quadro do estudo de Hoje (tira do
-// bloco) e os blocos/Qualquer hora dos Próximos dias.
+// ---- Arrastar pedaços em Hoje (mouse e toque) ----
+// Onde dá para soltar em Hoje: blocos e o quadro do estudo (tira do bloco).
+// Nos Próximos dias o arrastar é o do plano (initWeekPlan), que também muda a
+// ordem dentro do bloco.
 function studyPieceDropTarget(el) {
-  if (!el || !el.closest) return null;
-  if (weekPlanUsesLayout()) {
-    const zone = el.closest("[data-wp-zone]");
-    if (!zone || zone.dataset.wpZone === "tray") return null;
-    const [date, slot] = zone.dataset.wpZone.split("|");
-    return { el: zone, date, slot: slot === "livre" ? "" : slot };
-  }
-  if (!routineUsesLayout()) return null;
+  if (!el || !el.closest || !routineUsesLayout()) return null;
   const block = el.closest(".rt-block");
   if (block) return { el: block, date: today(), slot: block.dataset.block };
   const study = el.closest(".rt-study");
@@ -271,7 +302,7 @@ function initStudyPieces(list) {
   });
 
   list.addEventListener("dragstart", (event) => {
-    const row = active() && event.target.closest && event.target.closest("[data-piece]");
+    const row = routineUsesLayout() && event.target.closest && event.target.closest("[data-piece]");
     if (!row) return;
     dragKey = row.dataset.piece;
     row.classList.add("dragging");
@@ -304,7 +335,7 @@ function initStudyPieces(list) {
 
   let touch = null;
   list.addEventListener("touchstart", (event) => {
-    const row = active() && event.touches.length === 1 && event.target.closest("[data-piece]");
+    const row = routineUsesLayout() && event.touches.length === 1 && event.target.closest("[data-piece]");
     touch = row ? { row, key: row.dataset.piece, x: event.touches[0].clientX, y: event.touches[0].clientY, dragging: false, ghost: null, target: null } : null;
   }, { passive: true });
   list.addEventListener("touchmove", (event) => {

@@ -439,13 +439,15 @@ function defaultStudyStages() {
 }
 
 // Onde o item/revisão fica na rotina (ver 18-rotina-estudo.js): dia, bloco e
-// horário. Só entram quando preenchidos, para não mudar os itens antigos.
+// horário (e a posição no bloco). Só entram quando preenchidos, para não mudar os itens antigos.
 // Blocos: STUDY_PIECE_SLOTS, no topo do arquivo.
 function studyPieceWhen(src) {
   const out = {};
   if (src && /^\d{4}-\d{2}-\d{2}$/.test(String(src.date || ""))) out.date = src.date;
   if (src && STUDY_PIECE_SLOTS.includes(src.slot)) out.slot = src.slot;
   if (src && /^\d{2}:\d{2}$/.test(String(src.time || ""))) out.time = src.time;
+  // Posição no bloco, quando a pessoa arrastou (ver renumberRoutineEntries).
+  if (src && typeof src.order === "number" && Number.isFinite(src.order)) out.order = src.order;
   return out;
 }
 
@@ -10175,7 +10177,7 @@ function studyPieces() {
       if (!date) return;
       out.push({
         kind: "item", key: `i|${task.id}|${stage}|${index}`, task, stage, item, date,
-        slot: studyPieceSlotOk(item.slot, date) ? item.slot : "", time: item.time || "",
+        slot: studyPieceSlotOk(item.slot, date) ? item.slot : "", time: item.time || "", order: item.order,
         done: item.done, title: item.text, sub: `${task.title} · ${studyStageTitle(stage)}`
       });
     }));
@@ -10188,7 +10190,7 @@ function studyPieces() {
     const date = overdue || doneToday ? now : review.dueDate;
     out.push({
       kind: "review", key: `r|${topic.id}|${stageIndex}`, topic, review, stageIndex, date,
-      slot: studyPieceSlotOk(review.slot, date) ? review.slot : "", time: review.time || "",
+      slot: studyPieceSlotOk(review.slot, date) ? review.slot : "", time: review.time || "", order: review.order,
       done: review.done, title: `${review.stage} · ${topic.title}`, sub: overdue ? "Revisão atrasada" : "Revisão", overdue
     });
   }));
@@ -10202,9 +10204,11 @@ function findStudyPiece(key) {
 }
 
 // Tarefas e pedaços de estudo juntos num bloco: concluídos no fim, depois a
-// ordem arrastada das tarefas, depois pelo horário.
+// ordem arrastada (tarefa: `routineOrder`; item/revisão: `order`), depois pelo
+// horário.
 function routineMixedSort(a, b) {
-  const pos = (e) => (e.task && Number.isFinite(e.task.routineOrder) ? e.task.routineOrder : Infinity);
+  const order = (e) => (e.task ? e.task.routineOrder : e.piece.order);
+  const pos = (e) => (Number.isFinite(order(e)) ? order(e) : Infinity);
   const time = (e) => (e.task ? e.task.time : e.piece.time) || "99:99";
   const done = (e) => Number(e.task ? e.task.done : e.piece.done);
   return done(a) - done(b) || (pos(a) - pos(b) || 0) || time(a).localeCompare(time(b));
@@ -10218,6 +10222,41 @@ function studyPieceMoveHtml(p, blocks) {
   if (p.slot) options.push({ id: "", label: "Estudo", name: "o quadro Estudo de hoje" });
   return `<div class="rt-chips sp-move">${options.map((o) =>
     `<button type="button" class="rt-${o.id || "livre"}" data-piece-move="${escapeHtml(p.key)}" data-piece-to="${o.id}" aria-label="Mover para ${escapeHtml(o.name)}">${escapeHtml(o.label)}</button>`).join("")}</div>`;
+}
+
+// ---- Ordem dentro do bloco (Hoje e Próximos dias) ----
+// Uma entrada é `{ task }` ou `{ piece }`; a referência ("t:id" / "p:chave")
+// serve para achá-la de novo depois de mudar o dia ou o bloco.
+function routineEntryRef(e) {
+  return e.task ? "t:" + e.task.id : "p:" + e.piece.key;
+}
+// Tudo o que está no bloco `slot` do dia `iso`, na ordem da tela. Em Hoje,
+// "livre" é Para encaixar (só tarefas: o estudo sem bloco fica no quadro dele);
+// nos Próximos dias é Qualquer hora.
+function routineEntriesIn(iso, slot) {
+  const isToday = iso === today();
+  const dayTasks = tasks.filter((t) => (isToday ? isTodayTask(t) || routineDoneToday(t) : weekPlanTaskDay(t) === iso) && resolveTaskSlot(t, iso) === slot);
+  const pieces = studyPieces().filter((p) => p.date === iso && (p.slot || "livre") === slot && (isToday ? Boolean(p.slot) : !p.done));
+  return dayTasks.map((task) => ({ task })).concat(pieces.map((piece) => ({ piece }))).sort(routineMixedSort);
+}
+// Põe a entrada `ref` antes/depois de `targetRef` (sem alvo: no fim das que
+// faltam) e numera o bloco de novo. Devolve true se mexeu em algum estudo,
+// para quem chama gravar também os Estudos.
+function renumberRoutineEntries(iso, slot, ref, targetRef, after) {
+  const all = routineEntriesIn(iso, slot);
+  const dragged = all.find((e) => routineEntryRef(e) === ref);
+  if (!dragged) return false;
+  const scope = all.filter((e) => e !== dragged);
+  const target = targetRef ? scope.findIndex((e) => routineEntryRef(e) === targetRef) : -1;
+  const at = target >= 0 ? target + (after ? 1 : 0) : scope.filter((e) => !(e.task ? e.task.done : e.piece.done)).length;
+  scope.splice(at, 0, dragged);
+  let studies = false;
+  scope.forEach((e, i) => {
+    if (e.task) { e.task.routineOrder = i + 1; return; }
+    const holder = e.piece.kind === "item" ? e.piece.item : e.piece.review;
+    if (holder.order !== i + 1) { holder.order = i + 1; studies = true; }
+  });
+  return studies;
 }
 
 function studyPieceHtml(p, { compact = false, moveTo = null } = {}) {
@@ -10386,18 +10425,12 @@ function openPieceWhen(key) {
   backdrop.classList.remove("hidden");
 }
 
-// ---- Arrastar pedaços (Hoje e Próximos dias; mouse e toque) ----
-// Onde dá para soltar: blocos de Hoje, o quadro do estudo de Hoje (tira do
-// bloco) e os blocos/Qualquer hora dos Próximos dias.
+// ---- Arrastar pedaços em Hoje (mouse e toque) ----
+// Onde dá para soltar em Hoje: blocos e o quadro do estudo (tira do bloco).
+// Nos Próximos dias o arrastar é o do plano (initWeekPlan), que também muda a
+// ordem dentro do bloco.
 function studyPieceDropTarget(el) {
-  if (!el || !el.closest) return null;
-  if (weekPlanUsesLayout()) {
-    const zone = el.closest("[data-wp-zone]");
-    if (!zone || zone.dataset.wpZone === "tray") return null;
-    const [date, slot] = zone.dataset.wpZone.split("|");
-    return { el: zone, date, slot: slot === "livre" ? "" : slot };
-  }
-  if (!routineUsesLayout()) return null;
+  if (!el || !el.closest || !routineUsesLayout()) return null;
   const block = el.closest(".rt-block");
   if (block) return { el: block, date: today(), slot: block.dataset.block };
   const study = el.closest(".rt-study");
@@ -10424,7 +10457,7 @@ function initStudyPieces(list) {
   });
 
   list.addEventListener("dragstart", (event) => {
-    const row = active() && event.target.closest && event.target.closest("[data-piece]");
+    const row = routineUsesLayout() && event.target.closest && event.target.closest("[data-piece]");
     if (!row) return;
     dragKey = row.dataset.piece;
     row.classList.add("dragging");
@@ -10457,7 +10490,7 @@ function initStudyPieces(list) {
 
   let touch = null;
   list.addEventListener("touchstart", (event) => {
-    const row = active() && event.touches.length === 1 && event.target.closest("[data-piece]");
+    const row = routineUsesLayout() && event.touches.length === 1 && event.target.closest("[data-piece]");
     touch = row ? { row, key: row.dataset.piece, x: event.touches[0].clientX, y: event.touches[0].clientY, dragging: false, ghost: null, target: null } : null;
   }, { passive: true });
   list.addEventListener("touchmove", (event) => {
@@ -10716,7 +10749,8 @@ function routineLoosePanel(list, blocks) {
 // ---- Arrastar para mudar a ordem ----
 // Tarefa solta sobre outra tarefa: entra antes/depois dela (no bloco dela, se
 // vier de outro). Solta no espaço vazio de um bloco (ou em Para encaixar): vai
-// para o fim dele. A ordem fica em `routineOrder`, numerada de novo no bloco.
+// para o fim dele. A ordem fica em `routineOrder`, numerada de novo no bloco
+// junto com o estudo marcado nele (ver renumberRoutineEntries).
 function reorderRoutineTask(draggedId, targetId, after, toSlot) {
   const iso = today();
   const dragged = tasks.find((t) => t.id === draggedId);
@@ -10726,13 +10760,9 @@ function reorderRoutineTask(draggedId, targetId, after, toSlot) {
   if (!slot) return;
   const moved = resolveTaskSlot(dragged, iso) !== slot;
   if (moved) dragged.slot = slot;
-  const scope = tasks
-    .filter((t) => t !== dragged && (isTodayTask(t) || routineDoneToday(t)) && resolveTaskSlot(t, iso) === slot)
-    .sort(routineTaskSort);
-  const at = target ? scope.indexOf(target) + (after ? 1 : 0) : scope.filter((t) => !t.done).length;
-  scope.splice(at, 0, dragged);
-  scope.forEach((t, i) => { t.routineOrder = i + 1; });
+  const studies = renumberRoutineEntries(iso, slot, "t:" + draggedId, target ? "t:" + targetId : null, after);
   save();
+  if (studies) saveStudies();
   render();
   if (moved) {
     const block = routineBlocksFor(iso).find((b) => b.id === slot);
@@ -10987,6 +11017,7 @@ function initTaskSlotPicker() {
 // beleza e o estudo/revisões. Em cima, o termômetro de cada dia e a bandeja
 // "Para planejar" (tarefas sem data e atrasadas). Arrastar uma tarefa para um
 // bloco de um dia grava a data e o bloco; de volta para a bandeja, tira a data.
+// Soltar sobre outra tarefa (ou estudo) do bloco muda a ordem.
 const WEEK_PLAN_DAYS = 7;
 // Listas que só dizem "quando": ao ganhar uma data viram "Esta Semana" (a data
 // passa a mandar); as listas da pessoa (Trabalho, Casa…) ficam como estão.
@@ -11163,36 +11194,102 @@ function renderWeekPlan(container) {
 
 // Soltar a tarefa: num bloco de um dia (data + bloco) ou na bandeja (sem data).
 function planTaskTo(taskId, zone) {
-  const task = tasks.find((t) => t.id === taskId);
-  if (!task || !zone) return;
   if (zone === "tray") {
-    if (!task.date && !WEEK_PLAN_TIME_BUCKETS.includes(task.bucket)) return;
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task || (!task.date && !WEEK_PLAN_TIME_BUCKETS.includes(task.bucket))) return;
     task.date = "";
     task.slot = "";
+    task.routineOrder = undefined;
     if (WEEK_PLAN_TIME_BUCKETS.includes(task.bucket)) task.bucket = "Esta Semana";
     save();
     render();
     showToast(`"${task.title}" voltou para Para planejar`);
     return;
   }
-  const [iso, slot] = zone.split("|");
-  if (!iso || !slot) return;
-  task.date = iso;
-  if (WEEK_PLAN_TIME_BUCKETS.includes(task.bucket)) task.bucket = "Esta Semana";
-  // Guarda o bloco só quando a sugestão automática não daria o mesmo.
-  task.slot = "";
-  if (resolveTaskSlot(task, iso) !== slot) task.slot = slot;
-  task.routineOrder = undefined;
+  placeInWeekPlan("t:" + taskId, zone);
+}
+
+// Soltar no plano uma tarefa ou um pedaço de estudo (`ref` "t:id" / "p:chave")
+// no bloco `zone` ("dia|bloco"). Sobre outra entrada (`targetRef`), entra
+// antes/depois dela; no espaço vazio do bloco, vai para o fim. A ordem vale
+// para o bloco daquele dia e continua quando o dia vira Hoje.
+function placeInWeekPlan(ref, zone, targetRef = null, after = false) {
+  const [iso, slot] = String(zone || "").split("|");
+  if (!iso || !slot || ref === targetRef) return;
+  let title = "";
+  let moved = false;
+  let studies = false;
+  if (ref.startsWith("t:")) {
+    const task = tasks.find((t) => t.id === ref.slice(2));
+    if (!task) return;
+    title = task.title;
+    moved = weekPlanTaskDay(task) !== iso || resolveTaskSlot(task, iso) !== slot;
+    if (moved) {
+      task.date = iso;
+      if (WEEK_PLAN_TIME_BUCKETS.includes(task.bucket)) task.bucket = "Esta Semana";
+      // Guarda o bloco só quando a sugestão automática não daria o mesmo.
+      task.slot = "";
+      if (resolveTaskSlot(task, iso) !== slot) task.slot = slot;
+    }
+  } else {
+    const p = findStudyPiece(ref.slice(2));
+    if (!p) return;
+    title = p.title;
+    moved = p.date !== iso || (p.slot || "livre") !== slot;
+    if (moved) {
+      const holder = p.kind === "item" ? p.item : p.review;
+      if (p.kind === "review") holder.dueDate = iso;
+      else if (iso === p.task.date) delete holder.date;
+      else holder.date = iso;
+      if (slot === "livre") delete holder.slot; else holder.slot = slot;
+      studies = true;
+    }
+  }
+  if (!moved && !targetRef) return;
+  if (renumberRoutineEntries(iso, slot, ref, targetRef, after)) studies = true;
   save();
+  if (studies) saveStudies();
   render();
-  const block = routineBlocksFor(iso).find((b) => b.id === slot);
-  showToast(`"${task.title}" → ${weekPlanDayName(iso)}, ${block ? block.short : "qualquer hora"}`);
+  if (moved) {
+    const block = routineBlocksFor(iso).find((b) => b.id === slot);
+    showToast(`"${title}" → ${weekPlanDayName(iso)}, ${block ? block.short : "qualquer hora"}`);
+  }
 }
 
 function initWeekPlan(list) {
-  let dragId = null;
+  // O que está sendo arrastado: "t:id" (tarefa) ou "p:chave" (estudo).
+  let dragRef = null;
+  const ROW = "[data-wp-task], [data-piece]";
+  const rowRef = (row) => (row.dataset.wpTask ? "t:" + row.dataset.wpTask : "p:" + row.dataset.piece);
   const zoneOf = (el) => (el && el.closest ? el.closest("[data-wp-zone]") : null);
-  const clearMarks = () => $$(".wp-drop").forEach((n) => n.classList.remove("wp-drop"));
+  const clearMarks = () => {
+    $$(".wp-drop").forEach((n) => n.classList.remove("wp-drop"));
+    $$(".wp .drop-before, .wp .drop-after").forEach((n) => n.classList.remove("drop-before", "drop-after"));
+  };
+  // Onde a entrada cairia: o bloco (ou a bandeja, só para tarefas) e, sobre
+  // outra entrada do bloco, antes ou depois dela (pela metade da linha).
+  const dropAt = (el, clientY, ref) => {
+    const zone = zoneOf(el);
+    if (!zone) return null;
+    const tray = zone.dataset.wpZone === "tray";
+    if (tray && !ref.startsWith("t:")) return null;
+    const row = !tray && el.closest(ROW);
+    if (!row || rowRef(row) === ref) return { zone, row: null, after: false };
+    const rect = row.getBoundingClientRect();
+    return { zone, row, after: clientY - rect.top > rect.height / 2 };
+  };
+  const mark = (d) => {
+    clearMarks();
+    if (!d) return;
+    d.zone.classList.add("wp-drop");
+    if (d.row) d.row.classList.add(d.after ? "drop-after" : "drop-before");
+  };
+  const commit = (ref, d) => {
+    if (!d) return;
+    const zone = d.zone.dataset.wpZone;
+    if (zone === "tray") planTaskTo(ref.slice(2), "tray");
+    else placeInWeekPlan(ref, zone, d.row ? rowRef(d.row) : null, d.after);
+  };
 
   list.addEventListener("click", (event) => {
     if (!weekPlanUsesLayout()) return;
@@ -11209,42 +11306,42 @@ function initWeekPlan(list) {
   });
 
   list.addEventListener("dragstart", (event) => {
-    const row = event.target.closest && event.target.closest("[data-wp-task]");
+    const row = event.target.closest && event.target.closest(ROW);
     if (!row || !weekPlanUsesLayout()) return;
-    dragId = row.dataset.wpTask;
+    dragRef = rowRef(row);
     row.classList.add("dragging");
-    event.dataTransfer.setData("application/x-ritmo-plan", dragId);
+    event.dataTransfer.setData("application/x-ritmo-plan", dragRef);
     event.dataTransfer.effectAllowed = "move";
   });
   list.addEventListener("dragover", (event) => {
-    if (!dragId) return;
-    const zone = zoneOf(event.target);
-    if (!zone) return;
+    if (!dragRef) return;
+    const d = dropAt(event.target, event.clientY, dragRef);
+    if (!d) { clearMarks(); return; }
     event.preventDefault();
     event.dataTransfer.dropEffect = "move";
-    if (!zone.classList.contains("wp-drop")) { clearMarks(); zone.classList.add("wp-drop"); }
+    mark(d);
   });
   list.addEventListener("drop", (event) => {
-    if (!dragId) return;
-    const zone = zoneOf(event.target);
+    if (!dragRef) return;
+    const d = dropAt(event.target, event.clientY, dragRef);
+    const ref = dragRef;
+    dragRef = null;
     clearMarks();
-    if (!zone) return;
+    if (!d) return;
     event.preventDefault();
-    const id = dragId;
-    dragId = null;
-    planTaskTo(id, zone.dataset.wpZone);
+    commit(ref, d);
   });
   list.addEventListener("dragend", () => {
-    $$(".wp-task.dragging").forEach((n) => n.classList.remove("dragging"));
-    dragId = null;
+    $$(".wp .dragging").forEach((n) => n.classList.remove("dragging"));
+    dragRef = null;
     clearMarks();
   });
 
   // Toque (celular/tablet).
   let touch = null;
   list.addEventListener("touchstart", (event) => {
-    const row = weekPlanUsesLayout() && event.touches.length === 1 && event.target.closest("[data-wp-task]");
-    touch = row ? { row, id: row.dataset.wpTask, x: event.touches[0].clientX, y: event.touches[0].clientY, dragging: false, ghost: null, zone: null } : null;
+    const row = weekPlanUsesLayout() && event.touches.length === 1 && event.target.closest(ROW);
+    touch = row ? { row, ref: rowRef(row), x: event.touches[0].clientX, y: event.touches[0].clientY, dragging: false, ghost: null, drop: null } : null;
   }, { passive: true });
   list.addEventListener("touchmove", (event) => {
     if (!touch || event.touches.length !== 1) return;
@@ -11255,15 +11352,15 @@ function initWeekPlan(list) {
       touch.row.classList.add("dragging");
       touch.ghost = document.createElement("div");
       touch.ghost.className = "touch-drag-ghost";
-      touch.ghost.textContent = touch.row.querySelector(".wp-name")?.textContent || "";
+      touch.ghost.textContent = (touch.row.querySelector(".wp-name, .sp-title") || touch.row).textContent.trim();
       document.body.appendChild(touch.ghost);
     }
     touch.ghost.style.left = p.clientX + "px";
     touch.ghost.style.top = p.clientY + "px";
-    const zone = zoneOf(document.elementFromPoint(p.clientX, p.clientY));
-    if (zone !== touch.zone) { clearMarks(); zone?.classList.add("wp-drop"); touch.zone = zone; }
+    touch.drop = dropAt(document.elementFromPoint(p.clientX, p.clientY), p.clientY, touch.ref);
+    mark(touch.drop);
   }, { passive: true });
-  const endTouch = (commit) => {
+  const endTouch = (ok) => {
     if (!touch) return;
     const t = touch;
     touch = null;
@@ -11271,7 +11368,7 @@ function initWeekPlan(list) {
     t.row.classList.remove("dragging");
     t.ghost?.remove();
     clearMarks();
-    if (commit && t.zone) planTaskTo(t.id, t.zone.dataset.wpZone);
+    if (ok) commit(t.ref, t.drop);
   };
   list.addEventListener("touchend", () => endTouch(true));
   list.addEventListener("touchcancel", () => endTouch(false));

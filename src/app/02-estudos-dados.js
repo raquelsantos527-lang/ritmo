@@ -169,13 +169,15 @@ function defaultStudyStages() {
 }
 
 // Onde o item/revisão fica na rotina (ver 18-rotina-estudo.js): dia, bloco e
-// horário. Só entram quando preenchidos, para não mudar os itens antigos.
+// horário (e a posição no bloco). Só entram quando preenchidos, para não mudar os itens antigos.
 // Blocos: STUDY_PIECE_SLOTS, no topo do arquivo.
 function studyPieceWhen(src) {
   const out = {};
   if (src && /^\d{4}-\d{2}-\d{2}$/.test(String(src.date || ""))) out.date = src.date;
   if (src && STUDY_PIECE_SLOTS.includes(src.slot)) out.slot = src.slot;
   if (src && /^\d{2}:\d{2}$/.test(String(src.time || ""))) out.time = src.time;
+  // Posição no bloco, quando a pessoa arrastou (ver renumberRoutineEntries).
+  if (src && typeof src.order === "number" && Number.isFinite(src.order)) out.order = src.order;
   return out;
 }
 

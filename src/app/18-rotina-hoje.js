@@ -223,7 +223,8 @@ function routineLoosePanel(list, blocks) {
 // ---- Arrastar para mudar a ordem ----
 // Tarefa solta sobre outra tarefa: entra antes/depois dela (no bloco dela, se
 // vier de outro). Solta no espaço vazio de um bloco (ou em Para encaixar): vai
-// para o fim dele. A ordem fica em `routineOrder`, numerada de novo no bloco.
+// para o fim dele. A ordem fica em `routineOrder`, numerada de novo no bloco
+// junto com o estudo marcado nele (ver renumberRoutineEntries).
 function reorderRoutineTask(draggedId, targetId, after, toSlot) {
   const iso = today();
   const dragged = tasks.find((t) => t.id === draggedId);
@@ -233,13 +234,9 @@ function reorderRoutineTask(draggedId, targetId, after, toSlot) {
   if (!slot) return;
   const moved = resolveTaskSlot(dragged, iso) !== slot;
   if (moved) dragged.slot = slot;
-  const scope = tasks
-    .filter((t) => t !== dragged && (isTodayTask(t) || routineDoneToday(t)) && resolveTaskSlot(t, iso) === slot)
-    .sort(routineTaskSort);
-  const at = target ? scope.indexOf(target) + (after ? 1 : 0) : scope.filter((t) => !t.done).length;
-  scope.splice(at, 0, dragged);
-  scope.forEach((t, i) => { t.routineOrder = i + 1; });
+  const studies = renumberRoutineEntries(iso, slot, "t:" + draggedId, target ? "t:" + targetId : null, after);
   save();
+  if (studies) saveStudies();
   render();
   if (moved) {
     const block = routineBlocksFor(iso).find((b) => b.id === slot);

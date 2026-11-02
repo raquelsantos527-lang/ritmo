@@ -1878,6 +1878,9 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .wp-name { flex: 1 1 auto; min-width: 0; text-align: left; font: 500 13px "DM Sans", sans-serif; color: var(--ink); background: none; border: 0; padding: 0; cursor: pointer; overflow-wrap: anywhere; }
 .wp-check:focus-visible, .wp-name:focus-visible, .wp-filters button:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; border-radius: 6px; }
 .wp-drop { outline: 2px dashed var(--rt, var(--purple)); outline-offset: 1px; background: color-mix(in srgb, var(--rt, var(--purple)) 12%, #fff); }
+/* Soltar sobre outra entrada do bloco: a linha mostra onde ela entra. */
+.wp .drop-before { box-shadow: 0 -3px 0 0 var(--rt, var(--purple)); }
+.wp .drop-after { box-shadow: 0 3px 0 0 var(--rt, var(--purple)); }
 .wp-tray-count { font: 700 12px "DM Sans", sans-serif; color: var(--purple-dark); background: var(--lavender); border-radius: 99px; padding: 2px 8px; }
 /* Dia mais enxuto: "+" no cabeçalho, bloco vazio numa linha, repetidas numa linha. */
 .wp-day-head { align-items: center; }
