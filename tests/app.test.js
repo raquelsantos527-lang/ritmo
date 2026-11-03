@@ -1572,6 +1572,24 @@ test("Recomeçar Estudos do zero: confirma duas vezes e apaga assuntos, julgados
   }
 });
 
+test("Finanças: metas antigas (texto) viram metas com id estável e o resto do investimento é preservado", async () => {
+  const app = await loadApp();
+  try {
+    const s = app.state;
+    const raw = { months: [{ key: "2026-01", fixed: [], variable: [] }], investments: { emergency: { id: "emergency", saved: 100, target: 600, monthly: 50 }, reserves: [{ id: "r1", name: "Viagem" }], goals: ["Trocar o notebook", "", "Viagem"] } };
+    const a = s.normalizeFinance(structuredClone(raw));
+    const b = s.normalizeFinance(structuredClone(raw));
+    assert.deepEqual(a.investments.goals.map((g) => g.title), ["Trocar o notebook", "Viagem"]);
+    assert.deepEqual(a.investments.goals.map((g) => g.id), b.investments.goals.map((g) => g.id));
+    assert.equal(a.investments.emergency.saved, 100);
+    assert.equal(a.investments.emergency.contributions.length, 0);
+    assert.equal(a.investments.challenge.id, "challenge");
+    assert.equal(s.normalizeFinance(a).investments.goals[0].id, a.investments.goals[0].id);
+  } finally {
+    app.close();
+  }
+});
+
 test("Fechar o dia: lista o pendente de hoje (tarefas, estudo, revisões) e manda para amanhã, outro dia ou sem data", async () => {
   const app = await loadApp();
   try {
@@ -1620,6 +1638,36 @@ test("Fechar o dia: lista o pendente de hoje (tarefas, estudo, revisões) e mand
     assert.match(doc.querySelector("#closeDaySummary").textContent, /Nada pendente/);
     assert.equal(s.tasks.find((t) => t.id === "e").date, isoOffset(5), "o que é de outro dia não mexe");
     assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Finanças: projeção do investimento (ritmo atual, prazo e rendimento)", async () => {
+  const app = await loadApp();
+  try {
+    const s = app.state;
+    const now = "2026-11";
+    // Sem rendimento: faltam 900, 100/mês, aporte deste mês ainda não feito -> 9 aportes, chega em jul/2027.
+    let p = s.investmentProjection({ target: 1000, saved: 100, monthly: 100, rate: 0, deadline: "", contributions: [] }, now);
+    assert.equal(p.monthsToTarget, 9);
+    assert.equal(p.reachKey, "2027-07");
+    assert.equal(p.status, "projected");
+    // Com aporte já feito no mês, a próxima parcela é no mês seguinte.
+    p = s.investmentProjection({ target: 1000, saved: 100, monthly: 100, rate: 0, deadline: "", contributions: [{ date: "2026-11-02", kind: "in", value: 100 }] }, now);
+    assert.equal(p.reachKey, "2027-08");
+    // Prazo: até fev/2027 são 4 aportes (nov, dez, jan, fev) -> 225/mês; 100 não basta.
+    p = s.investmentProjection({ target: 1000, saved: 100, monthly: 100, rate: 0, deadline: "2027-02", contributions: [] }, now);
+    assert.equal(p.requiredMonthly, 225);
+    assert.equal(p.status, "behind");
+    p = s.investmentProjection({ target: 1000, saved: 100, monthly: 250, rate: 0, deadline: "2027-02", contributions: [] }, now);
+    assert.equal(p.status, "on-track");
+    // Rendimento reduz o aporte necessário.
+    const withRate = s.investmentProjection({ target: 10000, saved: 5000, monthly: 0, rate: 12, deadline: "2027-10", contributions: [] }, now);
+    const noRate = s.investmentProjection({ target: 10000, saved: 5000, monthly: 0, rate: 0, deadline: "2027-10", contributions: [] }, now);
+    assert.ok(withRate.requiredMonthly < noRate.requiredMonthly);
+    assert.equal(s.investmentProjection({ target: 500, saved: 600, monthly: 0, contributions: [] }, now).status, "reached");
+    assert.equal(s.investmentProjection({ target: 500, saved: 100, monthly: 0, deadline: "2026-01", contributions: [] }, now).status, "overdue");
   } finally {
     app.close();
   }
@@ -1685,9 +1733,9 @@ test("Finanças: valores digitados não são arredondados (ponto ou vírgula, ga
     const field = app.document.querySelector("#investGrid .invest-num");
     assert.equal(field.type, "text");
     field.value = "1.250,75";
-    field.dispatchEvent(new app.window.Event("input"));
+    field.dispatchEvent(new app.window.Event("input", { bubbles: true }));
     assert.equal(s.financeState.investments.emergency.saved, 1250.75);
-    field.dispatchEvent(new app.window.Event("blur"));
+    field.dispatchEvent(new app.window.FocusEvent("focusout", { bubbles: true }));
     assert.equal(field.value, "1.250,75");
   } finally {
     app.close();
@@ -2301,6 +2349,89 @@ test("Cronograma equilibrado: a fila alterna AGU e ANPD e, ao refazer, o dia de 
     const next = queue().filter((t) => t.date > iso).slice(0, 10).map(kind);
     assert.ok(next.filter((k) => k === "ANPD").length >= 3, "a ANPD aparece logo nos próximos dias");
     assert.equal(s.normalizeStudySchedule(JSON.parse(JSON.stringify(sched))).balance, 1, "fica salvo");
+  } finally {
+    app.close();
+  }
+});
+
+test("Finanças: aporte soma ao investimento, conta no mês e pode virar gasto fixo; metas usam o investimento ligado", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    app.document.querySelector('.nav-item[data-view="finance"]').click();
+    const s = app.state;
+    const doc = app.document;
+    const month = s.financeActiveMonth();
+    month.income = 5000;
+    const inv = s.financeState.investments;
+    Object.assign(inv.emergency, { saved: 1000, target: 6000, monthly: 500 });
+    inv.goals = [{ id: "g1", title: "Reserva completa", value: 0, saved: 0, deadline: s.addMonthsToKey(s.currentMonthKey(), 9), investmentId: "emergency", done: false, doneAt: "", createdAt: 1 }];
+    s.renderInvestments();
+    assert.ok(doc.querySelector('[data-inv-card="emergency"]'));
+    assert.match(doc.querySelector("#investSummary").textContent, /Falta guardar este mês/);
+
+    s.openInvestContribModal(inv.emergency);
+    const f = doc.querySelector("#investContribForm");
+    f.elements.namedItem("value").value = "500,00";
+    f.elements.namedItem("fixed").checked = true;
+    f.dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+    assert.equal(inv.emergency.saved, 1500);
+    assert.equal(inv.emergency.contributions.length, 1);
+    assert.ok(month.fixed.some((e) => e.name === "Investimento · Reserva de emergência" && e.value === 500 && e.paid));
+    const summary = s.investmentsSummary();
+    assert.equal(summary.savedThisMonth, 500);
+    assert.equal(Math.round(summary.savingsRate * 100), 10);
+    assert.equal(summary.pendingThisMonth.length, 0);
+
+    const g = s.goalStatus(inv.goals[0]);
+    assert.equal(g.current, 1500);
+    assert.equal(g.target, 6000);
+    assert.equal(g.progress, 25);
+    assert.equal(g.perMonth, 450);
+    assert.match(doc.querySelector("#goalsCard").textContent, /Reserva completa/);
+
+    // Marcar como conquistada.
+    const box = doc.querySelector('[data-goal-done="g1"]');
+    box.checked = true;
+    box.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    assert.equal(inv.goals[0].done, true);
+    assert.match(doc.querySelector("#goalsCard").textContent, /Conquistadas \(1\)/);
+  } finally {
+    app.close();
+  }
+});
+
+test("Finanças: cada investimento mostra banco e tipo, e o resumo diz quanto há em cada banco", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    app.document.querySelector('.nav-item[data-view="finance"]').click();
+    const s = app.state;
+    const doc = app.document;
+    const inv = s.financeState.investments;
+    Object.assign(inv.emergency, { saved: 3000, institution: "Nubank", modality: "Conta remunerada" });
+    Object.assign(inv.challenge, { saved: 500, institution: "Itaú", modality: "CDB" });
+    inv.reserves = [s.normalizeFinance({ months: [], investments: { reserves: [{ id: "v", name: "Viagem", saved: 1000, institution: "nubank" }] } }).investments.reserves[0]];
+    s.renderInvestments();
+    const card = (id) => doc.querySelector(`[data-inv-card="${id}"]`);
+    assert.match(card("emergency").querySelector(".invest-where").textContent, /Nubank · Caixinha \/ conta que rende/, "nome antigo do tipo aparece com o nome novo");
+    assert.match(card("challenge").textContent, /Itaú · CDB/);
+    const summary = doc.querySelector("#investSummary").textContent;
+    assert.match(summary, /Onde está:\s*Nubank R\$\s*4\.000,00 · Itaú R\$\s*500,00/);
+    assert.doesNotMatch(summary, /aporte/i);
+
+    // Sem banco: o cartão oferece informar, e os detalhes abrem com o tipo antigo selecionado.
+    inv.challenge.institution = ""; inv.challenge.modality = "";
+    s.renderInvestments();
+    card("challenge").querySelector(".invest-where.missing").click();
+    assert.ok(!doc.querySelector("#investmentDetailsBackdrop").classList.contains("hidden"));
+    doc.querySelector("#investmentInstitutionInput").value = "Inter";
+    doc.querySelector("#investmentModalityInput").value = "Tesouro Direto";
+    doc.querySelector("#investmentDetailsForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+    assert.equal(inv.challenge.institution, "Inter");
+    assert.equal(inv.challenge.modality, "Tesouro Direto");
+    assert.match(card("challenge").textContent, /Inter · Tesouro Direto/);
+    assert.deepEqual(app.errors, []);
   } finally {
     app.close();
   }

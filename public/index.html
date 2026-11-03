@@ -299,10 +299,17 @@
 
           <div class="debts-card" id="debtsCard"></div>
 
-          <div class="investments-card">
-            <div class="sheet-head"><h3>Investimentos &amp; Metas</h3></div>
+          <div class="investments-card" id="investmentsCard">
+            <div class="sheet-head">
+              <h3>Investimentos</h3>
+              <button type="button" class="add-row-btn" data-inv-new>+ Investimento</button>
+            </div>
+            <div class="invest-summary" id="investSummary"></div>
             <div class="invest-grid" id="investGrid"></div>
+            <div class="invest-hidden" id="investHidden"></div>
           </div>
+
+          <div class="investments-card goals-card" id="goalsCard"></div>
 
           <div class="archive-card">
             <div class="sheet-head"><h3>Meses anteriores (arquivados)</h3></div>
@@ -1133,41 +1140,126 @@
     <div class="modal-backdrop hidden" id="investmentDetailsBackdrop">
       <section class="task-modal investment-details-modal" role="dialog" aria-modal="true" aria-labelledby="investmentDetailsTitle">
         <div class="modal-header">
-          <h2 id="investmentDetailsTitle">Detalhes do investimento</h2>
-          <button class="icon-button" id="closeInvestmentDetailsBtn" aria-label="Fechar">×</button>
+          <div><p class="debt-pay-eyebrow" id="investmentDetailsEyebrow">Investimento</p><h2 id="investmentDetailsTitle">Detalhes do investimento</h2></div>
+          <button class="icon-button" type="button" id="closeInvestmentDetailsBtn" aria-label="Fechar">×</button>
         </div>
         <form id="investmentDetailsForm">
-          <label for="investmentInstitutionInput">Instituição / plataforma
-            <input id="investmentInstitutionInput" maxlength="100" placeholder="Ex.: Itaú, NuInvest, XP" />
+          <label for="investmentNameInput">Para que é esse dinheiro?
+            <input id="investmentNameInput" maxlength="120" required placeholder="Ex.: Viagem, Troca do carro, Reserva de emergência" />
           </label>
           <div class="form-grid">
-            <label for="investmentModalityInput">Modalidade
+            <label for="investmentInstitutionInput">Em qual banco está?
+              <input id="investmentInstitutionInput" maxlength="100" list="investmentBankList" placeholder="Ex.: Itaú, Nubank, Inter" />
+              <datalist id="investmentBankList">
+                <option value="Itaú"></option><option value="Nubank"></option><option value="Inter"></option><option value="Banco do Brasil"></option><option value="Caixa"></option><option value="Bradesco"></option><option value="Santander"></option><option value="C6 Bank"></option><option value="PicPay"></option><option value="Mercado Pago"></option><option value="XP"></option><option value="BTG Pactual"></option><option value="Rico"></option>
+              </datalist>
+            </label>
+            <label for="investmentModalityInput">Tipo de investimento
               <select id="investmentModalityInput">
-                <option value="">Não informado</option>
-                <option>CDB</option><option>Tesouro Direto</option><option>Fundo de investimento</option>
-                <option>Ações</option><option>ETF</option><option>Poupança</option><option>Criptomoedas</option><option>Outra</option>
+                <option value="">Não sei / não informado</option>
+                <option>Poupança</option><option>Caixinha / conta que rende</option><option>CDB</option><option>Tesouro Direto</option><option>LCI/LCA</option>
+                <option>Fundo de investimento</option><option>Previdência</option><option>Ações</option><option>Fundo imobiliário</option><option>Criptomoedas</option><option>Outro</option>
               </select>
             </label>
-            <label for="investmentProfitabilityInput">Rentabilidade
-              <input id="investmentProfitabilityInput" maxlength="60" placeholder="Ex.: 100% do CDI, 12% a.a." />
+          </div>
+          <div class="form-grid">
+            <label for="investmentSavedInput">Quanto já tem (R$)
+              <input id="investmentSavedInput" inputmode="decimal" maxlength="16" placeholder="0,00" />
+            </label>
+            <label for="investmentTargetInput">Quanto quer juntar (R$)
+              <input id="investmentTargetInput" inputmode="decimal" maxlength="16" placeholder="0,00" />
             </label>
           </div>
           <div class="form-grid">
-            <label for="investmentStartDateInput">Data de início
-              <input id="investmentStartDateInput" type="date" />
+            <label for="investmentMonthlyInput">Quanto vai guardar por mês (R$)
+              <input id="investmentMonthlyInput" inputmode="decimal" maxlength="16" placeholder="0,00" />
             </label>
-            <label for="investmentLiquidityInput">Liquidez
-              <input id="investmentLiquidityInput" maxlength="60" placeholder="Ex.: D+1, diária, vencimento" />
+            <label for="investmentDeadlineInput">Quer juntar até
+              <input id="investmentDeadlineInput" type="month" />
             </label>
           </div>
-          <label for="investmentNotesInput">Observações
-            <textarea id="investmentNotesInput" maxlength="600" placeholder="Objetivo, vencimento, riscos ou anotações..."></textarea>
+          <label for="investmentRateInput">Quanto rende por ano (%), se souber
+            <input id="investmentRateInput" inputmode="decimal" maxlength="6" placeholder="Ex.: 10,5" />
           </label>
+          <label for="investmentNotesInput">Anotações
+            <textarea id="investmentNotesInput" maxlength="600" placeholder="Ex.: só posso tirar no vencimento, em 2028"></textarea>
+          </label>
+          <p class="debt-form-hint">Com quanto quer juntar e quanto guarda por mês, o Ritmo mostra quando você chega lá. O rendimento é opcional.</p>
+          <div class="debt-payments hidden" id="investmentHistory"></div>
           <div class="modal-actions investment-modal-actions">
             <button class="delete-button" type="button" id="deleteInvestmentDetailsBtn">Excluir</button>
             <span></span>
             <button class="secondary-button" type="button" id="cancelInvestmentDetailsBtn">Cancelar</button>
-            <button class="primary-button" type="submit">Salvar detalhes</button>
+            <button class="primary-button fin-primary" type="submit">Salvar</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <!-- Finanças: aporte ou resgate de investimento -->
+    <div class="modal-backdrop hidden" id="investContribBackdrop">
+      <section class="task-modal debt-modal" role="dialog" aria-modal="true" aria-labelledby="investContribTitle">
+        <div class="modal-header">
+          <div><p class="debt-pay-eyebrow">Guardar ou tirar dinheiro</p><h2 id="investContribTitle">Investimento</h2></div>
+          <button class="icon-button" type="button" id="investContribClose" aria-label="Fechar">×</button>
+        </div>
+        <form id="investContribForm">
+          <div class="invest-kind-toggle" role="radiogroup" aria-label="O que aconteceu">
+            <label><input type="radio" name="kind" value="in" checked /> <span>Guardei</span></label>
+            <label><input type="radio" name="kind" value="out" /> <span>Tirei</span></label>
+            <label><input type="radio" name="kind" value="yield" /> <span>Rendeu</span></label>
+          </div>
+          <div class="form-grid">
+            <label>Valor (R$)
+              <input name="value" inputmode="decimal" maxlength="16" required />
+            </label>
+            <label>Data
+              <input name="date" type="date" required />
+            </label>
+          </div>
+          <label class="debt-check" id="investContribFixedRow"><input type="checkbox" name="fixed" /> <span id="investContribFixedLabel">Lançar nos gastos fixos do mês</span></label>
+          <p class="debt-form-hint" id="investContribHint"></p>
+          <div class="modal-actions">
+            <span></span>
+            <span></span>
+            <button class="secondary-button" type="button" id="investContribCancel">Cancelar</button>
+            <button class="primary-button fin-primary" type="submit">Registrar</button>
+          </div>
+        </form>
+      </section>
+    </div>
+
+    <!-- Finanças: meta -->
+    <div class="modal-backdrop hidden" id="goalBackdrop">
+      <section class="task-modal debt-modal" role="dialog" aria-modal="true" aria-labelledby="goalTitle">
+        <div class="modal-header">
+          <div><p class="debt-pay-eyebrow">Objetivos</p><h2 id="goalTitle">Nova meta</h2></div>
+          <button class="icon-button" type="button" id="goalClose" aria-label="Fechar">×</button>
+        </div>
+        <form id="goalForm">
+          <label>O que você quer conquistar?
+            <input name="title" maxlength="160" required placeholder="Ex.: Quitar o cartão, Viagem de férias, Trocar o notebook" />
+          </label>
+          <div class="form-grid">
+            <label>Quanto custa (R$)
+              <input name="value" inputmode="decimal" maxlength="16" placeholder="opcional" />
+            </label>
+            <label>Até quando
+              <input name="deadline" type="month" />
+            </label>
+          </div>
+          <label>Onde está o dinheiro dessa meta
+            <select name="investmentId"></select>
+          </label>
+          <label id="goalSavedRow">Quanto você já tem para ela (R$)
+            <input name="saved" inputmode="decimal" maxlength="16" placeholder="0,00" />
+          </label>
+          <p class="debt-form-hint">Escolha onde o dinheiro está guardado e o progresso anda sozinho sempre que você guardar mais.</p>
+          <div class="modal-actions">
+            <button class="delete-button hidden" type="button" id="goalDelete">Excluir</button>
+            <span></span>
+            <button class="secondary-button" type="button" id="goalCancel">Cancelar</button>
+            <button class="primary-button fin-primary" type="submit">Salvar</button>
           </div>
         </form>
       </section>
