@@ -28,6 +28,7 @@ const EXPOSE = `
   set financeActiveMonthIndex(v) { financeActiveMonthIndex = v; },
   createStudyPlan, replanStudyPlan, studyPlanStatus, studyPlanFor, renderStudies, get studyLibState() { return studyLibState; }, financePerDay, renderFinanceSummary, periodStats, computePortrait, buildMorningSummaryReminders, renderOverview, openPortrait, set userPreferences(v) { userPreferences = v; }, get userPreferences() { return userPreferences; }, exportAllData, beautyShoppingToggle, beautyPriceInfo, renderBeauty, save, saveFinance, saveStudies, saveBeauty, render, renderFinance,
   isMonthEditable, financeActiveMonth, latestFinanceMonthKey,
+  investmentProjection, normalizeFinance, goalStatus, investmentsSummary, renderInvestments, openInvestContribModal, currentMonthKey, addMonthsToKey,
   mergeValue, itemIdentity, stableStringify, loadSyncBase, pendingDocs,
   get challengeState() { return challengeState; }, challengeStats, buildChallengePushReminders,
   challengeWeeklyDone, challengeWeeklyMet, challengeWeeklyUrgent, challengeDueHabits,

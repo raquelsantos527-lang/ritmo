@@ -185,29 +185,15 @@ function normalizeFinance(raw) {
       }))
     : [];
   const inv = raw.investments || {};
-  const normalizeInvestment = (item, fallbackName = "") => ({
-    id: item?.id || makeId(),
-    name: String(item?.name || fallbackName),
-    enabled: item?.enabled !== false,
-    target: Number(item?.target) || 0,
-    saved: Number(item?.saved) || 0,
-    monthly: Number(item?.monthly) || 0,
-    institution: String(item?.institution || ""),
-    modality: String(item?.modality || ""),
-    profitability: String(item?.profitability || ""),
-    startDate: String(item?.startDate || ""),
-    liquidity: String(item?.liquidity || ""),
-    notes: String(item?.notes || "")
-  });
   return {
     months,
     budgets: normalizeBudgets(raw.budgets),
     budgetAlerts: normalizeBudgetAlerts(raw.budgetAlerts),
     investments: {
-      emergency: normalizeInvestment(inv.emergency, "Reserva de emergência"),
-      challenge: normalizeInvestment(inv.challenge, "Desafio Itaú"),
-      reserves: (Array.isArray(inv.reserves) ? inv.reserves : []).map((r) => normalizeInvestment(r)),
-      goals: Array.isArray(inv.goals) ? inv.goals.filter(Boolean) : []
+      emergency: normalizeInvestmentItem(inv.emergency, "Reserva de emergência", "emergency"),
+      challenge: normalizeInvestmentItem(inv.challenge, "Desafio Itaú", "challenge"),
+      reserves: (Array.isArray(inv.reserves) ? inv.reserves : []).map((r) => normalizeInvestmentItem(r)),
+      goals: normalizeFinanceGoals(inv.goals)
     },
     debts: normalizeDebts(raw.debts),
     recurring: normalizeRecurring(raw.recurring)
@@ -228,8 +214,8 @@ function defaultFinanceState() {
     budgets: {},
     budgetAlerts: {},
     investments: {
-      emergency: { id: "emergency", name: "Reserva de emergência", enabled: true, target: 0, saved: 0, monthly: 0, institution: "", modality: "", profitability: "", startDate: "", liquidity: "", notes: "" },
-      challenge: { id: "challenge", name: "Desafio Itaú", enabled: true, target: 0, saved: 0, monthly: 0, institution: "", modality: "", profitability: "", startDate: "", liquidity: "", notes: "" },
+      emergency: normalizeInvestmentItem(null, "Reserva de emergência", "emergency"),
+      challenge: normalizeInvestmentItem(null, "Desafio Itaú", "challenge"),
       reserves: [],
       goals: []
     },
