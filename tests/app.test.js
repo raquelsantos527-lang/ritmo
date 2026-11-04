@@ -1797,7 +1797,8 @@ test("Cronograma: Transpetro + ANPD simulada em 3 blocos por dia, com assuntos d
     const nextDay = new Date(s.addDaysIso(viewed, 1) + "T12:00").getDay() ? s.addDaysIso(viewed, 1) : s.addDaysIso(viewed, 2);
     assert.equal(day.date, nextDay, "foi para o próximo dia de estudo");
 
-    const target = s.addDaysIso(day.date, 2);
+    let target = s.addDaysIso(day.date, 2);
+    if (!new Date(target + "T12:00").getDay()) target = s.addDaysIso(target, 1); // domingo só tem a revisão da semana
     viewTo(day);
     const input = panel.querySelector(`[data-cr-move-date="${day.id}|"]`);
     input.value = target;
