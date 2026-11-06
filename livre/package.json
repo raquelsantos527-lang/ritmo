@@ -1,0 +1,14 @@
+{
+  "name": "ritmo-livre",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Livre - o dinheiro que sobra depois das contas, dia a dia (app Android ligado ao Ritmo)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "demo": "vite --mode demo",
+    "build": "vite build",
+    "test": "node --test tests/",
+    "android": "vite build && cap sync android && cap open android"
+  }
+}
