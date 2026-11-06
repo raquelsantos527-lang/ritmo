@@ -102,3 +102,34 @@ test("rótulo dos dias", () => {
   assert.equal(rotuloDia("2026-11-05", agora), "Ontem");
   assert.equal(rotuloDia("2026-11-02", agora), "seg, 2 de nov");
 });
+
+test("VA e VR: saldo acumula entre meses e não entra no dinheiro livre", async () => {
+  const { resumoVale } = await import("../src/calculo.js");
+  const livre = normalizarLivre({
+    creditos: {
+      c1: { vale: "vr", valor: 700, dia: "2026-10-01" },
+      c2: { vale: "vr", valor: 700, dia: "2026-11-03" },
+      c3: { vale: "va", valor: 500, dia: "2026-11-03" },
+      c4: { vale: "xx", valor: 1, dia: "2026-11-03" }
+    },
+    gastos: {
+      g1: { valor: 600, categoria: "restaurante", dia: "2026-10-20", pagoCom: "vr" },
+      g2: { valor: 40, categoria: "restaurante", dia: "2026-11-05", pagoCom: "vr" },
+      g3: { valor: 25, categoria: "cafe", dia: "2026-11-05" }
+    }
+  });
+  assert.equal(Object.keys(livre.creditos).length, 3);
+  const agora = new Date(2026, 10, 6); // sexta, 6/11
+  const vr = resumoVale({ livre, vale: "vr", chave: "2026-11", agora });
+  assert.equal(vr.saldoInicio, 100);
+  assert.equal(vr.creditadoMes, 700);
+  assert.equal(vr.gastoMes, 40);
+  assert.equal(vr.saldo, 760);
+  // Dias úteis de 6 a 30/11/2026: 6 (sex) + 3 semanas cheias + 30 (seg) = 17
+  assert.equal(vr.uteisRestantes, 17);
+  assert.equal(vr.porDiaUtil, 44.7);
+  assert.equal(vr.movimentos.length, 2);
+  assert.equal(vr.ultimoCredito, 700);
+  const r = resumoMes({ ritmo, livre, chave: "2026-11", agora });
+  assert.equal(r.gasto, 25);
+});

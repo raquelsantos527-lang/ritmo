@@ -20,6 +20,17 @@ export const CATEGORIAS = [
   { id: "outros", nome: "Outros", icone: "✨" }
 ];
 const IDS_CATEGORIAS = new Set(CATEGORIAS.map((c) => c.id));
+
+// Vales do trabalho. Cada um tem saldo próprio (créditos − gastos pagos com
+// ele, acumulando de um mês para o outro) e não mexe no dinheiro livre.
+export const VALES = [
+  { id: "va", sigla: "VA", nome: "Vale-alimentação", categorias: ["mercado", "casa"] },
+  { id: "vr", sigla: "VR", nome: "Vale-refeição", categorias: ["restaurante", "cafe", "delivery"] }
+];
+export const FORMAS = ["livre", "va", "vr"];
+export function vale(id) {
+  return VALES.find((v) => v.id === id) || null;
+}
 export function categoria(id) {
   return CATEGORIAS.find((c) => c.id === id) || CATEGORIAS[CATEGORIAS.length - 1];
 }
@@ -100,8 +111,16 @@ export function normalizarGasto(id, g) {
     categoria: IDS_CATEGORIAS.has(g.categoria) ? g.categoria : "outros",
     nota: String(g.nota || "").slice(0, 120),
     dia,
+    pagoCom: FORMAS.includes(g.pagoCom) ? g.pagoCom : "livre",
     criadoEm: String(g.criadoEm || "")
   };
+}
+export function normalizarCredito(id, c) {
+  if (!c || typeof c !== "object" || !vale(c.vale)) return null;
+  const valor = reais(cents(c.valor));
+  const dia = /^\d{4}-\d{2}-\d{2}$/.test(String(c.dia || "")) ? String(c.dia) : "";
+  if (!(valor > 0) || !dia) return null;
+  return { id: String(c.id || id), vale: c.vale, valor, dia, nota: String(c.nota || "").slice(0, 120), criadoEm: String(c.criadoEm || "") };
 }
 export function normalizarLivre(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
@@ -110,18 +129,24 @@ export function normalizarLivre(raw) {
     const n = normalizarGasto(id, g);
     if (n) gastos[n.id] = n;
   });
+  const creditos = {};
+  Object.entries(r.creditos && typeof r.creditos === "object" ? r.creditos : {}).forEach(([id, c]) => {
+    const n = normalizarCredito(id, c);
+    if (n) creditos[n.id] = n;
+  });
   const meses = {};
   Object.entries(r.meses && typeof r.meses === "object" ? r.meses : {}).forEach(([chave, m]) => {
     if (!/^\d{4}-\d{2}$/.test(chave) || !m || typeof m !== "object") return;
     meses[chave] = { guardar: Math.max(0, reais(cents(m.guardar))), orcamentoManual: Math.max(0, reais(cents(m.orcamentoManual))) };
   });
-  return { gastos, meses };
+  return { gastos, creditos, meses };
 }
 
 // Mais recentes primeiro (dia, depois hora em que foi registrado).
-export function gastosDoMes(livre, chave) {
+// `forma` filtra por "livre", "va" ou "vr"; sem ela, vêm todos.
+export function gastosDoMes(livre, chave, forma) {
   return Object.values(livre?.gastos || {})
-    .filter((g) => g.dia.startsWith(chave + "-"))
+    .filter((g) => g.dia.startsWith(chave + "-") && (!forma || (g.pagoCom || "livre") === forma))
     .sort((a, b) => b.dia.localeCompare(a.dia) || b.criadoEm.localeCompare(a.criadoEm));
 }
 
@@ -179,7 +204,8 @@ export function resumoMes({ ritmo, livre, chave, agora = new Date() }) {
     : origem === "manual" ? manual : 0;
   const orcamento = reais(cents(base) - cents(guardar));
 
-  const gastos = gastosDoMes(livre, chave);
+  // Só o que foi pago com dinheiro conta aqui; VA e VR têm saldo próprio.
+  const gastos = gastosDoMes(livre, chave, "livre");
   const gasto = somar(gastos, (g) => g.valor);
   const restante = reais(cents(orcamento) - cents(gasto));
   const nDias = diasNoMes(chave);
@@ -233,5 +259,49 @@ export function resumoMes({ ritmo, livre, chave, agora = new Date() }) {
     gastos, gasto, restante, nDias, diaHoje, diasRestantes,
     gastoHoje, gastoAntesDeHoje, limiteHoje, podeHoje, porDiaAmanha, porDiaPlanejado,
     esperado, desvio, mediaDia, projecao, porDia, porCategoria, maior
+  };
+}
+
+// Dias de segunda a sexta entre dois dias do mês (inclusive). Feriados não
+// são descontados.
+function diasUteis(chave, de, ate) {
+  const [a, m] = chave.split("-").map(Number);
+  let n = 0;
+  for (let d = de; d <= ate; d++) {
+    const s = new Date(a, m - 1, d).getDay();
+    if (s !== 0 && s !== 6) n++;
+  }
+  return n;
+}
+
+// Saldo e movimentos de um vale num mês.
+export function resumoVale({ livre, vale: id, chave, agora = new Date() }) {
+  const inicio = chave + "-01";
+  const fim = chave + "-31";
+  const creditos = Object.values(livre?.creditos || {}).filter((c) => c.vale === id);
+  const gastos = Object.values(livre?.gastos || {}).filter((g) => g.pagoCom === id);
+  const ate = (lista, limite, incluir) => somar(lista.filter((x) => (incluir ? x.dia <= limite : x.dia < limite)), (x) => x.valor);
+  const saldoInicio = reais(cents(ate(creditos, inicio, false)) - cents(ate(gastos, inicio, false)));
+  const saldo = reais(cents(ate(creditos, fim, true)) - cents(ate(gastos, fim, true)));
+  const doMes = (x) => x.dia >= inicio && x.dia <= fim;
+  const creditadoMes = somar(creditos.filter(doMes), (c) => c.valor);
+  const gastoMes = somar(gastos.filter(doMes), (g) => g.valor);
+  const movimentos = [
+    ...creditos.filter(doMes).map((c) => ({ ...c, tipo: "credito" })),
+    ...gastos.filter(doMes).map((g) => ({ ...g, tipo: "gasto" }))
+  ].sort((a, b) => b.dia.localeCompare(a.dia) || String(b.criadoEm).localeCompare(String(a.criadoEm)));
+
+  const nDias = diasNoMes(chave);
+  const chaveAtual = chaveMes(agora);
+  const fase = chave === chaveAtual ? "atual" : chave < chaveAtual ? "passado" : "futuro";
+  const uteisRestantes = fase === "atual" ? diasUteis(chave, agora.getDate(), nDias) : fase === "futuro" ? diasUteis(chave, 1, nDias) : 0;
+  const porDiaUtil = uteisRestantes > 0 && saldo > 0 ? reais(Math.floor(cents(saldo) / uteisRestantes)) : null;
+  const ultimo = creditos.filter((c) => c.dia <= fim).sort((a, b) => b.dia.localeCompare(a.dia))[0] || null;
+
+  return {
+    id, chave, fase, saldo, saldoInicio, creditadoMes, gastoMes, movimentos,
+    uteisRestantes, porDiaUtil,
+    ultimoCredito: ultimo ? ultimo.valor : 0,
+    usado: creditos.length > 0 || gastos.length > 0
   };
 }

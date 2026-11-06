@@ -103,6 +103,13 @@ export function salvarGasto(gasto) {
 export function apagarGasto(id) {
   gravar({ gastos: { [id]: deleteField() } });
 }
+// Créditos de VA/VR: cada um também é uma chave própria, em data.creditos.
+export function salvarCredito(credito) {
+  gravar({ creditos: { [credito.id]: credito } });
+}
+export function apagarCredito(id) {
+  gravar({ creditos: { [id]: deleteField() } });
+}
 export function salvarMes(chave, campos) {
   gravar({ meses: { [chave]: campos } });
 }

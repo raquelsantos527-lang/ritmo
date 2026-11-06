@@ -4,7 +4,7 @@
 import { chaveMes, isoDia } from "./calculo.js";
 
 export const modoDemo = true;
-const CHAVE_LOCAL = "livre-demo-v2";
+const CHAVE_LOCAL = "livre-demo-v4";
 
 function ritmoExemplo(agora = new Date()) {
   const chave = chaveMes(agora);
@@ -43,19 +43,34 @@ function livreExemplo(agora = new Date()) {
   const aleatorio = () => ((semente = (semente * 9301 + 49297) % 233280) / 233280);
   const gastos = {};
   // Hoje: um café e um almoço, para o exemplo abrir com folga no dia.
-  const deHoje = [["cafe", "Padaria", 14.5], ["restaurante", "Almoço perto do trabalho", 38]];
+  const deHoje = [["cafe", "Padaria", 14.5, "livre"], ["restaurante", "Almoço perto do trabalho", 38, "vr"]];
+  const lancar = (dia, i, [categoria, nota, base, pagoCom], exato) => {
+    const id = `ex-${dia}-${i}`;
+    const valor = exato ? base : Math.round(base * (0.8 + aleatorio() * 0.4) * 100) / 100;
+    const data = new Date(agora.getFullYear(), agora.getMonth(), dia, 9 + i * 3);
+    gastos[id] = { id, valor, categoria, nota, dia: isoDia(data), pagoCom, criadoEm: data.toISOString() };
+  };
   for (let dia = 1; dia <= agora.getDate(); dia++) {
-    const hoje = dia === agora.getDate();
-    const quantos = hoje ? 2 : Math.floor(aleatorio() * 3);
-    for (let i = 0; i < quantos; i++) {
-      const [categoria, nota, base] = hoje ? deHoje[i] : modelos[Math.floor(aleatorio() * modelos.length)];
-      const id = `ex-${dia}-${i}`;
-      const valor = hoje ? base : Math.round(base * (0.8 + aleatorio() * 0.4) * 100) / 100;
-      const data = new Date(agora.getFullYear(), agora.getMonth(), dia, 9 + i * 4);
-      gastos[id] = { id, valor, categoria, nota, dia: isoDia(data), criadoEm: data.toISOString() };
+    if (dia === agora.getDate()) { deHoje.forEach((m, i) => lancar(dia, i, m, true)); continue; }
+    const util = ![0, 6].includes(new Date(agora.getFullYear(), agora.getMonth(), dia).getDay());
+    let i = 0;
+    // Compra do mês no VA, logo no começo.
+    if (dia === 2) lancar(dia, i++, ["mercado", "Mercado do mês", 214.6, "va"], true);
+    // Dia útil: almoço no VR quase sempre.
+    if (util && aleatorio() < 0.85) lancar(dia, i++, ["restaurante", "Almoço perto do trabalho", 36, "vr"]);
+    const extras = Math.floor(aleatorio() * (util ? 2 : 3));
+    for (let k = 0; k < extras; k++) {
+      const [categoria, nota, base] = modelos[Math.floor(aleatorio() * modelos.length)];
+      lancar(dia, i++, [categoria, nota, base, categoria === "mercado" ? "va" : "livre"]);
     }
   }
-  return { gastos, meses: { [chaveMes(agora)]: { guardar: 600 } } };
+  const primeiro = isoDia(new Date(agora.getFullYear(), agora.getMonth(), 1));
+  const creditos = {
+    "cr-va": { id: "cr-va", vale: "va", valor: 650, dia: primeiro, nota: "Crédito do mês", criadoEm: primeiro },
+    "cr-vr": { id: "cr-vr", vale: "vr", valor: 880, dia: primeiro, nota: "Crédito do mês", criadoEm: primeiro },
+    "cr-vr-sobra": { id: "cr-vr-sobra", vale: "vr", valor: 46.3, dia: primeiro, nota: "Saldo que já estava no cartão", criadoEm: primeiro }
+  };
+  return { gastos, creditos, meses: { [chaveMes(agora)]: { guardar: 600 } } };
 }
 
 let dados = null;
@@ -82,5 +97,7 @@ export function ouvirLivre(cb) {
 }
 export function salvarGasto(g) { dados.gastos[g.id] = g; mudou(); }
 export function apagarGasto(id) { delete dados.gastos[id]; mudou(); }
+export function salvarCredito(c) { dados.creditos = dados.creditos || {}; dados.creditos[c.id] = c; mudou(); }
+export function apagarCredito(id) { delete dados.creditos?.[id]; mudou(); }
 export function salvarMes(chave, campos) { dados.meses[chave] = { ...(dados.meses[chave] || {}), ...campos }; mudou(); }
 export function restaurarExemplo() { dados = { mes: chaveMes(new Date()), ...livreExemplo() }; mudou(); }
