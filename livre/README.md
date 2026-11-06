@@ -23,3 +23,18 @@ Mesmo projeto Firebase e mesma conta do Ritmo:
 - `npm run demo`: abre no navegador com dados de exemplo (sem Firebase)
 - `npm run dev`: abre no navegador conectado à sua conta
 - `npm run android`: gera o app e abre o projeto no Android Studio
+
+## Gerar o app Android (.apk)
+
+Automático: cada alteração em `livre/` enviada ao GitHub roda a automação
+`.github/workflows/livre-apk.yml`, que testa, gera o `livre.apk` e publica em
+**Releases** (a mais nova fica marcada como *Latest*). No celular, baixe o
+`livre.apk` e abra; as atualizações instalam por cima da versão anterior.
+
+Assinatura: com os segredos do GitHub `LIVRE_KEYSTORE_B64` (a chave em base64) e
+`LIVRE_KEYSTORE_SENHA`, todas as versões saem com a mesma chave e atualizam por cima.
+Sem eles, a automação gera um .apk de teste: para atualizar, desinstale o anterior
+(os dados ficam na conta do Ritmo). A chave nunca vai para o repositório.
+
+Pelo computador: `npm run android` abre o projeto no Android Studio.
+O ícone vem de `assets/` (`npx @capacitor/assets generate --android`).

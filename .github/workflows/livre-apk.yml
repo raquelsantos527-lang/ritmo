@@ -1,0 +1,93 @@
+# Gera o .apk do Livre a cada alteração na pasta livre/ e publica em
+# Releases. No celular: abra a página de Releases do repositório e baixe
+# o livre.apk da versão mais nova (instala por cima da anterior).
+name: Livre - gerar APK
+
+on:
+  push:
+    paths:
+      - "livre/**"
+      - ".github/workflows/livre-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: livre-apk
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: livre
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: livre/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Testes
+        run: npm test
+
+      - name: Montar o app e copiar para o projeto Android
+        run: npm run build && npx cap sync android
+
+      # Com os segredos LIVRE_KEYSTORE_B64 e LIVRE_KEYSTORE_SENHA, todas as
+      # versões saem com a mesma assinatura e atualizam por cima. Sem eles,
+      # sai um .apk de teste: instala, mas para atualizar é preciso
+      # desinstalar a versão anterior (os dados ficam na conta do Ritmo).
+      - name: Preparar a chave de assinatura
+        env:
+          CHAVE_B64: ${{ secrets.LIVRE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$CHAVE_B64" ]; then
+            echo "$CHAVE_B64" | base64 -d > "$RUNNER_TEMP/livre.keystore"
+            echo "LIVRE_KEYSTORE=$RUNNER_TEMP/livre.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Sem o segredo LIVRE_KEYSTORE_B64: gerando .apk de teste (cada versão exige desinstalar a anterior)."
+          fi
+
+      - name: Gerar o APK
+        working-directory: livre/android
+        env:
+          LIVRE_VERSAO: ${{ github.run_number }}
+          LIVRE_KEYSTORE_SENHA: ${{ secrets.LIVRE_KEYSTORE_SENHA }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$LIVRE_KEYSTORE" ]; then
+            ./gradlew assembleRelease --no-daemon --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk ../livre.apk
+          else
+            ./gradlew assembleDebug --no-daemon --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk ../livre.apk
+          fi
+
+      - name: Guardar o APK nesta execução
+        uses: actions/upload-artifact@v4
+        with:
+          name: livre-1.${{ github.run_number }}
+          path: livre/livre.apk
+
+      - name: Publicar em Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "livre-v${{ github.run_number }}" livre.apk \
+            --target "${{ github.sha }}" \
+            --title "Livre 1.${{ github.run_number }}" \
+            --notes "Baixe o livre.apk abaixo e abra no celular. Instala por cima da versão anterior, sem perder os dados (eles ficam na sua conta do Ritmo)." \
+            --latest

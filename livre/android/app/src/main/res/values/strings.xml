@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Livre</string>
+    <string name="title_activity_main">Livre</string>
+    <string name="package_name">app.meuritmo.livre</string>
+    <string name="custom_url_scheme">app.meuritmo.livre</string>
+</resources>
