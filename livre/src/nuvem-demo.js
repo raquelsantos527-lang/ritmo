@@ -4,29 +4,34 @@
 import { chaveMes, isoDia } from "./calculo.js";
 
 export const modoDemo = true;
-const CHAVE_LOCAL = "livre-demo-v4";
+const CHAVE_LOCAL = "livre-demo-v5";
 
+// Ritmo de exemplo com duas entradas (5º dia útil e dia 20), como na conta
+// da Raquel, para o mês anterior, o atual e o próximo.
 function ritmoExemplo(agora = new Date()) {
-  const chave = chaveMes(agora);
-  return {
-    months: [{
-      key: chave,
-      income: 6800,
+  const mes = (passo) => {
+    const key = chaveMes(new Date(agora.getFullYear(), agora.getMonth() + passo, 1));
+    const pago = passo < 0;
+    return {
+      key,
+      income: 1360,
+      income2: 3690,
       fixed: [
-        { id: "f1", name: "Aluguel", value: 2100, paid: true, dueDay: 5 },
-        { id: "f2", name: "Condomínio", value: 480, paid: true, dueDay: 5 },
-        { id: "f3", name: "Plano de saúde", value: 640, paid: true, dueDay: 3 },
-        { id: "f4", name: "Luz", value: 185.4, paid: false, dueDay: 15 },
-        { id: "f5", name: "Internet", value: 119.9, paid: true, dueDay: 8 },
-        { id: "f6", name: "Celular", value: 59.9, paid: false, dueDay: 18 },
-        { id: "f7", name: "Curso de inglês", value: 390, paid: false, dueDay: 20 }
+        { id: `${key}-f1`, name: "Plano de saúde", value: 320, paid: true, dueDay: 10 },
+        { id: `${key}-f2`, name: "Internet", value: 120, paid: true, dueDay: 12 },
+        { id: `${key}-f3`, name: "Celular", value: 60, paid: true, dueDay: 15 },
+        { id: `${key}-f4`, name: "Luz", value: 270, paid: pago, dueDay: 18 },
+        { id: `${key}-f5`, name: "Aluguel", value: 1400, paid: pago, dueDay: 5 },
+        { id: `${key}-f6`, name: "Condomínio", value: 280, paid: pago, dueDay: 25 },
+        { id: `${key}-f7`, name: "Curso de inglês", value: 187, paid: pago, dueDay: 28 }
       ],
-      variable: []
-    }],
-    debts: [
-      { id: "d1", name: "Notebook parcelado", installment: 312.5, dueDay: 12, payments: [] }
-    ]
+      variable: [
+        { id: `${key}-v1`, name: "Farmácia do mês", value: 80, entrada: 1 },
+        { id: `${key}-v2`, name: "Fatura do cartão", value: 775, entrada: 2 }
+      ]
+    };
   };
+  return { months: [mes(-1), mes(0), mes(1)], debts: [] };
 }
 
 // Gastos de exemplo do dia 1 até hoje, sempre iguais para o mesmo mês.

@@ -4,8 +4,14 @@ App de celular para acompanhar o **dinheiro livre**: o que sobra depois das cont
 Os gastos pequenos do dia a dia são registrados aqui; renda, contas fixas e parcelas vêm da
 aba Finanças do Ritmo (só leitura).
 
-- Dinheiro livre do mês = renda − contas fixas − parcelas − o que você quer guardar.
-- Limite de hoje = o que sobrou até ontem ÷ dias que faltam (contando hoje).
+- Dinheiro livre de um período = renda − contas fixas − gastos variáveis do Ritmo − parcelas
+  − o que você quer guardar (a mesma "sobra" que o Ritmo mostra).
+- Período: com duas entradas no Ritmo (campo `income2`), o mês começa no 5º dia útil; a 1ª
+  entrada vai até o dia 19 e a 2ª do dia 20 até a véspera do 5º dia útil seguinte. O que sobra
+  da 1ª (depois dos gastos do Livre) passa para a 2ª. Sem `income2`, o período é o mês.
+- Limite de hoje = o que sobrou até ontem ÷ dias que faltam no período (contando hoje).
+- "Ajustar": você diz quanto tem de verdade e a diferença vira um gasto `ajuste: true`
+  (gastos de antes do Livre), que reduz a sobra mas não conta como gasto do dia.
 - VA e VR têm saldo próprio (créditos − gastos pagos com o vale, acumulando entre meses)
   e não mexem no dinheiro livre. O VR mostra quanto dá por dia útil até o fim do mês.
 
@@ -14,7 +20,7 @@ aba Finanças do Ritmo (só leitura).
 Mesmo projeto Firebase e mesma conta do Ritmo:
 
 - lê `users/{uid}/ritmo_state/2` (Finanças do Ritmo), nunca grava nele;
-- grava em `users/{uid}/ritmo_state/10` (`data.gastos.{id}`, `data.creditos.{id}` dos vales e `data.meses.{AAAA-MM}`).
+- grava em `users/{uid}/ritmo_state/10` (`data.gastos.{id}`, `data.creditos.{id}` dos vales e `data.meses.{AAAA-MM ou AAAA-MM-1/2}`).
 
 ## Comandos
 
