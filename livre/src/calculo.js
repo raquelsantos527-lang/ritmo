@@ -140,7 +140,7 @@ export function normalizarLivre(raw) {
   });
   const meses = {};
   Object.entries(r.meses && typeof r.meses === "object" ? r.meses : {}).forEach(([chave, m]) => {
-    if (!/^\d{4}-\d{2}(-[12])?$/.test(chave) || !m || typeof m !== "object") return;
+    if (!/^\d{4}-\d{2}$/.test(chave) || !m || typeof m !== "object") return;
     meses[chave] = { guardar: Math.max(0, reais(cents(m.guardar))), orcamentoManual: Math.max(0, reais(cents(m.orcamentoManual))) };
   });
   return { gastos, creditos, meses };
@@ -154,15 +154,13 @@ export function gastosDoMes(livre, chave, forma) {
     .sort((a, b) => b.dia.localeCompare(a.dia) || b.criadoEm.localeCompare(a.criadoEm));
 }
 
-// ---------- Períodos: mês do calendário ou duas entradas (como no Ritmo) ----------
+// ---------- Período: mês do calendário ou mês financeiro do Ritmo ----------
 //
-// Quando o Ritmo usa duas entradas (campo income2), o mês financeiro começa
-// no 5º dia útil e se divide em dois períodos:
-//   1ª entrada: do 5º dia útil até o dia 19;
-//   2ª entrada: do dia 20 até a véspera do 5º dia útil do mês seguinte.
-// O que sobra da 1ª passa para a 2ª. Sem income2, o período é o mês inteiro.
-// As regras abaixo copiam as do Ritmo (07-financas-dados.js) para os números
-// baterem com a "sobra" que ele mostra.
+// Quando o Ritmo usa duas entradas (campo income2), o mês financeiro vai do
+// 5º dia útil até a véspera do 5º dia útil do mês seguinte, e o Livre soma as
+// duas entradas: dinheiro livre = 1ª + 2ª entrada − todas as contas do mês.
+// Sem income2, o período é o mês do calendário com uma renda só.
+// O 5º dia útil e os feriados seguem as regras do Ritmo (07-financas-dados.js).
 
 const diaSo = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const somarDias = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
@@ -204,42 +202,18 @@ function cicloDe(data) {
   const chave = chaveMes(data);
   return diaSo(data) < quintoDiaUtil(chave) ? mesVizinho(chave, -1) : chave;
 }
-// Vencimento: um dia antes do 5º dia útil é o do mês seguinte.
-function vencimentoNoCiclo(chave, diaVenc) {
-  const alvo = diaVenc < quintoDiaUtil(chave).getDate() ? mesVizinho(chave, 1) : chave;
-  const [a, m] = alvo.split("-").map(Number);
-  return new Date(a, m - 1, Math.min(diaVenc, new Date(a, m, 0).getDate()));
-}
-function entradaAutomatica(chave, diaVenc) {
-  if (!diaVenc) return 1;
-  return vencimentoNoCiclo(chave, diaVenc) < limitesCiclo(chave).inicio2 ? 1 : 2;
-}
-function entradaDe(e, chave, tipo) {
-  if (e.entrada === 1 || e.entrada === 2) return e.entrada;
-  return tipo === "fixo" ? entradaAutomatica(chave, Number(e.dueDay) || 0) : 1;
-}
-
 const mesesDoRitmo = (ritmo) => (Array.isArray(ritmo?.months) ? ritmo.months.filter((m) => m && m.key) : []);
 export function usaEntradas(ritmo) {
   return mesesDoRitmo(ritmo).some((m) => num(m.income2) > 0);
 }
 
-// Período em que uma data cai: "AAAA-MM" (mês) ou "AAAA-MM-1"/"AAAA-MM-2".
+// Período em que uma data cai ("AAAA-MM"). No mês financeiro, os dias antes
+// do 5º dia útil ainda são do mês anterior.
 export function periodoDe(ritmo, data) {
-  if (!usaEntradas(ritmo)) return chaveMes(data);
-  const ciclo = cicloDe(data);
-  return `${ciclo}-${diaSo(data) >= limitesCiclo(ciclo).inicio2 ? 2 : 1}`;
+  return usaEntradas(ritmo) ? cicloDe(data) : chaveMes(data);
 }
 export function periodoVizinho(id, passo) {
-  const [a, m, e] = id.split("-");
-  const chave = `${a}-${m}`;
-  if (!e) return mesVizinho(chave, passo);
-  let ciclo = chave, entrada = Number(e);
-  for (let i = 0; i < Math.abs(passo); i++) {
-    if (passo > 0) { if (entrada === 1) entrada = 2; else { entrada = 1; ciclo = mesVizinho(ciclo, 1); } }
-    else { if (entrada === 2) entrada = 1; else { entrada = 2; ciclo = mesVizinho(ciclo, -1); } }
-  }
-  return `${ciclo}-${entrada}`;
+  return mesVizinho(id, passo);
 }
 
 function parcelaJaNasContas(divida, mes) {
@@ -257,49 +231,41 @@ const linha = (e, extra = {}) => ({
 });
 
 // O que o Ritmo diz sobre um período: datas, renda, contas, gastos
-// variáveis e parcelas que saem dele. (Os gastos do Livre ficam de fora.)
+// variáveis e parcelas. (Os gastos do Livre ficam de fora.)
 export function periodoDoRitmo(ritmo, id, agora = new Date()) {
-  const [a, m, e] = id.split("-");
-  const chave = `${a}-${m}`;
-  const entrada = e ? Number(e) : 0;
+  const chave = id;
+  const ciclo = usaEntradas(ritmo);
+  const [a, m] = chave.split("-").map(Number);
   const mes = mesesDoRitmo(ritmo).find((x) => x.key === chave) || null;
-  let inicio, fim;
-  if (entrada) {
-    const l = limitesCiclo(chave);
-    inicio = entrada === 1 ? l.inicio1 : l.inicio2;
-    fim = entrada === 1 ? l.fim1 : l.fim2;
-  } else {
-    inicio = new Date(Number(a), Number(m) - 1, 1);
-    fim = new Date(Number(a), Number(m), 0);
-  }
-  const daEntrada = (x, tipo) => !entrada || entradaDe(x, chave, tipo) === entrada;
-  const contas = (mes?.fixed || []).filter((x) => daEntrada(x, "fixo")).map((x) => linha(x));
-  const variaveis = (mes?.variable || []).filter((x) => daEntrada(x, "variavel")).map((x) => linha(x, { pago: true }));
-  // Parcelas que ainda vão sair, só no período em andamento (como o Ritmo faz).
-  const emAndamento = entrada ? cicloDe(agora) === chave : chaveMes(agora) === chave;
+  const l = limitesCiclo(chave);
+  const inicio = ciclo ? l.inicio1 : new Date(a, m - 1, 1);
+  const fim = ciclo ? l.fim2 : new Date(a, m, 0);
+  const contas = (mes?.fixed || []).map((x) => linha(x));
+  const variaveis = (mes?.variable || []).map((x) => linha(x, { pago: true }));
+  // Parcelas que ainda vão sair, só no mês em andamento (como o Ritmo faz).
+  const emAndamento = (ciclo ? cicloDe(agora) : chaveMes(agora)) === chave;
   const mesCalendario = chaveMes(agora);
   const parcelas = !emAndamento ? [] : (Array.isArray(ritmo?.debts) ? ritmo.debts : [])
     .filter((d) => d && !d.closedAt && num(d.installment) > 0)
     .filter((d) => !(Array.isArray(d.payments) ? d.payments : []).some((p) => String(p?.date || "").slice(0, 7) === mesCalendario))
     .filter((d) => !parcelaJaNasContas(d, mes))
-    .filter((d) => !entrada || entradaAutomatica(chave, Number(d.dueDay) || 0) === entrada)
     .map((d) => ({ id: String(d.id || ""), nome: String(d.name || "").trim() || "Parcela", valor: reais(cents(d.installment)), pago: false, diaVencimento: Number(d.dueDay) || 0 }));
-  const renda = reais(cents(entrada === 2 ? mes?.income2 : mes?.income));
+  const renda1 = reais(cents(mes?.income));
+  const renda2 = reais(cents(mes?.income2));
   const totalContas = somar(contas, (c) => c.valor);
   const totalVariaveis = somar(variaveis, (c) => c.valor);
   const totalParcelas = somar(parcelas, (p) => p.valor);
   const aPagar = somar([...contas, ...parcelas].filter((c) => !c.pago), (c) => c.valor);
   return {
-    id, chave, entrada, temMes: Boolean(mes),
+    id, chave, ciclo, temMes: Boolean(mes),
     inicio: isoDia(inicio), fim: isoDia(fim), nDias: difDias(inicio, fim) + 1,
-    renda, contas, variaveis, parcelas, totalContas, totalVariaveis, totalParcelas, aPagar
+    renda1, renda2, renda: reais(cents(renda1) + cents(renda2)),
+    contas, variaveis, parcelas, totalContas, totalVariaveis, totalParcelas, aPagar
   };
 }
 
 export function rotuloPeriodo(id) {
-  const [a, m, e] = id.split("-");
-  const mes = MESES[Number(m) - 1];
-  return e ? `${e}ª entrada de ${mes}` : `${mes.charAt(0).toUpperCase() + mes.slice(1)} de ${a}`;
+  return rotuloMesTitulo(id);
 }
 export function rotuloDatas(p) {
   const dm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
@@ -314,25 +280,17 @@ export function gastosEntre(livre, inicio, fim, forma) {
 }
 
 // Dinheiro livre do período antes dos gastos do Livre: renda − contas −
-// variáveis do Ritmo − parcelas − guardar (+ o que sobrou da 1ª entrada, na 2ª).
-function baseDoPeriodo(ritmo, livre, id, agora, profundidade = 0) {
+// variáveis do Ritmo − parcelas − guardar.
+function baseDoPeriodo(ritmo, livre, id, agora) {
   const p = periodoDoRitmo(ritmo, id, agora);
   const cfg = livre?.meses?.[id] || {};
   const guardar = num(cfg.guardar);
   const manual = num(cfg.orcamentoManual);
-  let sobraAnterior = 0;
-  if (p.entrada === 2 && profundidade === 0) {
-    const ant = baseDoPeriodo(ritmo, livre, periodoVizinho(id, -1), agora, 1);
-    if (ant.origem !== "nenhuma") {
-      const gastoAnt = somar(gastosEntre(livre, ant.p.inicio, ant.p.fim, "livre"), (g) => g.valor);
-      sobraAnterior = reais(cents(ant.orcamento) - cents(gastoAnt));
-    }
-  }
-  const origem = p.renda > 0 ? "ritmo" : manual > 0 ? "manual" : sobraAnterior !== 0 ? "ritmo" : "nenhuma";
+  const origem = p.renda > 0 ? "ritmo" : manual > 0 ? "manual" : "nenhuma";
   const base = origem === "manual" ? manual
-    : origem === "ritmo" ? reais(cents(p.renda) + cents(sobraAnterior) - cents(p.totalContas) - cents(p.totalVariaveis) - cents(p.totalParcelas))
+    : origem === "ritmo" ? reais(cents(p.renda) - cents(p.totalContas) - cents(p.totalVariaveis) - cents(p.totalParcelas))
     : 0;
-  return { p, guardar, manual, sobraAnterior, origem, orcamento: reais(cents(base) - cents(guardar)) };
+  return { p, guardar, manual, origem, orcamento: reais(cents(base) - cents(guardar)) };
 }
 
 // Tudo o que as telas mostram sobre um período.
@@ -389,7 +347,7 @@ export function resumoPeriodo({ ritmo, livre, id, agora = new Date() }) {
 
   return {
     id, chave: p.chave, periodo: p, doRitmo: p, fase, origem: b.origem, guardar: b.guardar, manual: b.manual,
-    sobraAnterior: b.sobraAnterior, orcamento,
+    orcamento,
     gastos, gasto, ajustes, restante, nDias, diaHoje, diasRestantes,
     gastoHoje, gastoAntesDeHoje, limiteHoje, podeHoje, porDiaAmanha, porDiaPlanejado,
     esperado, desvio, mediaDia, projecao, porDia, diasDoMes, porCategoria, maior

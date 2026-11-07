@@ -4,7 +4,7 @@ import {
   CATEGORIAS, categoria, chaveMes, isoDia, mesVizinho, rotuloMes, rotuloMesTitulo, rotuloDia,
   dinheiro, dinheiroCurto, aplicarTecla, valorDosDigitos, normalizarLivre,
   VALES, vale, resumoVale, resumoPeriodo, periodoDe, periodoVizinho, rotuloPeriodo, rotuloDatas,
-  usaEntradas, gastosEntre
+  gastosEntre
 } from "./calculo.js";
 
 const raiz = document.getElementById("app");
@@ -34,15 +34,12 @@ function lerDinheiro(texto) {
 }
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
-// "da 1ª entrada" (Ritmo com duas entradas) ou "de novembro" (mês inteiro).
 const nomeMes = (chave) => rotuloMes(chave).split(" de ")[0];
-const doPeriodo = (r) => (r.periodo.entrada ? `da ${r.periodo.entrada}ª entrada` : `de ${nomeMes(r.chave)}`);
-// Período escolhido nas abas; se o Ritmo mudou de formato (uma ou duas
-// entradas), volta para o atual.
+const doPeriodo = (r) => `de ${nomeMes(r.chave)}`;
+// Mês escolhido em Gastos, Resumo e Contas (null = o atual). Com duas
+// entradas no Ritmo, é o mês financeiro (do 5º dia útil à véspera do próximo).
 function periodoVisto() {
-  const id = est.periodo;
-  if (id && (id.split("-").length === 3) === usaEntradas(est.ritmo)) return id;
-  return periodoDe(est.ritmo, new Date());
+  return est.periodo || periodoDe(est.ritmo, new Date());
 }
 
 // ---------------- Conta e dados ----------------
@@ -137,11 +134,11 @@ function seletorMes() {
   </div>`;
 }
 function seletorPeriodo(r) {
-  const anterior = r.periodo.entrada ? "Entrada anterior" : "Mês anterior";
-  const proximo = r.periodo.entrada ? "Próxima entrada" : "Próximo mês";
+  const anterior = "Mês anterior";
+  const proximo = "Próximo mês";
   return `<div class="seletor-mes">
     <button type="button" class="seta" data-acao="periodo" data-passo="-1" aria-label="${anterior}">‹</button>
-    <span class="seletor-txt"><strong>${rotuloPeriodo(r.id)}</strong>${r.periodo.entrada ? `<small>${rotuloDatas(r.periodo)}</small>` : ""}</span>
+    <span class="seletor-txt"><strong>${rotuloPeriodo(r.id)}</strong>${r.periodo.ciclo ? `<small>${rotuloDatas(r.periodo)}</small>` : ""}</span>
     <button type="button" class="seta" data-acao="periodo" data-passo="1" aria-label="${proximo}">›</button>
   </div>`;
 }
@@ -171,7 +168,7 @@ function telaHoje(r, agora) {
   if (r.origem === "nenhuma") {
     hero = `<section class="hero">
       <p class="hero-rot">Dinheiro livre ${doPeriodo(r)}</p>
-      <p class="hero-titulo">${r.periodo.entrada ? "Falta o valor desta entrada" : "Falta a renda deste mês"}</p>
+      <p class="hero-titulo">Falta a renda deste mês</p>
       <p class="hero-sub">Lance a renda e as contas na aba Finanças do Ritmo, ou digite aqui quanto sobra depois das contas.</p>
       <button type="button" class="botao claro" data-acao="aba" data-aba="mes">Definir dinheiro livre</button>
     </section>`;
@@ -180,7 +177,7 @@ function telaHoje(r, agora) {
     // pelos dias. Mostra a conta inteira para achar o que está errado.
     const d = r.doRitmo;
     const partes = r.origem === "ritmo"
-      ? [`${r.periodo.entrada ? "entrada" : "renda"} ${dinheiro(d.renda)}`, r.sobraAnterior ? `${r.sobraAnterior > 0 ? "+" : "−"} ${dinheiro(Math.abs(r.sobraAnterior))} da 1ª entrada` : "",
+      ? [`${d.renda2 ? "entradas" : "renda"} ${dinheiro(d.renda)}`,
         `− contas ${dinheiro(d.totalContas)}`, d.totalVariaveis ? `− variáveis ${dinheiro(d.totalVariaveis)}` : "",
         d.totalParcelas ? `− parcelas ${dinheiro(d.totalParcelas)}` : "", r.guardar ? `− guardar ${dinheiro(r.guardar)}` : ""]
       : [`sobra digitada ${dinheiro(r.manual)}`, r.guardar ? `− guardar ${dinheiro(r.guardar)}` : ""];
@@ -203,7 +200,7 @@ function telaHoje(r, agora) {
       <div class="medidor" role="img" aria-label="${Math.round(usado * 100)}% do limite de hoje usado"><span style="width:${(usado * 100).toFixed(1)}%"></span></div>
       <p class="hero-sub">${dinheiro(r.gastoHoje)} gastos de ${dinheiro(Math.max(0, r.limiteHoje))} para hoje</p>
       <dl class="hero-pares">
-        <div><dt>${r.periodo.entrada ? `Livre na ${r.periodo.entrada}ª entrada` : "Livre no mês"}</dt><dd>${dinheiroCurto(r.restante)}</dd><small>de ${dinheiroCurto(r.orcamento)}</small></div>
+        <div><dt>Livre no mês</dt><dd>${dinheiroCurto(r.restante)}</dd><small>de ${dinheiroCurto(r.orcamento)}</small></div>
         <div><dt>Faltam</dt><dd>${plural(r.diasRestantes, "dia", "dias")}</dd><small>contando hoje, até ${ddmm(r.periodo.fim)}</small></div>
       </dl>
       <button type="button" class="hero-ajuste" data-acao="ajustar">Não bate com o que você tem? Ajustar</button>
@@ -223,7 +220,7 @@ function telaHoje(r, agora) {
   const pendentes = [...r.doRitmo.contas, ...r.doRitmo.parcelas].filter((c) => !c.pago);
   const contas = r.origem === "ritmo"
     ? `<button type="button" class="linha-contas" data-acao="aba" data-aba="mes">
-        <span><b>${r.periodo.entrada ? `Contas da ${r.periodo.entrada}ª entrada já descontadas` : "Contas do mês já descontadas"}</b><small>${pendentes.length ? `${plural(pendentes.length, "conta ainda a pagar", "contas ainda a pagar")} · ${dinheiro(r.doRitmo.aPagar)}` : "Todas pagas"}</small></span>
+        <span><b>Contas do mês já descontadas</b><small>${pendentes.length ? `${plural(pendentes.length, "conta ainda a pagar", "contas ainda a pagar")} · ${dinheiro(r.doRitmo.aPagar)}` : "Todas pagas"}</small></span>
         <span class="seta-dir">›</span>
       </button>` : "";
   const ontem = todos.filter((g) => g.dia === ontemIso);
@@ -279,7 +276,7 @@ function telaGastos(r, agora) {
   return `${seletorPeriodo(r)}
     ${chips}
     <p class="total-linha">${plural(lista.length, "gasto", "gastos")} · <strong>${dinheiro(total)}</strong></p>
-    ${grupos || `<p class="vazio">Nenhum gasto ${r.periodo.entrada ? `na ${rotuloPeriodo(r.id)}` : `em ${rotuloMes(r.chave)}`}.</p>`}`;
+    ${grupos || `<p class="vazio">Nenhum gasto em ${rotuloMes(r.chave)}.</p>`}`;
 }
 
 function graficoDias(r, agora) {
@@ -414,8 +411,9 @@ function telaMes(r) {
   const d = r.doRitmo;
   const doRitmo = r.origem === "ritmo"
     ? `<ul class="contas">
-        <li class="renda"><span class="conta-nome">${d.entrada ? `${d.entrada}ª entrada` : "Renda"}</span><span class="conta-valor">${dinheiro(d.renda)}</span></li>
-        ${d.entrada === 2 ? `<li class="renda"><span class="conta-nome">Sobra da 1ª entrada <span class="pill">já tirando os gastos do Livre</span></span><span class="conta-valor">${r.sobraAnterior < 0 ? "− " : "+ "}${dinheiro(Math.abs(r.sobraAnterior))}</span></li>` : ""}
+        ${d.renda2 ? `<li><span class="conta-nome">1ª entrada <span class="pill">${ddmm(d.inicio)}</span></span><span class="conta-valor">${dinheiro(d.renda1)}</span></li>
+        <li><span class="conta-nome">2ª entrada <span class="pill">dia 20</span></span><span class="conta-valor">${dinheiro(d.renda2)}</span></li>` : ""}
+        <li class="renda"><span class="conta-nome">${d.renda2 ? "Renda do mês (as duas entradas)" : "Renda"}</span><span class="conta-valor">${dinheiro(d.renda)}</span></li>
       </ul>
       <h3 class="sub">Contas fixas <span>− ${dinheiro(d.totalContas)}</span></h3>
       <ul class="contas">${d.contas.map(linhaConta).join("") || '<li class="vazio-li">Nenhuma conta fixa lançada.</li>'}</ul>
@@ -428,7 +426,7 @@ function telaMes(r) {
         return linhaConta(p) + (igual ? `<li class="repetida">Mesmo valor de “${esc(igual.nome)}” nas contas fixas. Se for a mesma coisa, ela está sendo contada duas vezes: no Ritmo, deixe o nome da conta fixa igual ao da dívida.</li>` : "");
       }).join("")}</ul>` : ""}
       ${r.orcamento < 0 ? `<p class="aviso">As contas e parcelas passam da renda em ${dinheiro(-r.orcamento)}. Confira se a renda está completa no Ritmo.</p>` : ""}`
-    : `<p class="aviso">O Ritmo ainda não tem renda lançada ${r.periodo.entrada ? `na ${rotuloPeriodo(r.id)}` : `em ${rotuloMes(r.chave)}`}. Lance lá na aba Finanças, ou digite abaixo quanto sobra depois das contas.</p>
+    : `<p class="aviso">O Ritmo ainda não tem renda lançada em ${rotuloMes(r.chave)}. Lance lá na aba Finanças, ou digite abaixo quanto sobra depois das contas.</p>
       <label class="campo" for="campo-manual"><span>Sobra depois das contas</span>
         <span class="campo-dinheiro"><i>R$</i><input id="campo-manual" inputmode="decimal" autocomplete="off" data-campo="orcamentoManual" value="${r.manual ? esc(dinheiro(r.manual).replace(/^R\$\s/, "")) : ""}" placeholder="0,00"></span>
       </label>`;
@@ -440,7 +438,7 @@ function telaMes(r) {
     <section class="bloco cartao">
       <div class="bloco-topo"><h2>Vem do Ritmo</h2><span class="so-leitura">só leitura</span></div>
       ${doRitmo}
-      <label class="campo" for="campo-guardar"><span>Quero guardar ${r.periodo.entrada ? "desta entrada" : "este mês"}</span>
+      <label class="campo" for="campo-guardar"><span>Quero guardar este mês</span>
         <span class="campo-dinheiro"><i>R$</i><input id="campo-guardar" inputmode="decimal" autocomplete="off" data-campo="guardar" value="${r.guardar ? esc(dinheiro(r.guardar).replace(/^R\$\s/, "")) : ""}" placeholder="0,00"></span>
       </label>
       <div class="resultado">
@@ -449,7 +447,7 @@ function telaMes(r) {
         <small>${r.orcamento > 0 ? `${dinheiro(r.porDiaPlanejado)} por dia de ${ddmm(r.periodo.inicio)} a ${ddmm(r.periodo.fim)}` : "Ainda sem valor para dividir pelos dias"}</small>
       </div>
       ${r.orcamento > 0 && r.fase !== "futuro" ? `<p class="linha-ajuste">Restam ${dinheiro(r.restante)} depois dos gastos do Livre. <button type="button" class="link" data-acao="ajustar">Ajustar</button></p>` : ""}
-      <p class="nota">É a mesma sobra que o Ritmo mostra. Renda, contas e parcelas se alteram lá. Os gastos que você registra aqui ficam só no Livre.</p>
+      <p class="nota">É a sobra do mês no Ritmo${d.renda2 ? ", somando as duas entradas" : ""}. Renda, contas e parcelas se alteram lá. Os gastos que você registra aqui ficam só no Livre.</p>
     </section>
     <section class="bloco conta">${conta}</section>`;
 }
@@ -501,7 +499,7 @@ function abrirAjuste() {
         <strong id="folha-titulo">Quanto sobrou de verdade?</strong>
         <span></span>
       </div>
-      <p class="ajuste-txt">Pelas contas, ${r.periodo.entrada ? `a ${rotuloPeriodo(id)}` : rotuloMes(r.chave)} ainda tem <b>${dinheiro(r.restante)}</b> livres. Digite quanto você tem de fato; a diferença entra como gasto feito antes do Livre.</p>
+      <p class="ajuste-txt">Pelas contas, ${rotuloMes(r.chave)} ainda tem <b>${dinheiro(r.restante)}</b> livres. Digite quanto você tem de fato; a diferença entra como gasto feito antes do Livre.</p>
       <p class="valor-grande" id="valor-grande" aria-live="polite"></p>
       <p class="saldo-vale" id="ajuste-dif"></p>
       <div class="teclado">

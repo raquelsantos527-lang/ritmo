@@ -76,44 +76,34 @@ test("um mês só: renda − contas − variáveis do Ritmo − parcelas que ain
   assert.equal(r.diasDoMes[29], 30);
 });
 
-test("duas entradas: datas do ciclo e período de cada dia", () => {
+test("duas entradas: o mês vai do 5º dia útil à véspera do próximo", () => {
   assert.ok(usaEntradas(ritmoEntradas));
   // 2/11/2026 é feriado (Finados): o 5º dia útil é segunda, 9/11.
   assert.equal(isoDia(quintoDiaUtil("2026-11")), "2026-11-09");
-  assert.equal(periodoDe(ritmoEntradas, new Date(2026, 10, 7)), "2026-10-2");
-  assert.equal(periodoDe(ritmoEntradas, new Date(2026, 10, 9)), "2026-11-1");
-  assert.equal(periodoDe(ritmoEntradas, new Date(2026, 10, 19)), "2026-11-1");
-  assert.equal(periodoDe(ritmoEntradas, new Date(2026, 10, 20)), "2026-11-2");
+  assert.equal(periodoDe(ritmoEntradas, new Date(2026, 10, 7)), "2026-10");
+  assert.equal(periodoDe(ritmoEntradas, new Date(2026, 10, 9)), "2026-11");
+  assert.equal(periodoDe(ritmoEntradas, new Date(2026, 11, 6)), "2026-11");
   assert.equal(periodoDe(ritmoMes, new Date(2026, 10, 7)), "2026-11");
-  assert.equal(periodoVizinho("2026-11-1", -1), "2026-10-2");
-  assert.equal(periodoVizinho("2026-11-2", 1), "2026-12-1");
-  assert.equal(periodoVizinho("2026-11-1", 1), "2026-11-2");
-  const p2 = periodoDoRitmo(ritmoEntradas, "2026-11-2");
-  assert.equal(rotuloDatas(p2), "20/11 a 06/12"); // "Sobra até 06/12" no Ritmo
+  assert.equal(periodoVizinho("2026-11", 1), "2026-12");
+  const p = periodoDoRitmo(ritmoEntradas, "2026-11");
+  assert.equal(rotuloDatas(p), "09/11 a 06/12"); // "Sobra até 06/12" no Ritmo
+  assert.equal(p.nDias, 28);
 });
 
-test("duas entradas: a sobra bate com a do Ritmo e passa da 1ª para a 2ª", () => {
-  const agora = new Date(2026, 10, 10, 12);
-  const vazio = normalizarLivre({});
-  const r1 = resumoPeriodo({ ritmo: ritmoEntradas, livre: vazio, id: "2026-11-1", agora });
-  // 1360 − (300 + 200 + 150 + 120) − 80 = 510
-  assert.equal(r1.orcamento, 510);
-  assert.equal(r1.periodo.contas.length, 4);
-  assert.equal(r1.fase, "atual");
-  assert.equal(r1.diasRestantes, 10); // 10 a 19/11
-  const r2 = resumoPeriodo({ ritmo: ritmoEntradas, livre: vazio, id: "2026-11-2", agora });
-  // 3690 + 510 − (1200 + 467 + 200) − 775 = 1558
-  assert.equal(r2.sobraAnterior, 510);
-  assert.equal(r2.orcamento, 1558);
-  assert.equal(r2.fase, "futuro");
+test("duas entradas: soma as entradas e desconta todas as contas do mês", () => {
+  const agora = new Date(2026, 10, 20, 12);
+  const r = resumoPeriodo({ ritmo: ritmoEntradas, livre: normalizarLivre({}), id: "2026-11", agora });
+  assert.equal(r.periodo.renda, 5050); // 1360 + 3690
+  // 5050 − 3237 de contas fixas − 855 de variáveis = 1558, a sobra final do Ritmo
+  assert.equal(r.orcamento, 1558);
+  assert.equal(r.diasRestantes, 17); // 20/11 a 06/12
 
-  // Gastou os 510 da 1ª entrada: nada passa para a 2ª.
-  const gastou = normalizarLivre({ gastos: { x: { valor: 510, categoria: "outros", dia: "2026-11-09" } } });
-  const r1b = resumoPeriodo({ ritmo: ritmoEntradas, livre: gastou, id: "2026-11-1", agora });
-  assert.equal(r1b.restante, 0);
-  const r2b = resumoPeriodo({ ritmo: ritmoEntradas, livre: gastou, id: "2026-11-2", agora });
-  assert.equal(r2b.sobraAnterior, 0);
-  assert.equal(r2b.orcamento, 1048);
+  // Começou a usar o Livre na 2ª entrada: os 510 da 1ª já foram gastos.
+  const ajustado = normalizarLivre({ gastos: { x: { valor: 510, categoria: "outros", dia: "2026-11-20", ajuste: true } } });
+  const r2 = resumoPeriodo({ ritmo: ritmoEntradas, livre: ajustado, id: "2026-11", agora });
+  assert.equal(r2.restante, 1048);
+  assert.equal(r2.gastoHoje, 0);
+  assert.equal(r2.limiteHoje, 61.64); // 1048 / 17
 });
 
 test("sem renda no Ritmo usa o valor digitado no Livre", () => {
@@ -150,12 +140,12 @@ test("gastos inválidos são descartados e a ordem é do mais novo", () => {
       c: { valor: 5, dia: "ontem" },
       d: { valor: 7, dia: "2026-11-04", categoria: "inexistente" }
     },
-    meses: { "2026-11-1": { guardar: 50 }, "2026-11-3": { guardar: 1 } }
+    meses: { "2026-11": { guardar: 50 }, "2026-11-1": { guardar: 1 } }
   });
   const lista = gastosDoMes(livre, "2026-11");
   assert.deepEqual(lista.map((g) => g.id), ["d", "a"]);
   assert.equal(lista[0].categoria, "outros");
-  assert.deepEqual(Object.keys(livre.meses), ["2026-11-1"]);
+  assert.deepEqual(Object.keys(livre.meses), ["2026-11"]);
 });
 
 test("rótulo dos dias", () => {
@@ -199,10 +189,11 @@ test("ajuste de saldo reduz o que sobra mas não conta como gasto de hoje", () =
     a: { valor: 300, categoria: "outros", dia: "2026-11-10", ajuste: true },
     b: { valor: 20, categoria: "cafe", dia: "2026-11-10" }
   } });
-  const r = resumoPeriodo({ ritmo: ritmoEntradas, livre, id: "2026-11-1", agora });
-  assert.equal(r.restante, 190); // 510 − 300 − 20
+  const r = resumoPeriodo({ ritmo: ritmoMes, livre, id: "2026-11", agora });
+  // 5000 − 2400 − 100 − 300 (Empréstimo) = 2200 livres
+  assert.equal(r.restante, 1880); // 2200 − 300 − 20
   assert.equal(r.gastoHoje, 20);
-  assert.equal(r.limiteHoje, 21); // (510 − 300) / 10 dias
-  assert.equal(r.porDia[1], 20);
+  assert.equal(r.limiteHoje, 90.47); // (2200 − 300) / 21 dias
+  assert.equal(r.porDia[9], 20);
   assert.deepEqual(r.porCategoria.map((c) => c.id), ["cafe"]);
 });

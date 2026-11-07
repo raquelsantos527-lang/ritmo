@@ -6,10 +6,10 @@ aba Finanças do Ritmo (só leitura).
 
 - Dinheiro livre de um período = renda − contas fixas − gastos variáveis do Ritmo − parcelas
   − o que você quer guardar (a mesma "sobra" que o Ritmo mostra).
-- Período: com duas entradas no Ritmo (campo `income2`), o mês começa no 5º dia útil; a 1ª
-  entrada vai até o dia 19 e a 2ª do dia 20 até a véspera do 5º dia útil seguinte. O que sobra
-  da 1ª (depois dos gastos do Livre) passa para a 2ª. Sem `income2`, o período é o mês.
-- Limite de hoje = o que sobrou até ontem ÷ dias que faltam no período (contando hoje).
+- Mês: com duas entradas no Ritmo (campo `income2`), é o mês financeiro de lá (do 5º dia útil
+  à véspera do 5º dia útil seguinte) e a renda é a soma das duas entradas. Sem `income2`, é o
+  mês do calendário.
+- Limite de hoje = o que sobrou até ontem ÷ dias que faltam no mês (contando hoje).
 - "Ajustar": você diz quanto tem de verdade e a diferença vira um gasto `ajuste: true`
   (gastos de antes do Livre), que reduz a sobra mas não conta como gasto do dia.
 - VA e VR têm saldo próprio (créditos − gastos pagos com o vale, acumulando entre meses)
@@ -20,7 +20,7 @@ aba Finanças do Ritmo (só leitura).
 Mesmo projeto Firebase e mesma conta do Ritmo:
 
 - lê `users/{uid}/ritmo_state/2` (Finanças do Ritmo), nunca grava nele;
-- grava em `users/{uid}/ritmo_state/10` (`data.gastos.{id}`, `data.creditos.{id}` dos vales e `data.meses.{AAAA-MM ou AAAA-MM-1/2}`).
+- grava em `users/{uid}/ritmo_state/10` (`data.gastos.{id}`, `data.creditos.{id}` dos vales e `data.meses.{AAAA-MM}`).
 
 ## Comandos
 
