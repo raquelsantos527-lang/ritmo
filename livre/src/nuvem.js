@@ -110,6 +110,9 @@ export function salvarCredito(credito) {
 export function apagarCredito(id) {
   gravar({ creditos: { [id]: deleteField() } });
 }
+export function salvarConfig(campos) {
+  gravar({ config: campos });
+}
 export function salvarMes(chave, campos) {
   gravar({ meses: { [chave]: campos } });
 }

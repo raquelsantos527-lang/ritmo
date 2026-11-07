@@ -143,7 +143,12 @@ export function normalizarLivre(raw) {
     if (!/^\d{4}-\d{2}$/.test(chave) || !m || typeof m !== "object") return;
     meses[chave] = { guardar: Math.max(0, reais(cents(m.guardar))), orcamentoManual: Math.max(0, reais(cents(m.orcamentoManual))) };
   });
-  return { gastos, creditos, meses };
+  // Dia em que o controle do dinheiro livre começa ("" = desde sempre;
+  // null = ainda não escolhido, o app usa o padrão).
+  const inicio = r.config && typeof r.config === "object" && "inicio" in r.config
+    ? (/^\d{4}-\d{2}-\d{2}$/.test(String(r.config.inicio || "")) ? String(r.config.inicio) : "")
+    : null;
+  return { gastos, creditos, meses, config: { inicio } };
 }
 
 // Mais recentes primeiro (dia, depois hora em que foi registrado).
@@ -294,16 +299,21 @@ function baseDoPeriodo(ritmo, livre, id, agora) {
 }
 
 // Tudo o que as telas mostram sobre um período.
-export function resumoPeriodo({ ritmo, livre, id, agora = new Date() }) {
+// `inicioControle`: dia em que você começou a controlar o dinheiro livre no
+// Livre. No mês em que ele cai, os dias e os gastos contam só a partir dele;
+// meses inteiros antes dele ficam com fase "antes" (sem limite do dia).
+export function resumoPeriodo({ ritmo, livre, id, agora = new Date(), inicioControle = "" }) {
   const b = baseDoPeriodo(ritmo, livre, id, agora);
   const { p, orcamento } = b;
-  const gastos = gastosEntre(livre, p.inicio, p.fim, "livre");
+  const antes = Boolean(inicioControle) && inicioControle > p.fim;
+  const desde = inicioControle && inicioControle > p.inicio && !antes ? inicioControle : p.inicio;
+  const gastos = gastosEntre(livre, desde, p.fim, "livre");
   const gasto = somar(gastos, (g) => g.valor);
   const restante = reais(cents(orcamento) - cents(gasto));
-  const nDias = p.nDias;
+  const nDias = difDias(dataDeIso(desde), dataDeIso(p.fim)) + 1;
   const hoje = isoDia(agora);
-  const fase = hoje < p.inicio ? "futuro" : hoje > p.fim ? "passado" : "atual";
-  const diaHoje = fase === "atual" ? difDias(dataDeIso(p.inicio), agora) + 1 : fase === "passado" ? nDias : 0;
+  const fase = antes ? "antes" : hoje < desde ? (desde > p.inicio && hoje >= p.inicio ? "antes" : "futuro") : hoje > p.fim ? "passado" : "atual";
+  const diaHoje = fase === "atual" ? difDias(dataDeIso(desde), agora) + 1 : fase === "passado" ? nDias : 0;
   const diasRestantes = fase === "atual" ? nDias - diaHoje + 1 : fase === "futuro" ? nDias : 0;
   const doDia = gastos.filter((g) => !g.ajuste);
   const gastoHoje = fase === "atual" ? somar(doDia.filter((g) => g.dia === hoje), (g) => g.valor) : 0;
@@ -326,7 +336,7 @@ export function resumoPeriodo({ ritmo, livre, id, agora = new Date() }) {
   const projecao = fase === "atual" ? reais(Math.round(cents(mediaDia) * nDias) + cents(ajustes)) : gasto;
 
   // Gasto por dia do período (índice 0 = primeiro dia) e o número do dia no mês.
-  const inicio = dataDeIso(p.inicio);
+  const inicio = dataDeIso(desde);
   const diasDoMes = Array.from({ length: nDias }, (_, i) => somarDias(inicio, i).getDate());
   const porDia = Array.from({ length: nDias }, () => 0);
   doDia.forEach((g) => {
@@ -348,7 +358,7 @@ export function resumoPeriodo({ ritmo, livre, id, agora = new Date() }) {
   return {
     id, chave: p.chave, periodo: p, doRitmo: p, fase, origem: b.origem, guardar: b.guardar, manual: b.manual,
     orcamento,
-    gastos, gasto, ajustes, restante, nDias, diaHoje, diasRestantes,
+    desde, gastos, gasto, ajustes, restante, nDias, diaHoje, diasRestantes,
     gastoHoje, gastoAntesDeHoje, limiteHoje, podeHoje, porDiaAmanha, porDiaPlanejado,
     esperado, desvio, mediaDia, projecao, porDia, diasDoMes, porCategoria, maior
   };

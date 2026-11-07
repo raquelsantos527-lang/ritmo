@@ -11,7 +11,7 @@ const raiz = document.getElementById("app");
 const est = {
   usuario: undefined, // undefined = carregando; null = fora da conta
   ritmo: null,
-  livre: { gastos: {}, creditos: {}, meses: {} },
+  livre: { gastos: {}, creditos: {}, meses: {}, config: { inicio: null } },
   aba: "hoje",
   mes: chaveMes(new Date()), // mês visto na aba VA e VR
   periodo: null, // período visto em Gastos, Resumo e Contas (null = o atual)
@@ -35,6 +35,10 @@ function lerDinheiro(texto) {
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const nomeMes = (chave) => rotuloMes(chave).split(" de ")[0];
+// Dia em que o controle do dinheiro livre começou. Enquanto não houver um
+// escolhido na aba Contas, vale 20/11/2026 (pedido da Raquel: até lá, só VA e VR).
+const INICIO_PADRAO = "2026-11-20";
+const inicioControle = () => (est.livre.config?.inicio ?? INICIO_PADRAO);
 const doPeriodo = (r) => `de ${nomeMes(r.chave)}`;
 // Mês escolhido em Gastos, Resumo e Contas (null = o atual). Com duas
 // entradas no Ritmo, é o mês financeiro (do 5º dia útil à véspera do próximo).
@@ -49,7 +53,7 @@ nuvem.aoMudarUsuario((u) => {
   desligar = [];
   est.usuario = u;
   est.ritmo = null;
-  est.livre = { gastos: {}, creditos: {}, meses: {} };
+  est.livre = { gastos: {}, creditos: {}, meses: {}, config: { inicio: null } };
   if (u) {
     desligar.push(nuvem.ouvirRitmo((dados) => { est.ritmo = dados; render(); }));
     desligar.push(nuvem.ouvirLivre((dados) => { est.livre = normalizarLivre(dados); render(); }));
@@ -105,7 +109,7 @@ function render() {
   renderAdiado = false;
   const agora = new Date();
   const id = est.aba === "hoje" ? periodoDe(est.ritmo, agora) : periodoVisto();
-  const r = resumoPeriodo({ ritmo: est.ritmo, livre: est.livre, id, agora });
+  const r = resumoPeriodo({ ritmo: est.ritmo, livre: est.livre, id, agora, inicioControle: inicioControle() });
   document.getElementById("conteudo").innerHTML = TELAS[est.aba](r, agora);
   document.querySelectorAll(".aba").forEach((b) => b.setAttribute("aria-current", String(b.dataset.aba === est.aba)));
   renderTopo();
@@ -165,7 +169,18 @@ function chipRitmo(r) {
 
 function telaHoje(r, agora) {
   let hero;
-  if (r.origem === "nenhuma") {
+  let comeco = "";
+  if (r.fase === "antes") {
+    const ini = inicioControle();
+    const [a, m, d] = ini.split("-").map(Number);
+    const semana = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"][new Date(a, m - 1, d).getDay()];
+    hero = `<section class="hero">
+      <p class="hero-rot">Dinheiro livre</p>
+      <p class="hero-titulo">O controle começa ${semana}, ${ddmm(ini)}</p>
+      <p class="hero-sub">Até lá, registre só os gastos com VA e VR. A partir de ${ddmm(ini)}, o Livre divide o que sobrar do mês pelos dias até a próxima renda.</p>
+      <button type="button" class="botao claro" data-acao="aba" data-aba="vales">Ir para VA e VR</button>
+    </section>`;
+  } else if (r.origem === "nenhuma") {
     hero = `<section class="hero">
       <p class="hero-rot">Dinheiro livre ${doPeriodo(r)}</p>
       <p class="hero-titulo">Falta a renda deste mês</p>
@@ -207,6 +222,12 @@ function telaHoje(r, agora) {
     </section>`;
   }
 
+  if (r.fase === "atual" && r.desde > r.periodo.inicio && r.diaHoje <= 3 && !r.ajustes && r.orcamento > 0) {
+    comeco = `<button type="button" class="linha-contas destaque" data-acao="ajustar">
+      <span><b>Você começou em ${ddmm(r.desde)}. Quanto tem livre hoje?</b><small>O que já saiu antes disso não está no Livre. Informe o valor real para o limite do dia ficar certo.</small></span>
+      <span class="seta-dir">›</span>
+    </button>`;
+  }
   const hojeIso = isoDia(agora);
   const ontemIso = isoDia(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 1));
   const todos = gastosEntre(est.livre, ontemIso, hojeIso);
@@ -235,7 +256,8 @@ function telaHoje(r, agora) {
   }).join("")}</div>`;
 
   return `${hero}
-    ${r.origem !== "nenhuma" ? chipRitmo(r) : ""}
+    ${comeco}
+    ${r.origem !== "nenhuma" && r.fase === "atual" ? chipRitmo(r) : ""}
     ${cartoesVales}
     <section class="bloco">
       <div class="bloco-topo"><h2>Gastos de hoje</h2><span>${dinheiro(r.gastoHoje)}${valeHoje ? ` <em class="mais-vale">+ ${dinheiro(valeHoje)} em vale</em>` : ""}</span></div>
@@ -449,6 +471,12 @@ function telaMes(r) {
       ${r.orcamento > 0 && r.fase !== "futuro" ? `<p class="linha-ajuste">Restam ${dinheiro(r.restante)} depois dos gastos do Livre. <button type="button" class="link" data-acao="ajustar">Ajustar</button></p>` : ""}
       <p class="nota">É a sobra do mês no Ritmo${d.renda2 ? ", somando as duas entradas" : ""}. Renda, contas e parcelas se alteram lá. Os gastos que você registra aqui ficam só no Livre.</p>
     </section>
+    <section class="bloco cartao">
+      <label class="campo" for="campo-inicio"><span>Começar o controle do dinheiro livre em</span>
+        <input id="campo-inicio" class="campo-data" type="date" data-config="inicio" value="${esc(inicioControle())}">
+      </label>
+      <p class="nota">Antes desse dia o Livre não calcula limite: use só VA e VR. No mês do início, os dias contam a partir dele.</p>
+    </section>
     <section class="bloco conta">${conta}</section>`;
 }
 
@@ -487,9 +515,9 @@ function renderEntrar() {
 function abrirAjuste() {
   const agora = new Date();
   const id = est.aba === "hoje" ? periodoDe(est.ritmo, agora) : periodoVisto();
-  const r = resumoPeriodo({ ritmo: est.ritmo, livre: est.livre, id, agora });
+  const r = resumoPeriodo({ ritmo: est.ritmo, livre: est.livre, id, agora, inicioControle: inicioControle() });
   const hoje = isoDia(agora);
-  const dia = hoje >= r.periodo.inicio && hoje <= r.periodo.fim ? hoje : r.periodo.inicio;
+  const dia = hoje >= r.desde && hoje <= r.periodo.fim ? hoje : r.desde;
   folha = { tipo: "ajuste", digitos: String(Math.max(0, Math.round(r.restante * 100))), restante: r.restante, dia, id };
   const teclas = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "apagar"];
   document.getElementById("folha-raiz").innerHTML = `<div class="folha-fundo" data-acao="fechar"></div>
@@ -746,6 +774,13 @@ document.addEventListener("click", (e) => {
 
 // Valores digitados na aba Mês: gravam ao sair do campo.
 document.addEventListener("change", (e) => {
+  const config = e.target.closest("[data-config]");
+  if (config) {
+    const valor = /^\d{4}-\d{2}-\d{2}$/.test(config.value) ? config.value : "";
+    nuvem.salvarConfig({ [config.dataset.config]: valor });
+    avisar(valor ? `Controle a partir de ${ddmm(valor)}` : "Controle sem data de início");
+    return;
+  }
   const campo = e.target.closest("[data-campo]");
   if (!campo) return;
   const chave = periodoVisto();

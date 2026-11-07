@@ -418,3 +418,6 @@ h1, h2, h3, p { margin: 0; }
 .ajuste-txt b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .linha-ajuste { font-size: 13.5px; color: var(--muted); margin-top: 6px; }
 .linha-ajuste .link { font-size: 13.5px; margin-left: 4px; }
+.linha-contas.destaque { background: var(--accent-soft); }
+.linha-contas.destaque small { color: var(--ink); opacity: .8; }
+.campo-data { padding: 11px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); font-size: 16px; font-weight: 600; }

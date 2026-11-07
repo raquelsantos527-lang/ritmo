@@ -197,3 +197,24 @@ test("ajuste de saldo reduz o que sobra mas não conta como gasto de hoje", () =
   assert.equal(r.porDia[9], 20);
   assert.deepEqual(r.porCategoria.map((c) => c.id), ["cafe"]);
 });
+
+test("controle começando no meio do mês (20/11)", () => {
+  const livre = normalizarLivre({ gastos: {
+    antes: { valor: 99, categoria: "cafe", dia: "2026-11-15" },
+    depois: { valor: 10, categoria: "cafe", dia: "2026-11-20" }
+  } });
+  const base = { ritmo: ritmoEntradas, livre, id: "2026-11", inicioControle: "2026-11-20" };
+  // Antes de 20/11: ainda não começou.
+  assert.equal(resumoPeriodo({ ...base, agora: new Date(2026, 10, 15) }).fase, "antes");
+  assert.equal(resumoPeriodo({ ...base, id: "2026-10", agora: new Date(2026, 10, 7) }).fase, "antes");
+  // A partir de 20/11: só os dias e os gastos de 20/11 a 06/12 contam.
+  const r = resumoPeriodo({ ...base, agora: new Date(2026, 10, 20, 12) });
+  assert.equal(r.fase, "atual");
+  assert.equal(r.desde, "2026-11-20");
+  assert.equal(r.nDias, 17);
+  assert.equal(r.diasRestantes, 17);
+  assert.equal(r.gasto, 10);
+  assert.equal(r.diasDoMes[0], 20);
+  assert.equal(normalizarLivre({}).config.inicio, null);
+  assert.equal(normalizarLivre({ config: { inicio: "" } }).config.inicio, "");
+});

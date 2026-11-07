@@ -10,6 +10,8 @@ aba Finanças do Ritmo (só leitura).
   à véspera do 5º dia útil seguinte) e a renda é a soma das duas entradas. Sem `income2`, é o
   mês do calendário.
 - Limite de hoje = o que sobrou até ontem ÷ dias que faltam no mês (contando hoje).
+- Início do controle (`data.config.inicio`, aba Contas; padrão 20/11/2026): antes dele o
+  Livre não calcula limite (só VA e VR); no mês do início, dias e gastos contam a partir dele.
 - "Ajustar": você diz quanto tem de verdade e a diferença vira um gasto `ajuste: true`
   (gastos de antes do Livre), que reduz a sobra mas não conta como gasto do dia.
 - VA e VR têm saldo próprio (créditos − gastos pagos com o vale, acumulando entre meses)

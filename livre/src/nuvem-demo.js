@@ -4,7 +4,7 @@
 import { chaveMes, isoDia } from "./calculo.js";
 
 export const modoDemo = true;
-const CHAVE_LOCAL = "livre-demo-v5";
+const CHAVE_LOCAL = "livre-demo-v6";
 
 // Ritmo de exemplo com duas entradas (5º dia útil e dia 20), como na conta
 // da Raquel, para o mês anterior, o atual e o próximo.
@@ -75,7 +75,7 @@ function livreExemplo(agora = new Date()) {
     "cr-vr": { id: "cr-vr", vale: "vr", valor: 880, dia: primeiro, nota: "Crédito do mês", criadoEm: primeiro },
     "cr-vr-sobra": { id: "cr-vr-sobra", vale: "vr", valor: 46.3, dia: primeiro, nota: "Saldo que já estava no cartão", criadoEm: primeiro }
   };
-  return { gastos, creditos, meses: { [chaveMes(agora)]: { guardar: 600 } } };
+  return { gastos, creditos, meses: { [chaveMes(agora)]: { guardar: 600 } }, config: { inicio: "" } };
 }
 
 let dados = null;
@@ -104,5 +104,6 @@ export function salvarGasto(g) { dados.gastos[g.id] = g; mudou(); }
 export function apagarGasto(id) { delete dados.gastos[id]; mudou(); }
 export function salvarCredito(c) { dados.creditos = dados.creditos || {}; dados.creditos[c.id] = c; mudou(); }
 export function apagarCredito(id) { delete dados.creditos?.[id]; mudou(); }
+export function salvarConfig(campos) { dados.config = { ...(dados.config || {}), ...campos }; mudou(); }
 export function salvarMes(chave, campos) { dados.meses[chave] = { ...(dados.meses[chave] || {}), ...campos }; mudou(); }
 export function restaurarExemplo() { dados = { mes: chaveMes(new Date()), ...livreExemplo() }; mudou(); }
