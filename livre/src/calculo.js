@@ -1,10 +1,9 @@
 // Cálculo do dinheiro livre. Funções puras (sem tela e sem nuvem) para poderem
 // ser testadas com `npm test`.
 //
-// Dinheiro livre de um período = renda − contas fixas − gastos variáveis do
-// Ritmo − parcelas de dívidas − o que você quer guardar: a mesma "sobra" que
-// o Ritmo mostra. Tudo isso vem da aba Finanças do Ritmo (só leitura); o
-// "guardar" e os gastos do dia a dia ficam no Livre.
+// Dinheiro livre do mês = o valor que você define no Livre. A sobra calculada
+// pelo Ritmo (renda − contas − variáveis − parcelas, só leitura) aparece como
+// referência. Os gastos do dia a dia e os vales ficam no Livre.
 
 export const CATEGORIAS = [
   { id: "cafe", nome: "Café e lanche", icone: "☕" },
@@ -141,7 +140,7 @@ export function normalizarLivre(raw) {
   const meses = {};
   Object.entries(r.meses && typeof r.meses === "object" ? r.meses : {}).forEach(([chave, m]) => {
     if (!/^\d{4}-\d{2}$/.test(chave) || !m || typeof m !== "object") return;
-    meses[chave] = { guardar: Math.max(0, reais(cents(m.guardar))), orcamentoManual: Math.max(0, reais(cents(m.orcamentoManual))) };
+    meses[chave] = { orcamentoManual: Math.max(0, reais(cents(m.orcamentoManual))) };
   });
   // Dia em que o controle do dinheiro livre começa ("" = desde sempre;
   // null = ainda não escolhido, o app usa o padrão).
@@ -284,18 +283,16 @@ export function gastosEntre(livre, inicio, fim, forma) {
     .sort((a, b) => b.dia.localeCompare(a.dia) || b.criadoEm.localeCompare(a.criadoEm));
 }
 
-// Dinheiro livre do período antes dos gastos do Livre: renda − contas −
-// variáveis do Ritmo − parcelas − guardar.
+// O dinheiro livre do mês é o valor que você define no Livre (pode incluir
+// outras receitas). A sobra pelo Ritmo (renda − contas − variáveis −
+// parcelas) aparece só como referência.
 function baseDoPeriodo(ritmo, livre, id, agora) {
   const p = periodoDoRitmo(ritmo, id, agora);
-  const cfg = livre?.meses?.[id] || {};
-  const guardar = num(cfg.guardar);
-  const manual = num(cfg.orcamentoManual);
-  const origem = p.renda > 0 ? "ritmo" : manual > 0 ? "manual" : "nenhuma";
-  const base = origem === "manual" ? manual
-    : origem === "ritmo" ? reais(cents(p.renda) - cents(p.totalContas) - cents(p.totalVariaveis) - cents(p.totalParcelas))
-    : 0;
-  return { p, guardar, manual, origem, orcamento: reais(cents(base) - cents(guardar)) };
+  const manual = num(livre?.meses?.[id]?.orcamentoManual);
+  const sobraRitmo = p.renda > 0
+    ? reais(cents(p.renda) - cents(p.totalContas) - cents(p.totalVariaveis) - cents(p.totalParcelas))
+    : null;
+  return { p, manual, sobraRitmo, origem: manual > 0 ? "manual" : "nenhuma", orcamento: manual };
 }
 
 // Tudo o que as telas mostram sobre um período.
@@ -356,7 +353,7 @@ export function resumoPeriodo({ ritmo, livre, id, agora = new Date(), inicioCont
   const maior = doDia.reduce((mx, g) => (!mx || g.valor > mx.valor ? g : mx), null);
 
   return {
-    id, chave: p.chave, periodo: p, doRitmo: p, fase, origem: b.origem, guardar: b.guardar, manual: b.manual,
+    id, chave: p.chave, periodo: p, doRitmo: p, fase, origem: b.origem, manual: b.manual, sobraRitmo: b.sobraRitmo,
     orcamento,
     desde, gastos, gasto, ajustes, restante, nDias, diaHoje, diasRestantes,
     gastoHoje, gastoAntesDeHoje, limiteHoje, podeHoje, porDiaAmanha, porDiaPlanejado,
@@ -364,16 +361,20 @@ export function resumoPeriodo({ ritmo, livre, id, agora = new Date(), inicioCont
   };
 }
 
-// Dias de segunda a sexta entre dois dias do mês (inclusive). Feriados não
-// são descontados.
-function diasUteis(chave, de, ate) {
+// Recarga do VA e do VR: último dia útil do mês (segunda a sexta, sem
+// feriados nacionais).
+export function ultimoDiaUtil(chave) {
   const [a, m] = chave.split("-").map(Number);
-  let n = 0;
-  for (let d = de; d <= ate; d++) {
-    const s = new Date(a, m - 1, d).getDay();
-    if (s !== 0 && s !== 6) n++;
+  for (let dia = new Date(a, m, 0).getDate(); dia >= 1; dia--) {
+    const d = new Date(a, m - 1, dia);
+    if (d.getDay() !== 0 && d.getDay() !== 6 && !feriadoNacional(d)) return d;
   }
-  return n;
+  return new Date(a, m, 0);
+}
+// Próxima recarga a partir de hoje (no próprio dia da recarga, já é a do mês seguinte).
+export function proximaRecarga(agora = new Date()) {
+  const desteMes = ultimoDiaUtil(chaveMes(agora));
+  return diaSo(agora) < desteMes ? desteMes : ultimoDiaUtil(mesVizinho(chaveMes(agora), 1));
 }
 
 // Saldo e movimentos de um vale num mês.
@@ -396,13 +397,19 @@ export function resumoVale({ livre, vale: id, chave, agora = new Date() }) {
   const nDias = diasNoMes(chave);
   const chaveAtual = chaveMes(agora);
   const fase = chave === chaveAtual ? "atual" : chave < chaveAtual ? "passado" : "futuro";
-  const uteisRestantes = fase === "atual" ? diasUteis(chave, agora.getDate(), nDias) : fase === "futuro" ? diasUteis(chave, 1, nDias) : 0;
-  const porDiaUtil = uteisRestantes > 0 && saldo > 0 ? reais(Math.floor(cents(saldo) / uteisRestantes)) : null;
+  // O saldo é dividido por todos os dias (úteis ou não) até a próxima recarga.
+  const recarga = fase === "atual" ? proximaRecarga(agora) : null;
+  const diasAteRecarga = recarga ? difDias(agora, recarga) : 0;
+  const porDia = diasAteRecarga > 0 && saldo > 0 ? reais(Math.floor(cents(saldo) / diasAteRecarga)) : null;
+  // A recarga deste mês (último dia útil) já chegou e ainda não foi registrada?
+  const recargaDoMes = ultimoDiaUtil(chave);
+  const recargaPendente = fase === "atual" && diaSo(agora) >= recargaDoMes && !creditos.some((c) => c.dia >= isoDia(recargaDoMes));
   const ultimo = creditos.filter((c) => c.dia <= fim).sort((a, b) => b.dia.localeCompare(a.dia))[0] || null;
 
   return {
     id, chave, fase, saldo, saldoInicio, creditadoMes, gastoMes, movimentos,
-    uteisRestantes, porDiaUtil,
+    proximaRecarga: recarga ? isoDia(recarga) : "", diasAteRecarga, porDia,
+    recargaDoMes: isoDia(recargaDoMes), recargaPendente,
     ultimoCredito: ultimo ? ultimo.valor : 0,
     usado: creditos.length > 0 || gastos.length > 0
   };

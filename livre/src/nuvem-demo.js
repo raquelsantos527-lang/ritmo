@@ -1,10 +1,10 @@
 // Modo demonstração: mesma interface de nuvem.js, com dados de exemplo
 // guardados só neste navegador. Usado por `npm run demo` e pela página de
 // prévia. Nada aqui fala com o Firebase.
-import { chaveMes, isoDia } from "./calculo.js";
+import { chaveMes, isoDia, mesVizinho } from "./calculo.js";
 
 export const modoDemo = true;
-const CHAVE_LOCAL = "livre-demo-v6";
+const CHAVE_LOCAL = "livre-demo-v7";
 
 // Ritmo de exemplo com duas entradas (5º dia útil e dia 20), como na conta
 // da Raquel, para o mês anterior, o atual e o próximo.
@@ -75,7 +75,10 @@ function livreExemplo(agora = new Date()) {
     "cr-vr": { id: "cr-vr", vale: "vr", valor: 880, dia: primeiro, nota: "Crédito do mês", criadoEm: primeiro },
     "cr-vr-sobra": { id: "cr-vr-sobra", vale: "vr", valor: 46.3, dia: primeiro, nota: "Saldo que já estava no cartão", criadoEm: primeiro }
   };
-  return { gastos, creditos, meses: { [chaveMes(agora)]: { guardar: 600 } }, config: { inicio: "" } };
+  // Dinheiro livre definido para o mês anterior e o atual (o mês financeiro
+  // começa no 5º dia útil, então nos primeiros dias ainda vale o anterior).
+  const meses = { [chaveMes(agora)]: { orcamentoManual: 1400 }, [mesVizinho(chaveMes(agora), -1)]: { orcamentoManual: 1400 } };
+  return { gastos, creditos, meses, config: { inicio: "" } };
 }
 
 let dados = null;

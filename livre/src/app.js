@@ -169,7 +169,6 @@ function chipRitmo(r) {
 
 function telaHoje(r, agora) {
   let hero;
-  let comeco = "";
   if (r.fase === "antes") {
     const ini = inicioControle();
     const [a, m, d] = ini.split("-").map(Number);
@@ -183,25 +182,9 @@ function telaHoje(r, agora) {
   } else if (r.origem === "nenhuma") {
     hero = `<section class="hero">
       <p class="hero-rot">Dinheiro livre ${doPeriodo(r)}</p>
-      <p class="hero-titulo">Falta a renda deste mês</p>
-      <p class="hero-sub">Lance a renda e as contas na aba Finanças do Ritmo, ou digite aqui quanto sobra depois das contas.</p>
-      <button type="button" class="botao claro" data-acao="aba" data-aba="mes">Definir dinheiro livre</button>
-    </section>`;
-  } else if (r.orcamento <= 0) {
-    // As contas do mês (no Ritmo) já passam da renda: não há o que dividir
-    // pelos dias. Mostra a conta inteira para achar o que está errado.
-    const d = r.doRitmo;
-    const partes = r.origem === "ritmo"
-      ? [`${d.renda2 ? "entradas" : "renda"} ${dinheiro(d.renda)}`,
-        `− contas ${dinheiro(d.totalContas)}`, d.totalVariaveis ? `− variáveis ${dinheiro(d.totalVariaveis)}` : "",
-        d.totalParcelas ? `− parcelas ${dinheiro(d.totalParcelas)}` : "", r.guardar ? `− guardar ${dinheiro(r.guardar)}` : ""]
-      : [`sobra digitada ${dinheiro(r.manual)}`, r.guardar ? `− guardar ${dinheiro(r.guardar)}` : ""];
-    hero = `<section class="hero">
-      <p class="hero-rot">Dinheiro livre ${doPeriodo(r)}</p>
-      <p class="hero-titulo">${r.orcamento < 0 ? `As contas passam da renda em ${dinheiro(-r.orcamento)}` : "As contas levam a renda inteira"}</p>
-      <p class="hero-sub">${partes.filter(Boolean).join(" ")}</p>
-      <p class="hero-sub">Confira no Ritmo se a renda está completa e se alguma parcela aparece duas vezes (nas contas fixas e nas dívidas).</p>
-      <button type="button" class="botao claro" data-acao="aba" data-aba="mes">Ver as contas</button>
+      <p class="hero-titulo">Quanto sobra para gastar?</p>
+      <p class="hero-sub">Defina o valor na aba Contas.${r.sobraRitmo > 0 ? ` Pelo Ritmo, sobram ${dinheiro(r.sobraRitmo)} depois das contas.` : ""}</p>
+      <button type="button" class="botao claro" data-acao="aba" data-aba="mes">Definir o valor</button>
     </section>`;
   } else {
     const mesEstourado = r.restante < 0;
@@ -222,12 +205,6 @@ function telaHoje(r, agora) {
     </section>`;
   }
 
-  if (r.fase === "atual" && r.desde > r.periodo.inicio && r.diaHoje <= 3 && !r.ajustes && r.orcamento > 0) {
-    comeco = `<button type="button" class="linha-contas destaque" data-acao="ajustar">
-      <span><b>Você começou em ${ddmm(r.desde)}. Quanto tem livre hoje?</b><small>O que já saiu antes disso não está no Livre. Informe o valor real para o limite do dia ficar certo.</small></span>
-      <span class="seta-dir">›</span>
-    </button>`;
-  }
   const hojeIso = isoDia(agora);
   const ontemIso = isoDia(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 1));
   const todos = gastosEntre(est.livre, ontemIso, hojeIso);
@@ -239,9 +216,9 @@ function telaHoje(r, agora) {
   const amanha = r.porDiaAmanha != null && r.orcamento > 0
     ? `<p class="nota">Se parar por aqui, amanhã o limite fica em <strong>${dinheiro(Math.max(0, r.porDiaAmanha))}</strong>.</p>` : "";
   const pendentes = [...r.doRitmo.contas, ...r.doRitmo.parcelas].filter((c) => !c.pago);
-  const contas = r.origem === "ritmo"
+  const contas = r.doRitmo.temMes && r.doRitmo.contas.length
     ? `<button type="button" class="linha-contas" data-acao="aba" data-aba="mes">
-        <span><b>Contas do mês já descontadas</b><small>${pendentes.length ? `${plural(pendentes.length, "conta ainda a pagar", "contas ainda a pagar")} · ${dinheiro(r.doRitmo.aPagar)}` : "Todas pagas"}</small></span>
+        <span><b>Contas do mês no Ritmo</b><small>${pendentes.length ? `${plural(pendentes.length, "conta ainda a pagar", "contas ainda a pagar")} · ${dinheiro(r.doRitmo.aPagar)}` : "Todas pagas"}</small></span>
         <span class="seta-dir">›</span>
       </button>` : "";
   const ontem = todos.filter((g) => g.dia === ontemIso);
@@ -251,12 +228,11 @@ function telaHoje(r, agora) {
     return `<button type="button" class="vale-mini" data-vale="${v.id}" data-acao="aba" data-aba="vales">
       <span class="vale-sigla">${v.sigla}</span>
       <strong>${rv.usado ? dinheiro(rv.saldo) : "Configurar"}</strong>
-      <small>${!rv.usado ? "toque para começar" : rv.id === "vr" && rv.porDiaUtil != null ? `${dinheiro(rv.porDiaUtil)} por dia útil` : "de saldo"}</small>
+      <small>${!rv.usado ? "toque para começar" : rv.recargaPendente ? "a recarga já caiu?" : rv.porDia != null ? `${dinheiro(rv.porDia)} por dia` : "de saldo"}</small>
     </button>`;
   }).join("")}</div>`;
 
   return `${hero}
-    ${comeco}
     ${r.origem !== "nenhuma" && r.fase === "atual" ? chipRitmo(r) : ""}
     ${cartoesVales}
     <section class="bloco">
@@ -341,18 +317,19 @@ function telaVales(r, agora) {
       <section class="vale-cartao" data-vale="${atual}">
         <p class="vale-nome">${v.nome}</p>
         <p class="vale-titulo">Comece pelo saldo de hoje</p>
-        <p class="vale-sub">Olhe no app do cartão quanto tem agora e registre aqui. Depois, a cada mês, registre o crédito que cair.</p>
+        <p class="vale-sub">Olhe no app do cartão quanto tem agora e registre aqui. Depois, registre cada recarga (cai no último dia útil do mês).</p>
         <button type="button" class="botao claro" data-acao="novo-credito" data-vale="${atual}">Registrar saldo do ${v.sigla}</button>
       </section>
       <p class="nota">Gastos pagos com ${v.sigla} saem do saldo do vale e não do seu dinheiro livre. Ao lançar um gasto, escolha <b>Pagar com ${v.sigla}</b>.</p>`;
   }
   const usado = rv.saldoInicio + rv.creditadoMes > 0 ? Math.min(1, rv.gastoMes / (rv.saldoInicio + rv.creditadoMes)) : 1;
   const extra = rv.fase === "passado" ? "Saldo no fim do mês"
-    : atual === "vr" && rv.porDiaUtil != null ? `${dinheiro(rv.porDiaUtil)} por dia útil · ${plural(rv.uteisRestantes, "dia útil", "dias úteis")} até o fim do mês`
-    : rv.porDiaUtil != null ? `${plural(rv.uteisRestantes, "dia útil", "dias úteis")} até o fim do mês` : "";
-  const semCredito = rv.fase !== "passado" && !rv.creditadoMes
-    ? `<button type="button" class="linha-contas" data-acao="novo-credito" data-vale="${atual}">
-        <span><b>O ${v.sigla} de ${rotuloMes(est.mes).split(" de ")[0]} já caiu?</b><small>Toque para registrar${rv.ultimoCredito ? ` ${dinheiro(rv.ultimoCredito)}, como da última vez` : " o crédito"}</small></span>
+    : rv.porDia != null ? `${dinheiro(rv.porDia)} por dia · ${plural(rv.diasAteRecarga, "dia", "dias")} até a recarga de ${rotuloDia(rv.proximaRecarga, agora).toLowerCase()}`
+    : rv.proximaRecarga ? `Próxima recarga: ${rotuloDia(rv.proximaRecarga, agora).toLowerCase()}` : "";
+  // A recarga cai no último dia útil do mês; a partir desse dia, pede para registrar.
+  const semCredito = rv.recargaPendente
+    ? `<button type="button" class="linha-contas destaque" data-acao="novo-credito" data-vale="${atual}">
+        <span><b>A recarga do ${v.sigla} de ${ddmm(rv.recargaDoMes)} já caiu?</b><small>Toque para registrar${rv.ultimoCredito ? ` ${dinheiro(rv.ultimoCredito)}, como da última vez` : " o valor"}</small></span>
         <span class="seta-dir">›</span>
       </button>` : "";
   const movimentos = rv.movimentos.map((m) => m.tipo === "credito"
@@ -424,53 +401,64 @@ function telaResumo(r, agora) {
 }
 
 function linhaConta(c) {
-  const situacao = c.pago ? '<span class="pill" data-tom="bom">paga</span>'
+  const situacao = c.semSituacao ? "" : c.pago ? '<span class="pill" data-tom="bom">paga</span>'
     : c.diaVencimento ? `<span class="pill">vence dia ${c.diaVencimento}</span>` : '<span class="pill">a pagar</span>';
   return `<li><span class="conta-nome">${esc(c.nome)} ${situacao}</span><span class="conta-valor">${dinheiro(c.valor)}</span></li>`;
 }
 
 function telaMes(r) {
   const d = r.doRitmo;
-  const doRitmo = r.origem === "ritmo"
-    ? `<ul class="contas">
-        ${d.renda2 ? `<li><span class="conta-nome">1ª entrada <span class="pill">${ddmm(d.inicio)}</span></span><span class="conta-valor">${dinheiro(d.renda1)}</span></li>
-        <li><span class="conta-nome">2ª entrada <span class="pill">dia 20</span></span><span class="conta-valor">${dinheiro(d.renda2)}</span></li>` : ""}
-        <li class="renda"><span class="conta-nome">${d.renda2 ? "Renda do mês (as duas entradas)" : "Renda"}</span><span class="conta-valor">${dinheiro(d.renda)}</span></li>
-      </ul>
-      <h3 class="sub">Contas fixas <span>− ${dinheiro(d.totalContas)}</span></h3>
-      <ul class="contas">${d.contas.map(linhaConta).join("") || '<li class="vazio-li">Nenhuma conta fixa lançada.</li>'}</ul>
-      ${d.variaveis.length ? `<h3 class="sub">Gastos variáveis no Ritmo <span>− ${dinheiro(d.totalVariaveis)}</span></h3>
-      <ul class="contas">${d.variaveis.map((c) => `<li><span class="conta-nome">${esc(c.nome)}</span><span class="conta-valor">${dinheiro(c.valor)}</span></li>`).join("")}</ul>` : ""}
-      ${d.parcelas.length ? `<h3 class="sub">Parcelas de dívidas <span>− ${dinheiro(d.totalParcelas)}</span></h3>
-      <ul class="contas">${d.parcelas.map((p) => {
-        // Mesmo valor de uma conta fixa: talvez seja a mesma coisa contada duas vezes.
-        const igual = d.contas.find((c) => Math.abs(c.valor - p.valor) < 0.005);
-        return linhaConta(p) + (igual ? `<li class="repetida">Mesmo valor de “${esc(igual.nome)}” nas contas fixas. Se for a mesma coisa, ela está sendo contada duas vezes: no Ritmo, deixe o nome da conta fixa igual ao da dívida.</li>` : "");
-      }).join("")}</ul>` : ""}
-      ${r.orcamento < 0 ? `<p class="aviso">As contas e parcelas passam da renda em ${dinheiro(-r.orcamento)}. Confira se a renda está completa no Ritmo.</p>` : ""}`
-    : `<p class="aviso">O Ritmo ainda não tem renda lançada em ${rotuloMes(r.chave)}. Lance lá na aba Finanças, ou digite abaixo quanto sobra depois das contas.</p>
-      <label class="campo" for="campo-manual"><span>Sobra depois das contas</span>
-        <span class="campo-dinheiro"><i>R$</i><input id="campo-manual" inputmode="decimal" autocomplete="off" data-campo="orcamentoManual" value="${r.manual ? esc(dinheiro(r.manual).replace(/^R\$\s/, "")) : ""}" placeholder="0,00"></span>
-      </label>`;
+  const mes = nomeMes(r.chave);
+  const valorCampo = r.manual ? esc(dinheiro(r.manual).replace(/^R\$\s/, "")) : "";
+  const principal = `<section class="bloco cartao">
+      <div class="bloco-topo"><h2>Dinheiro livre de ${mes}</h2></div>
+      <label class="campo" for="campo-manual"><span>Quanto sobra para gastar${d.ciclo ? ` de ${ddmm(d.inicio)} a ${ddmm(d.fim)}` : " este mês"}</span>
+        <span class="campo-dinheiro"><i>R$</i><input id="campo-manual" inputmode="decimal" autocomplete="off" data-campo="orcamentoManual" value="${valorCampo}" placeholder="0,00"></span>
+      </label>
+      <p class="nota">Já tirando as contas e somando outras receitas, se tiver. É esse valor que o Livre divide pelos dias.</p>
+      <div class="resultado">
+        <span>Por dia</span>
+        <strong>${r.orcamento > 0 ? dinheiro(r.porDiaPlanejado) : "—"}</strong>
+        <small>${r.orcamento > 0 ? `${plural(r.nDias, "dia", "dias")}, de ${ddmm(r.desde)} a ${ddmm(r.periodo.fim)}` : "Digite o valor acima para dividir pelos dias"}</small>
+      </div>
+      ${r.orcamento > 0 && r.fase === "atual" ? `<p class="linha-ajuste">Restam ${dinheiro(r.restante)} depois dos gastos do Livre. <button type="button" class="link" data-acao="ajustar">Ajustar</button></p>` : ""}
+    </section>`;
+
+  const lista = (itens) => `<ul class="contas">${itens.map(linhaConta).join("")}</ul>`;
+  const referencia = d.temMes && d.renda > 0
+    ? `<section class="bloco cartao ritmo-ref">
+        <div class="bloco-topo"><h2>No Ritmo</h2><span class="so-leitura">só para ter uma ideia</span></div>
+        <ul class="contas">
+          ${d.renda2 ? `<li><span class="conta-nome">1ª entrada</span><span class="conta-valor">${dinheiro(d.renda1)}</span></li>
+          <li><span class="conta-nome">2ª entrada</span><span class="conta-valor">${dinheiro(d.renda2)}</span></li>`
+            : `<li><span class="conta-nome">Renda</span><span class="conta-valor">${dinheiro(d.renda)}</span></li>`}
+          <li><span class="conta-nome">Contas fixas <span class="pill">${plural(d.contas.length, "conta", "contas")}</span></span><span class="conta-valor">− ${dinheiro(d.totalContas)}</span></li>
+          ${d.totalVariaveis ? `<li><span class="conta-nome">Gastos variáveis</span><span class="conta-valor">− ${dinheiro(d.totalVariaveis)}</span></li>` : ""}
+          ${d.totalParcelas ? `<li><span class="conta-nome">Parcelas de dívidas</span><span class="conta-valor">− ${dinheiro(d.totalParcelas)}</span></li>` : ""}
+          <li class="renda"><span class="conta-nome">Sobra pelo Ritmo</span><span class="conta-valor">${dinheiro(r.sobraRitmo)}</span></li>
+        </ul>
+        ${r.sobraRitmo > 0 && Math.abs(r.sobraRitmo - r.manual) >= 0.01
+          ? `<button type="button" class="botao contorno" data-acao="usar-ritmo" data-valor="${r.sobraRitmo}">Usar ${dinheiro(r.sobraRitmo)} como dinheiro livre</button>` : ""}
+        <details class="detalhes">
+          <summary>Ver as contas</summary>
+          <h3 class="sub">Contas fixas</h3>
+          ${lista(d.contas)}
+          ${d.variaveis.length ? `<h3 class="sub">Gastos variáveis</h3>${lista(d.variaveis.map((c) => ({ ...c, pago: false, diaVencimento: 0, semSituacao: true })))}` : ""}
+          ${d.parcelas.length ? `<h3 class="sub">Parcelas de dívidas</h3>${lista(d.parcelas)}` : ""}
+        </details>
+      </section>`
+    : `<section class="bloco cartao ritmo-ref">
+        <div class="bloco-topo"><h2>No Ritmo</h2><span class="so-leitura">só para ter uma ideia</span></div>
+        <p class="nota">O Ritmo ainda não tem renda lançada em ${rotuloMes(r.chave)}.</p>
+      </section>`;
+
   const conta = nuvem.modoDemo
     ? `<button type="button" class="botao contorno" data-acao="restaurar">Restaurar dados de exemplo</button>`
     : `<p class="conta-email">Conectado como <b>${esc(est.usuario?.email)}</b></p>
        <button type="button" class="botao contorno" data-acao="sair">Sair da conta</button>`;
   return `${seletorPeriodo(r)}
-    <section class="bloco cartao">
-      <div class="bloco-topo"><h2>Vem do Ritmo</h2><span class="so-leitura">só leitura</span></div>
-      ${doRitmo}
-      <label class="campo" for="campo-guardar"><span>Quero guardar este mês</span>
-        <span class="campo-dinheiro"><i>R$</i><input id="campo-guardar" inputmode="decimal" autocomplete="off" data-campo="guardar" value="${r.guardar ? esc(dinheiro(r.guardar).replace(/^R\$\s/, "")) : ""}" placeholder="0,00"></span>
-      </label>
-      <div class="resultado">
-        <span>Dinheiro livre</span>
-        <strong>${dinheiro(r.orcamento)}</strong>
-        <small>${r.orcamento > 0 ? `${dinheiro(r.porDiaPlanejado)} por dia de ${ddmm(r.periodo.inicio)} a ${ddmm(r.periodo.fim)}` : "Ainda sem valor para dividir pelos dias"}</small>
-      </div>
-      ${r.orcamento > 0 && r.fase !== "futuro" ? `<p class="linha-ajuste">Restam ${dinheiro(r.restante)} depois dos gastos do Livre. <button type="button" class="link" data-acao="ajustar">Ajustar</button></p>` : ""}
-      <p class="nota">É a sobra do mês no Ritmo${d.renda2 ? ", somando as duas entradas" : ""}. Renda, contas e parcelas se alteram lá. Os gastos que você registra aqui ficam só no Livre.</p>
-    </section>
+    ${principal}
+    ${referencia}
     <section class="bloco cartao">
       <label class="campo" for="campo-inicio"><span>Começar o controle do dinheiro livre em</span>
         <input id="campo-inicio" class="campo-data" type="date" data-config="inicio" value="${esc(inicioControle())}">
@@ -736,6 +724,10 @@ document.addEventListener("click", (e) => {
     window.scrollTo({ top: 0 });
   }
   else if (acao === "ajustar") abrirAjuste();
+  else if (acao === "usar-ritmo") {
+    nuvem.salvarMes(periodoVisto(), { orcamentoManual: Number(alvo.dataset.valor) || 0 });
+    avisar(`Dinheiro livre: ${dinheiro(Number(alvo.dataset.valor) || 0)}`);
+  }
   else if (acao === "novo") abrirFolha("gasto", null, est.aba === "vales" ? { pagoCom: est.valeAberto || "va", formaEscolhida: true } : {});
   else if (acao === "editar") { const g = est.livre.gastos[alvo.dataset.id]; if (g) abrirFolha("gasto", g); }
   else if (acao === "editar-credito") { const c = est.livre.creditos[alvo.dataset.id]; if (c) abrirFolha("credito", c); }
@@ -743,7 +735,9 @@ document.addEventListener("click", (e) => {
     const rv = resumoVale({ livre: est.livre, vale: alvo.dataset.vale, chave: est.mes });
     const sugestao = rv.ultimoCredito ? String(Math.round(rv.ultimoCredito * 100)) : "";
     const primeiro = !rv.usado;
-    abrirFolha("credito", null, { vale: alvo.dataset.vale, digitos: sugestao, nota: primeiro ? "Saldo que já estava no cartão" : `Crédito de ${rotuloMes(est.mes).split(" de ")[0]}` });
+    const hoje = isoDia(new Date());
+    const dia = rv.recargaPendente && rv.recargaDoMes <= hoje ? rv.recargaDoMes : hoje;
+    abrirFolha("credito", null, { vale: alvo.dataset.vale, digitos: sugestao, dia, nota: primeiro ? "Saldo que já estava no cartão" : `Recarga de ${ddmm(dia)}` });
   }
   else if (acao === "vale-aberto") { est.valeAberto = alvo.dataset.vale; render(); }
   else if (acao === "forma") { folha.pagoCom = alvo.dataset.forma; folha.formaEscolhida = true; atualizarFolha(); }
@@ -785,7 +779,7 @@ document.addEventListener("change", (e) => {
   if (!campo) return;
   const chave = periodoVisto();
   const atual = est.livre.meses[chave] || {};
-  nuvem.salvarMes(chave, { guardar: atual.guardar || 0, orcamentoManual: atual.orcamentoManual || 0, [campo.dataset.campo]: lerDinheiro(campo.value) });
+  nuvem.salvarMes(chave, { orcamentoManual: atual.orcamentoManual || 0, [campo.dataset.campo]: lerDinheiro(campo.value) });
 });
 document.addEventListener("focusout", () => { if (renderAdiado) setTimeout(render, 0); });
 document.addEventListener("keydown", (e) => {

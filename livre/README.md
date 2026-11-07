@@ -4,8 +4,9 @@ App de celular para acompanhar o **dinheiro livre**: o que sobra depois das cont
 Os gastos pequenos do dia a dia são registrados aqui; renda, contas fixas e parcelas vêm da
 aba Finanças do Ritmo (só leitura).
 
-- Dinheiro livre de um período = renda − contas fixas − gastos variáveis do Ritmo − parcelas
-  − o que você quer guardar (a mesma "sobra" que o Ritmo mostra).
+- Dinheiro livre do mês: o valor que você define na aba Contas (já sem as contas, somando outras
+  receitas). A sobra pelo Ritmo (renda − contas − variáveis − parcelas) aparece só como referência,
+  com um botão para usar esse valor.
 - Mês: com duas entradas no Ritmo (campo `income2`), é o mês financeiro de lá (do 5º dia útil
   à véspera do 5º dia útil seguinte) e a renda é a soma das duas entradas. Sem `income2`, é o
   mês do calendário.
@@ -15,7 +16,8 @@ aba Finanças do Ritmo (só leitura).
 - "Ajustar": você diz quanto tem de verdade e a diferença vira um gasto `ajuste: true`
   (gastos de antes do Livre), que reduz a sobra mas não conta como gasto do dia.
 - VA e VR têm saldo próprio (créditos − gastos pagos com o vale, acumulando entre meses)
-  e não mexem no dinheiro livre. O VR mostra quanto dá por dia útil até o fim do mês.
+  e não mexem no dinheiro livre. A recarga cai no último dia útil do mês; o saldo é dividido
+  por todos os dias até a próxima recarga, e a partir do dia da recarga o app pede o registro.
 
 ## Onde ficam os dados
 
