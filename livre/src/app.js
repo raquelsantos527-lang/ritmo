@@ -3,18 +3,18 @@ import * as nuvem from "@nuvem";
 import {
   CATEGORIAS, categoria, chaveMes, isoDia, mesVizinho, rotuloMes, rotuloMesTitulo, rotuloDia,
   dinheiro, dinheiroCurto, aplicarTecla, valorDosDigitos, normalizarLivre,
-  VALES, vale, resumoVale, resumoPeriodo, periodoDe, periodoVizinho, rotuloPeriodo, rotuloDatas,
-  gastosEntre
+  VALES, vale, resumoVale, resumoPeriodo, periodoDe, periodoDoRitmo, sobraDoRitmo,
+  gastosEntre, gastosDoMes, listarPeriodos, periodoNaData, periodoSobreposto, diasEntre
 } from "./calculo.js";
 
 const raiz = document.getElementById("app");
 const est = {
   usuario: undefined, // undefined = carregando; null = fora da conta
   ritmo: null,
-  livre: { gastos: {}, creditos: {}, meses: {}, config: { inicio: null } },
+  livre: { gastos: {}, creditos: {}, periodos: {} },
   aba: "hoje",
-  mes: chaveMes(new Date()), // mês visto na aba VA e VR
-  periodo: null, // período visto em Gastos, Resumo e Contas (null = o atual)
+  mes: chaveMes(new Date()), // mês visto em Gastos e em VA e VR
+  periodoSel: null, // período visto em Resumo (null = o atual)
   filtro: "",
   valeAberto: "va",
   sinc: { offline: false, pendente: false },
@@ -22,7 +22,7 @@ const est = {
   entrando: false
 };
 let desligar = [];
-let folha = null; // gasto ou crédito de vale sendo lançado ou editado
+let folha = null; // gasto, crédito de vale, ajuste ou formulário aberto embaixo
 let renderAdiado = false;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -35,15 +35,27 @@ function lerDinheiro(texto) {
 const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const ddmm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const nomeMes = (chave) => rotuloMes(chave).split(" de ")[0];
-// Dia em que o controle do dinheiro livre começou. Enquanto não houver um
-// escolhido na aba Contas, vale 20/11/2026 (pedido da Raquel: até lá, só VA e VR).
-const INICIO_PADRAO = "2026-11-20";
-const inicioControle = () => (est.livre.config?.inicio ?? INICIO_PADRAO);
-const doPeriodo = (r) => `de ${nomeMes(r.chave)}`;
-// Mês escolhido em Gastos, Resumo e Contas (null = o atual). Com duas
-// entradas no Ritmo, é o mês financeiro (do 5º dia útil à véspera do próximo).
-function periodoVisto() {
-  return est.periodo || periodoDe(est.ritmo, new Date());
+const semValorR$ = (v) => (v ? dinheiro(v).replace(/^R\$\s/, "") : "");
+const datasPeriodo = (p) => `${ddmm(p.inicio)} a ${ddmm(p.fim)}`;
+
+// Períodos de dinheiro livre que você cria (valor + de/até).
+const periodoAtual = (agora = new Date()) => periodoNaData(est.livre, isoDia(agora));
+function proximoPeriodo(agora = new Date()) {
+  const hoje = isoDia(agora);
+  return listarPeriodos(est.livre).find((p) => p.inicio > hoje) || null;
+}
+// Período visto no Resumo: o escolhido, o de hoje, o último que já passou ou o primeiro.
+function periodoVisto(agora = new Date()) {
+  const lista = listarPeriodos(est.livre);
+  const escolhido = lista.find((p) => p.id === est.periodoSel);
+  if (escolhido) return escolhido;
+  const hoje = isoDia(agora);
+  return periodoAtual(agora) || [...lista].reverse().find((p) => p.fim < hoje) || lista[0] || null;
+}
+// O que o Ritmo mostra para o mês financeiro de hoje (só para consulta).
+function ritmoDeHoje(agora = new Date()) {
+  const p = periodoDoRitmo(est.ritmo, periodoDe(est.ritmo, agora), agora);
+  return { ...p, sobra: sobraDoRitmo(p) };
 }
 
 // ---------------- Conta e dados ----------------
@@ -53,7 +65,7 @@ nuvem.aoMudarUsuario((u) => {
   desligar = [];
   est.usuario = u;
   est.ritmo = null;
-  est.livre = { gastos: {}, creditos: {}, meses: {}, config: { inicio: null } };
+  est.livre = { gastos: {}, creditos: {}, periodos: {} };
   if (u) {
     desligar.push(nuvem.ouvirRitmo((dados) => { est.ritmo = dados; render(); }));
     desligar.push(nuvem.ouvirLivre((dados) => { est.livre = normalizarLivre(dados); render(); }));
@@ -70,7 +82,7 @@ const ICONES = {
   gastos: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5h12M8 12h12M8 17.5h12"/><circle cx="4" cy="6.5" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="17.5" r="1"/></svg>',
   resumo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11M10 20V5M16 20v-7M21 20H3"/></svg>',
   vales: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19M6 15h4"/></svg>',
-  mes: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M16 14.5h2"/><path d="M6 6l9-3 1.2 3"/></svg>'
+  mes: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M7.5 14h3M13.5 14h3M7.5 17.5h3"/></svg>'
 };
 
 function montarEstrutura() {
@@ -84,7 +96,7 @@ function montarEstrutura() {
       ${botaoAba("gastos", "Gastos")}
       ${botaoAba("vales", "VA e VR")}
       ${botaoAba("resumo", "Resumo")}
-      ${botaoAba("mes", "Contas")}
+      ${botaoAba("mes", "Períodos")}
     </nav>
     <div id="folha-raiz"></div>`;
 }
@@ -100,7 +112,7 @@ function render() {
   if (est.usuario === null) return renderEntrar();
   const conteudo = document.getElementById("conteudo");
   if (!conteudo) montarEstrutura();
-  // Não redesenha embaixo de quem está digitando (ex.: valor a guardar).
+  // Não redesenha embaixo de quem está digitando.
   const foco = document.activeElement;
   if (foco && foco.matches("input") && document.getElementById("conteudo").contains(foco)) {
     renderAdiado = true;
@@ -108,9 +120,7 @@ function render() {
   }
   renderAdiado = false;
   const agora = new Date();
-  const id = est.aba === "hoje" ? periodoDe(est.ritmo, agora) : periodoVisto();
-  const r = resumoPeriodo({ ritmo: est.ritmo, livre: est.livre, id, agora, inicioControle: inicioControle() });
-  document.getElementById("conteudo").innerHTML = TELAS[est.aba](r, agora);
+  document.getElementById("conteudo").innerHTML = TELAS[est.aba](agora);
   document.querySelectorAll(".aba").forEach((b) => b.setAttribute("aria-current", String(b.dataset.aba === est.aba)));
   renderTopo();
 }
@@ -128,7 +138,7 @@ function renderTopo() {
 
 // ---------------- Telas ----------------
 
-const TELAS = { hoje: telaHoje, gastos: telaGastos, vales: telaVales, resumo: telaResumo, mes: telaMes };
+const TELAS = { hoje: telaHoje, gastos: telaGastos, vales: telaVales, resumo: telaResumo, mes: telaPeriodos };
 
 function seletorMes() {
   return `<div class="seletor-mes">
@@ -137,13 +147,13 @@ function seletorMes() {
     <button type="button" class="seta" data-acao="mes" data-passo="1" aria-label="Próximo mês">›</button>
   </div>`;
 }
-function seletorPeriodo(r) {
-  const anterior = "Mês anterior";
-  const proximo = "Próximo mês";
+function seletorPeriodo(p) {
+  const lista = listarPeriodos(est.livre);
+  const i = lista.findIndex((x) => x.id === p.id);
   return `<div class="seletor-mes">
-    <button type="button" class="seta" data-acao="periodo" data-passo="-1" aria-label="${anterior}">‹</button>
-    <span class="seletor-txt"><strong>${rotuloPeriodo(r.id)}</strong>${r.periodo.ciclo ? `<small>${rotuloDatas(r.periodo)}</small>` : ""}</span>
-    <button type="button" class="seta" data-acao="periodo" data-passo="1" aria-label="${proximo}">›</button>
+    <button type="button" class="seta" data-acao="periodo" data-id="${i > 0 ? esc(lista[i - 1].id) : ""}" aria-label="Período anterior"${i > 0 ? "" : " disabled"}>‹</button>
+    <span class="seletor-txt"><strong>${datasPeriodo(p)}</strong><small>${dinheiro(p.valor)} · ${plural(diasEntre(p.inicio, p.fim), "dia", "dias")}</small></span>
+    <button type="button" class="seta" data-acao="periodo" data-id="${i < lista.length - 1 ? esc(lista[i + 1].id) : ""}" aria-label="Próximo período"${i < lista.length - 1 ? "" : " disabled"}>›</button>
   </div>`;
 }
 
@@ -167,39 +177,39 @@ function chipRitmo(r) {
   return `<p class="chip-ritmo" data-tom="${tom}"><b>${tom === "atencao" ? "Um pouco acima" : "Acima do ritmo"}</b> ${dinheiroCurto(folga)} além do esperado até hoje</p>`;
 }
 
-function telaHoje(r, agora) {
+function telaHoje(agora) {
+  const pa = periodoAtual(agora);
+  const r = pa ? resumoPeriodo({ livre: est.livre, periodo: pa, agora }) : null;
   let hero;
-  if (r.fase === "antes") {
-    const ini = inicioControle();
-    const [a, m, d] = ini.split("-").map(Number);
-    const semana = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"][new Date(a, m - 1, d).getDay()];
-    hero = `<section class="hero">
-      <p class="hero-rot">Dinheiro livre</p>
-      <p class="hero-titulo">O controle começa ${semana}, ${ddmm(ini)}</p>
-      <p class="hero-sub">Até lá, registre só os gastos com VA e VR. A partir de ${ddmm(ini)}, o Livre divide o que sobrar do mês pelos dias até a próxima renda.</p>
-      <button type="button" class="botao claro" data-acao="aba" data-aba="vales">Ir para VA e VR</button>
-    </section>`;
-  } else if (r.origem === "nenhuma") {
-    hero = `<section class="hero">
-      <p class="hero-rot">Dinheiro livre ${doPeriodo(r)}</p>
-      <p class="hero-titulo">Quanto sobra para gastar?</p>
-      <p class="hero-sub">Defina o valor na aba Contas.${r.sobraRitmo > 0 ? ` Pelo Ritmo, sobram ${dinheiro(r.sobraRitmo)} depois das contas.` : ""}</p>
-      <button type="button" class="botao claro" data-acao="aba" data-aba="mes">Definir o valor</button>
-    </section>`;
+  if (!r) {
+    const prox = proximoPeriodo(agora);
+    hero = prox
+      ? `<section class="hero">
+          <p class="hero-rot">Dinheiro livre</p>
+          <p class="hero-titulo">O próximo período começa ${rotuloDia(prox.inicio, agora).toLowerCase()}</p>
+          <p class="hero-sub">${dinheiro(prox.valor)} de ${datasPeriodo(prox)}, ${dinheiro(prox.valor / diasEntre(prox.inicio, prox.fim))} por dia. Até lá, use o VA e o VR.</p>
+          <button type="button" class="botao claro" data-acao="aba" data-aba="mes">Ver períodos</button>
+        </section>`
+      : `<section class="hero">
+          <p class="hero-rot">Dinheiro livre</p>
+          <p class="hero-titulo">Quanto você tem e até quando?</p>
+          <p class="hero-sub">Defina um valor e as datas de início e fim. O Livre divide pelos dias e mostra quanto pode gastar em cada um.</p>
+          <button type="button" class="botao claro" data-acao="novo-periodo">Criar período</button>
+        </section>`;
   } else {
-    const mesEstourado = r.restante < 0;
+    const estourou = r.restante < 0;
     const passouHoje = r.podeHoje < 0;
-    const rot = mesEstourado ? `Passou do dinheiro livre ${doPeriodo(r)}` : passouHoje ? "Passou do limite de hoje" : "Ainda pode gastar hoje";
-    const valor = mesEstourado ? -r.restante : Math.abs(r.podeHoje);
+    const rot = estourou ? "Passou do dinheiro livre do período" : passouHoje ? "Passou do limite de hoje" : "Ainda pode gastar hoje";
+    const valor = estourou ? -r.restante : Math.abs(r.podeHoje);
     const usado = r.limiteHoje > 0 ? Math.min(1, r.gastoHoje / r.limiteHoje) : 1;
     hero = `<section class="hero">
       <p class="hero-rot">${rot}</p>
-      <p class="hero-valor${passouHoje || mesEstourado ? " neg" : ""}">${dinheiro(valor)}</p>
+      <p class="hero-valor${passouHoje || estourou ? " neg" : ""}">${dinheiro(valor)}</p>
       <div class="medidor" role="img" aria-label="${Math.round(usado * 100)}% do limite de hoje usado"><span style="width:${(usado * 100).toFixed(1)}%"></span></div>
       <p class="hero-sub">${dinheiro(r.gastoHoje)} gastos de ${dinheiro(Math.max(0, r.limiteHoje))} para hoje</p>
       <dl class="hero-pares">
-        <div><dt>Livre no mês</dt><dd>${dinheiroCurto(r.restante)}</dd><small>de ${dinheiroCurto(r.orcamento)}</small></div>
-        <div><dt>Faltam</dt><dd>${plural(r.diasRestantes, "dia", "dias")}</dd><small>contando hoje, até ${ddmm(r.periodo.fim)}</small></div>
+        <div><dt>Livre no período</dt><dd>${dinheiroCurto(r.restante)}</dd><small>de ${dinheiroCurto(r.orcamento)}</small></div>
+        <div><dt>Faltam</dt><dd>${plural(r.diasRestantes, "dia", "dias")}</dd><small>contando hoje, até ${ddmm(pa.fim)}</small></div>
       </dl>
       <button type="button" class="hero-ajuste" data-acao="ajustar">Não bate com o que você tem? Ajustar</button>
     </section>`;
@@ -209,16 +219,18 @@ function telaHoje(r, agora) {
   const ontemIso = isoDia(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 1));
   const todos = gastosEntre(est.livre, ontemIso, hojeIso);
   const deHoje = todos.filter((g) => g.dia === hojeIso);
+  const emDinheiroHoje = deHoje.filter((g) => g.pagoCom === "livre" && !g.ajuste).reduce((n, g) => n + g.valor, 0);
   const valeHoje = deHoje.filter((g) => g.pagoCom !== "livre").reduce((n, g) => n + g.valor, 0);
   const lista = deHoje.length
     ? `<div class="lista">${deHoje.map((g) => itemGasto(g, agora)).join("")}</div>`
     : `<p class="vazio">Nenhum gasto hoje. Toque em <b>+</b> para registrar o primeiro.</p>`;
-  const amanha = r.porDiaAmanha != null && r.orcamento > 0
+  const amanha = r && r.porDiaAmanha != null && r.orcamento > 0
     ? `<p class="nota">Se parar por aqui, amanhã o limite fica em <strong>${dinheiro(Math.max(0, r.porDiaAmanha))}</strong>.</p>` : "";
-  const pendentes = [...r.doRitmo.contas, ...r.doRitmo.parcelas].filter((c) => !c.pago);
-  const contas = r.doRitmo.temMes && r.doRitmo.contas.length
+  const rt = ritmoDeHoje(agora);
+  const pendentes = [...rt.contas, ...rt.parcelas].filter((c) => !c.pago);
+  const contas = rt.temMes && rt.contas.length
     ? `<button type="button" class="linha-contas" data-acao="aba" data-aba="mes">
-        <span><b>Contas do mês no Ritmo</b><small>${pendentes.length ? `${plural(pendentes.length, "conta ainda a pagar", "contas ainda a pagar")} · ${dinheiro(r.doRitmo.aPagar)}` : "Todas pagas"}</small></span>
+        <span><b>Contas do mês no Ritmo</b><small>${pendentes.length ? `${plural(pendentes.length, "conta ainda a pagar", "contas ainda a pagar")} · ${dinheiro(rt.aPagar)}` : "Todas pagas"}</small></span>
         <span class="seta-dir">›</span>
       </button>` : "";
   const ontem = todos.filter((g) => g.dia === ontemIso);
@@ -233,10 +245,10 @@ function telaHoje(r, agora) {
   }).join("")}</div>`;
 
   return `${hero}
-    ${r.origem !== "nenhuma" && r.fase === "atual" ? chipRitmo(r) : ""}
+    ${r && r.fase === "atual" ? chipRitmo(r) : ""}
     ${cartoesVales}
     <section class="bloco">
-      <div class="bloco-topo"><h2>Gastos de hoje</h2><span>${dinheiro(r.gastoHoje)}${valeHoje ? ` <em class="mais-vale">+ ${dinheiro(valeHoje)} em vale</em>` : ""}</span></div>
+      <div class="bloco-topo"><h2>Gastos de hoje</h2><span>${dinheiro(r ? r.gastoHoje : emDinheiroHoje)}${valeHoje ? ` <em class="mais-vale">+ ${dinheiro(valeHoje)} em vale</em>` : ""}</span></div>
       ${lista}
       ${amanha}
     </section>
@@ -247,8 +259,8 @@ function telaHoje(r, agora) {
     ${contas}`;
 }
 
-function telaGastos(r, agora) {
-  const todos = gastosEntre(est.livre, r.periodo.inicio, r.periodo.fim);
+function telaGastos(agora) {
+  const todos = gastosDoMes(est.livre, est.mes);
   const presentes = CATEGORIAS.filter((c) => todos.some((g) => g.categoria === c.id));
   const formas = VALES.filter((v) => todos.some((g) => g.pagoCom === v.id));
   const filtroValido = !est.filtro || presentes.some((c) => c.id === est.filtro) || formas.some((v) => v.id === est.filtro);
@@ -264,20 +276,23 @@ function telaGastos(r, agora) {
   const total = lista.reduce((n, g) => n + g.valor, 0);
   const grupos = [...dias.entries()].map(([dia, gs]) => {
     const soma = gs.reduce((n, g) => n + g.valor, 0);
-    const emDinheiro = gs.filter((g) => g.pagoCom === "livre").reduce((n, g) => n + g.valor, 0);
-    const acima = !est.filtro && r.porDiaPlanejado > 0 && emDinheiro > r.porDiaPlanejado;
+    // Dia acima do "por dia" do período em que ele cai (só o que foi pago com dinheiro).
+    const p = periodoNaData(est.livre, dia);
+    const porDia = p ? p.valor / diasEntre(p.inicio, p.fim) : 0;
+    const emDinheiro = gs.filter((g) => g.pagoCom === "livre" && !g.ajuste).reduce((n, g) => n + g.valor, 0);
+    const acima = !est.filtro && porDia > 0 && emDinheiro > porDia;
     return `<section class="dia">
-      <div class="dia-topo"><h3>${rotuloDia(dia, agora)}</h3><span${acima ? ' class="acima" title="Acima da média planejada por dia"' : ""}>${dinheiro(soma)}</span></div>
+      <div class="dia-topo"><h3>${rotuloDia(dia, agora)}</h3><span${acima ? ' class="acima" title="Acima do valor por dia do período"' : ""}>${dinheiro(soma)}</span></div>
       <div class="lista">${gs.map((g) => itemGasto(g, agora)).join("")}</div>
     </section>`;
   }).join("");
-  return `${seletorPeriodo(r)}
+  return `${seletorMes()}
     ${chips}
     <p class="total-linha">${plural(lista.length, "gasto", "gastos")} · <strong>${dinheiro(total)}</strong></p>
-    ${grupos || `<p class="vazio">Nenhum gasto em ${rotuloMes(r.chave)}.</p>`}`;
+    ${grupos || `<p class="vazio">Nenhum gasto em ${rotuloMes(est.mes)}.</p>`}`;
 }
 
-function graficoDias(r, agora) {
+function graficoDias(r) {
   const n = r.nDias;
   const passo = 12, larg = n * passo, alt = 120, topo = 14, base = 100;
   const maximo = Math.max(r.porDiaPlanejado * 1.4, ...r.porDia, 1);
@@ -294,13 +309,13 @@ function graficoDias(r, agora) {
   const linha = r.porDiaPlanejado > 0
     ? `<line class="meta" x1="0" x2="${larg}" y1="${y(r.porDiaPlanejado)}" y2="${y(r.porDiaPlanejado)}"/>
        <text class="meta-txt" x="${larg}" y="${y(r.porDiaPlanejado) - 4}" text-anchor="end">${dinheiroCurto(r.porDiaPlanejado)}/dia</text>` : "";
-  return `<svg class="grafico" viewBox="0 0 ${larg} ${alt}" role="img" aria-label="Gasto por dia ${doPeriodo(r)}">
+  return `<svg class="grafico" viewBox="0 0 ${larg} ${alt}" role="img" aria-label="Gasto por dia no período">
     <line class="eixo" x1="0" x2="${larg}" y1="${base}" y2="${base}"/>
     ${barras}${linha}${marcas}
   </svg>`;
 }
 
-function telaVales(r, agora) {
+function telaVales(agora) {
   const atual = vale(est.valeAberto) ? est.valeAberto : "va";
   const v = vale(atual);
   const rv = resumoVale({ livre: est.livre, vale: atual, chave: est.mes, agora });
@@ -362,7 +377,13 @@ function telaVales(r, agora) {
     </section>`;
 }
 
-function telaResumo(r, agora) {
+function telaResumo(agora) {
+  const p = periodoVisto(agora);
+  if (!p) {
+    return `<p class="vazio">O resumo aparece quando você tiver um período de dinheiro livre.</p>
+      <button type="button" class="botao primario" data-acao="novo-periodo">Criar período</button>`;
+  }
+  const r = resumoPeriodo({ livre: est.livre, periodo: p, agora });
   const parte = r.orcamento > 0 ? Math.min(1, r.gasto / r.orcamento) : 0;
   const cats = r.porCategoria.map((c) => {
     const k = categoria(c.id);
@@ -376,23 +397,23 @@ function telaResumo(r, agora) {
     </li>`;
   }).join("");
   const projecaoAcima = r.fase === "atual" && r.orcamento > 0 && r.projecao > r.orcamento;
-  return `${seletorPeriodo(r)}
+  return `${seletorPeriodo(p)}
     <section class="painel">
-      <p class="rot">Gasto ${doPeriodo(r)}</p>
+      <p class="rot">Gasto no período</p>
       <p class="painel-valor">${dinheiro(r.gasto)}</p>
       <div class="barra-mes"><span style="width:${(parte * 100).toFixed(1)}%"${r.gasto > r.orcamento && r.orcamento > 0 ? ' class="estourou"' : ""}></span></div>
-      ${gastosEntre(est.livre, r.periodo.inicio, r.periodo.fim).some((g) => g.pagoCom !== "livre") ? '<p class="nota">Só o que foi pago com dinheiro. Gastos com VA e VR estão na aba VA e VR.</p>' : ""}
+      ${gastosEntre(est.livre, p.inicio, p.fim).some((g) => g.pagoCom !== "livre") ? '<p class="nota">Só o que foi pago com dinheiro. Gastos com VA e VR estão na aba VA e VR.</p>' : ""}
       ${r.ajustes ? `<p class="nota">Inclui ${dinheiro(r.ajustes)} de gastos antes do Livre (ajuste).</p>` : ""}
-      <p class="painel-sub">${r.orcamento > 0 ? `de ${dinheiro(r.orcamento)} livres · ${r.restante >= 0 ? `sobram ${dinheiro(r.restante)}` : `passou ${dinheiro(-r.restante)}`}` : "Defina o dinheiro livre na aba Contas"}</p>
+      <p class="painel-sub">de ${dinheiro(r.orcamento)} livres · ${r.restante >= 0 ? `sobram ${dinheiro(r.restante)}` : `passou ${dinheiro(-r.restante)}`}</p>
     </section>
     <dl class="numeros">
       <div><dt>Média por dia</dt><dd>${dinheiro(r.mediaDia)}</dd></div>
-      <div><dt>${r.fase === "atual" ? `Projeção até ${ddmm(r.periodo.fim)}` : "Planejado por dia"}</dt><dd${projecaoAcima ? ' class="ruim"' : ""}>${r.fase === "atual" ? dinheiroCurto(r.projecao) : dinheiro(r.porDiaPlanejado)}</dd></div>
+      <div><dt>${r.fase === "atual" ? `Projeção até ${ddmm(p.fim)}` : "Planejado por dia"}</dt><dd${projecaoAcima ? ' class="ruim"' : ""}>${r.fase === "atual" ? dinheiroCurto(r.projecao) : dinheiro(r.porDiaPlanejado)}</dd></div>
       <div><dt>Maior gasto</dt><dd>${r.maior ? dinheiro(r.maior.valor) : "—"}</dd>${r.maior ? `<small>${esc(r.maior.nota || categoria(r.maior.categoria).nome)}</small>` : ""}</div>
     </dl>
     <section class="bloco">
-      <div class="bloco-topo"><h2>Dia a dia</h2><span class="legenda"><i class="lg-acima"></i>acima da média planejada</span></div>
-      ${graficoDias(r, agora)}
+      <div class="bloco-topo"><h2>Dia a dia</h2><span class="legenda"><i class="lg-acima"></i>acima do valor por dia</span></div>
+      ${graficoDias(r)}
     </section>
     <section class="bloco">
       <div class="bloco-topo"><h2>Por categoria</h2></div>
@@ -406,65 +427,83 @@ function linhaConta(c) {
   return `<li><span class="conta-nome">${esc(c.nome)} ${situacao}</span><span class="conta-valor">${dinheiro(c.valor)}</span></li>`;
 }
 
-function telaMes(r) {
-  const d = r.doRitmo;
-  const mes = nomeMes(r.chave);
-  const valorCampo = r.manual ? esc(dinheiro(r.manual).replace(/^R\$\s/, "")) : "";
-  const principal = `<section class="bloco cartao">
-      <div class="bloco-topo"><h2>Dinheiro livre de ${mes}</h2></div>
-      <label class="campo" for="campo-manual"><span>Quanto sobra para gastar${d.ciclo ? ` de ${ddmm(d.inicio)} a ${ddmm(d.fim)}` : " este mês"}</span>
-        <span class="campo-dinheiro"><i>R$</i><input id="campo-manual" inputmode="decimal" autocomplete="off" data-campo="orcamentoManual" value="${valorCampo}" placeholder="0,00"></span>
-      </label>
-      <p class="nota">Já tirando as contas e somando outras receitas, se tiver. É esse valor que o Livre divide pelos dias.</p>
+// Aba Períodos: os seus períodos de dinheiro livre e, só para consulta, o Ritmo.
+function telaPeriodos(agora) {
+  const hoje = isoDia(agora);
+  const lista = listarPeriodos(est.livre);
+  const pa = periodoAtual(agora);
+  let atual = "";
+  if (pa) {
+    const r = resumoPeriodo({ livre: est.livre, periodo: pa, agora });
+    atual = `<section class="bloco cartao periodo-atual">
+      <div class="bloco-topo"><h2>Período atual</h2><span class="pill" data-tom="bom">agora</span></div>
+      <ul class="contas">
+        <li><span class="conta-nome">Datas</span><span class="conta-valor">${datasPeriodo(pa)} · ${plural(r.nDias, "dia", "dias")}</span></li>
+        <li><span class="conta-nome">Valor</span><span class="conta-valor">${dinheiro(pa.valor)}</span></li>
+        <li><span class="conta-nome">Restam</span><span class="conta-valor">${dinheiro(r.restante)} para ${plural(r.diasRestantes, "dia", "dias")}</span></li>
+      </ul>
       <div class="resultado">
         <span>Por dia</span>
-        <strong>${r.orcamento > 0 ? dinheiro(r.porDiaPlanejado) : "—"}</strong>
-        <small>${r.orcamento > 0 ? `${plural(r.nDias, "dia", "dias")}, de ${ddmm(r.desde)} a ${ddmm(r.periodo.fim)}` : "Digite o valor acima para dividir pelos dias"}</small>
+        <strong>${dinheiro(r.porDiaPlanejado)}</strong>
+        <small>${dinheiro(pa.valor)} ÷ ${plural(r.nDias, "dia", "dias")}</small>
       </div>
-      ${r.orcamento > 0 && r.fase === "atual" ? `<p class="linha-ajuste">Restam ${dinheiro(r.restante)} depois dos gastos do Livre. <button type="button" class="link" data-acao="ajustar">Ajustar</button></p>` : ""}
+      <button type="button" class="botao contorno" data-acao="editar-periodo" data-periodo="${esc(pa.id)}">Editar valor ou datas</button>
+      <p class="linha-ajuste">Já gastou algo que não está no Livre? <button type="button" class="link" data-acao="ajustar">Ajustar</button></p>
     </section>`;
+  }
+  const outros = lista.filter((p) => !pa || p.id !== pa.id);
+  const linhas = outros.length ? `<section class="bloco">
+      <div class="bloco-topo"><h2>${pa ? "Outros períodos" : "Seus períodos"}</h2></div>
+      <div class="lista">${[...outros].reverse().map((p) => `<button type="button" class="gasto" data-acao="editar-periodo" data-periodo="${esc(p.id)}">
+        <span class="ic ic-periodo">${p.inicio > hoje ? "⏭" : "✓"}</span>
+        <span class="gasto-txt"><strong>${datasPeriodo(p)}</strong><small>${plural(diasEntre(p.inicio, p.fim), "dia", "dias")} · ${p.inicio > hoje ? "ainda vai começar" : "encerrado"}</small></span>
+        <span class="gasto-valor">${dinheiro(p.valor)}</span>
+      </button>`).join("")}</div>
+    </section>` : "";
+  const vazio = !lista.length ? `<section class="hero">
+      <p class="hero-rot">Dinheiro livre</p>
+      <p class="hero-titulo">Crie seu primeiro período</p>
+      <p class="hero-sub">Digite um valor e escolha no calendário de quando até quando vai ficar com ele. O Livre divide pelos dias.</p>
+    </section>` : "";
 
-  const lista = (itens) => `<ul class="contas">${itens.map(linhaConta).join("")}</ul>`;
-  const referencia = d.temMes && d.renda > 0
+  // Ritmo, só para consulta.
+  const rt = ritmoDeHoje(agora);
+  const listaContas = (itens) => `<ul class="contas">${itens.map(linhaConta).join("")}</ul>`;
+  const referencia = rt.temMes && rt.renda > 0
     ? `<section class="bloco cartao ritmo-ref">
-        <div class="bloco-topo"><h2>No Ritmo</h2><span class="so-leitura">só para ter uma ideia</span></div>
+        <div class="bloco-topo"><h2>No Ritmo</h2><span class="so-leitura">só para consultar</span></div>
+        <p class="nota">${rotuloMesTitulo(rt.chave)}${rt.ciclo ? ` · ${ddmm(rt.inicio)} a ${ddmm(rt.fim)}` : ""}</p>
         <ul class="contas">
-          ${d.renda2 ? `<li><span class="conta-nome">1ª entrada</span><span class="conta-valor">${dinheiro(d.renda1)}</span></li>
-          <li><span class="conta-nome">2ª entrada</span><span class="conta-valor">${dinheiro(d.renda2)}</span></li>`
-            : `<li><span class="conta-nome">Renda</span><span class="conta-valor">${dinheiro(d.renda)}</span></li>`}
-          <li><span class="conta-nome">Contas fixas <span class="pill">${plural(d.contas.length, "conta", "contas")}</span></span><span class="conta-valor">− ${dinheiro(d.totalContas)}</span></li>
-          ${d.totalVariaveis ? `<li><span class="conta-nome">Gastos variáveis</span><span class="conta-valor">− ${dinheiro(d.totalVariaveis)}</span></li>` : ""}
-          ${d.totalParcelas ? `<li><span class="conta-nome">Parcelas de dívidas</span><span class="conta-valor">− ${dinheiro(d.totalParcelas)}</span></li>` : ""}
-          <li class="renda"><span class="conta-nome">Sobra pelo Ritmo</span><span class="conta-valor">${dinheiro(r.sobraRitmo)}</span></li>
+          ${rt.renda2 ? `<li><span class="conta-nome">1ª entrada</span><span class="conta-valor">${dinheiro(rt.renda1)}</span></li>
+          <li><span class="conta-nome">2ª entrada</span><span class="conta-valor">${dinheiro(rt.renda2)}</span></li>`
+            : `<li><span class="conta-nome">Renda</span><span class="conta-valor">${dinheiro(rt.renda)}</span></li>`}
+          <li><span class="conta-nome">Contas fixas <span class="pill">${plural(rt.contas.length, "conta", "contas")}</span></span><span class="conta-valor">− ${dinheiro(rt.totalContas)}</span></li>
+          ${rt.totalVariaveis ? `<li><span class="conta-nome">Gastos variáveis</span><span class="conta-valor">− ${dinheiro(rt.totalVariaveis)}</span></li>` : ""}
+          ${rt.totalParcelas ? `<li><span class="conta-nome">Parcelas de dívidas</span><span class="conta-valor">− ${dinheiro(rt.totalParcelas)}</span></li>` : ""}
+          <li class="renda"><span class="conta-nome">Sobra pelo Ritmo</span><span class="conta-valor">${dinheiro(rt.sobra)}</span></li>
         </ul>
-        ${r.sobraRitmo > 0 && Math.abs(r.sobraRitmo - r.manual) >= 0.01
-          ? `<button type="button" class="botao contorno" data-acao="usar-ritmo" data-valor="${r.sobraRitmo}">Usar ${dinheiro(r.sobraRitmo)} como dinheiro livre</button>` : ""}
         <details class="detalhes">
           <summary>Ver as contas</summary>
           <h3 class="sub">Contas fixas</h3>
-          ${lista(d.contas)}
-          ${d.variaveis.length ? `<h3 class="sub">Gastos variáveis</h3>${lista(d.variaveis.map((c) => ({ ...c, pago: false, diaVencimento: 0, semSituacao: true })))}` : ""}
-          ${d.parcelas.length ? `<h3 class="sub">Parcelas de dívidas</h3>${lista(d.parcelas)}` : ""}
+          ${listaContas(rt.contas)}
+          ${rt.variaveis.length ? `<h3 class="sub">Gastos variáveis</h3>${listaContas(rt.variaveis.map((c) => ({ ...c, semSituacao: true })))}` : ""}
+          ${rt.parcelas.length ? `<h3 class="sub">Parcelas de dívidas</h3>${listaContas(rt.parcelas)}` : ""}
         </details>
       </section>`
     : `<section class="bloco cartao ritmo-ref">
-        <div class="bloco-topo"><h2>No Ritmo</h2><span class="so-leitura">só para ter uma ideia</span></div>
-        <p class="nota">O Ritmo ainda não tem renda lançada em ${rotuloMes(r.chave)}.</p>
+        <div class="bloco-topo"><h2>No Ritmo</h2><span class="so-leitura">só para consultar</span></div>
+        <p class="nota">O Ritmo ainda não tem renda lançada em ${rotuloMes(rt.chave)}.</p>
       </section>`;
 
   const conta = nuvem.modoDemo
     ? `<button type="button" class="botao contorno" data-acao="restaurar">Restaurar dados de exemplo</button>`
     : `<p class="conta-email">Conectado como <b>${esc(est.usuario?.email)}</b></p>
        <button type="button" class="botao contorno" data-acao="sair">Sair da conta</button>`;
-  return `${seletorPeriodo(r)}
-    ${principal}
+  return `${vazio}
+    ${atual}
+    <button type="button" class="botao primario largo" data-acao="novo-periodo">+ Novo período</button>
+    ${linhas}
     ${referencia}
-    <section class="bloco cartao">
-      <label class="campo" for="campo-inicio"><span>Começar o controle do dinheiro livre em</span>
-        <input id="campo-inicio" class="campo-data" type="date" data-config="inicio" value="${esc(inicioControle())}">
-      </label>
-      <p class="nota">Antes desse dia o Livre não calcula limite: use só VA e VR. No mês do início, os dias contam a partir dele.</p>
-    </section>
     <section class="bloco conta">${conta}</section>`;
 }
 
@@ -502,11 +541,12 @@ function renderEntrar() {
 // diz quanto tem de verdade e a diferença vira um gasto "antes do Livre".
 function abrirAjuste() {
   const agora = new Date();
-  const id = est.aba === "hoje" ? periodoDe(est.ritmo, agora) : periodoVisto();
-  const r = resumoPeriodo({ ritmo: est.ritmo, livre: est.livre, id, agora, inicioControle: inicioControle() });
+  const p = periodoAtual(agora) || periodoVisto(agora);
+  if (!p) return abrirFormPeriodo(null);
+  const r = resumoPeriodo({ livre: est.livre, periodo: p, agora });
   const hoje = isoDia(agora);
-  const dia = hoje >= r.desde && hoje <= r.periodo.fim ? hoje : r.desde;
-  folha = { tipo: "ajuste", digitos: String(Math.max(0, Math.round(r.restante * 100))), restante: r.restante, dia, id };
+  const dia = hoje >= p.inicio && hoje <= p.fim ? hoje : p.inicio;
+  folha = { tipo: "ajuste", digitos: String(Math.max(0, Math.round(r.restante * 100))), restante: r.restante, dia };
   const teclas = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "00", "0", "apagar"];
   document.getElementById("folha-raiz").innerHTML = `<div class="folha-fundo" data-acao="fechar"></div>
     <section class="folha" role="dialog" aria-modal="true" aria-labelledby="folha-titulo">
@@ -515,7 +555,7 @@ function abrirAjuste() {
         <strong id="folha-titulo">Quanto sobrou de verdade?</strong>
         <span></span>
       </div>
-      <p class="ajuste-txt">Pelas contas, ${rotuloMes(r.chave)} ainda tem <b>${dinheiro(r.restante)}</b> livres. Digite quanto você tem de fato; a diferença entra como gasto feito antes do Livre.</p>
+      <p class="ajuste-txt">Pelas contas, o período de ${datasPeriodo(p)} ainda tem <b>${dinheiro(r.restante)}</b> livres. Digite quanto você tem de fato; a diferença entra como gasto feito antes do Livre.</p>
       <p class="valor-grande" id="valor-grande" aria-live="polite"></p>
       <p class="saldo-vale" id="ajuste-dif"></p>
       <div class="teclado">
@@ -534,7 +574,7 @@ function atualizarAjuste() {
   grande.classList.remove("zerado");
   document.getElementById("ajuste-dif").textContent = dif > 0
     ? `Vai registrar ${dinheiro(dif)} como gasto antes do Livre`
-    : dif < 0 ? "Esse valor é maior do que o previsto: confira a renda e as contas no Ritmo" : "Já está certo, nada a ajustar";
+    : dif < 0 ? "Esse valor é maior do que o previsto: para aumentar, edite o valor do período" : "Já está certo, nada a ajustar";
   const salvar = document.getElementById("botao-salvar");
   salvar.disabled = !(dif > 0);
   salvar.textContent = dif > 0 ? `Ajustar para ${dinheiro(real)}` : "Nada a ajustar";
@@ -548,6 +588,83 @@ function salvarAjuste() {
   });
   fecharFolha();
   avisar(`Ajustado: ${dinheiro(dif)} registrados como gastos antes do Livre`);
+  render();
+}
+
+// ---------------- Período: valor e datas ----------------
+// Formulário com o calendário do próprio celular para escolher as datas.
+function abrirFormPeriodo(periodo) {
+  const agora = new Date();
+  const hoje = isoDia(agora);
+  const ultimo = listarPeriodos(est.livre).slice(-1)[0];
+  // Novo período: começa hoje (ou no dia seguinte ao último período) e vai até o fim do mês.
+  const diaSeguinte = (iso) => { const [a, m, d] = iso.split("-").map(Number); return isoDia(new Date(a, m - 1, d + 1)); };
+  const inicio = periodo ? periodo.inicio : ultimo && ultimo.fim >= hoje ? diaSeguinte(ultimo.fim) : hoje;
+  const [ia, im] = inicio.split("-").map(Number);
+  const fim = periodo ? periodo.fim : isoDia(new Date(ia, im, 0));
+  const rt = ritmoDeHoje(agora);
+  folha = { tipo: "periodo", id: periodo ? periodo.id : null, confirmarApagar: false, erro: "" };
+  document.getElementById("folha-raiz").innerHTML = `<div class="folha-fundo" data-acao="fechar"></div>
+    <section class="folha" role="dialog" aria-modal="true" aria-labelledby="folha-titulo">
+      <div class="folha-topo">
+        <button type="button" class="link" data-acao="fechar">Cancelar</button>
+        <strong id="folha-titulo">${periodo ? "Editar período" : "Novo período"}</strong>
+        <span></span>
+      </div>
+      <label class="campo" for="per-valor"><span>Valor para gastar</span>
+        <span class="campo-dinheiro"><i>R$</i><input id="per-valor" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(semValorR$(periodo?.valor))}"></span>
+      </label>
+      ${rt.sobra > 0 ? `<p class="nota">Para comparar: pelo Ritmo, sobram ${dinheiro(rt.sobra)} em ${nomeMes(rt.chave)}.</p>` : ""}
+      <div class="datas-periodo">
+        <label class="campo" for="per-inicio"><span>De</span><input id="per-inicio" class="campo-data" type="date" value="${inicio}"></label>
+        <label class="campo" for="per-fim"><span>Até</span><input id="per-fim" class="campo-data" type="date" value="${fim}"></label>
+      </div>
+      <div class="resultado">
+        <span>Por dia</span>
+        <strong id="per-por-dia">—</strong>
+        <small id="per-dias"></small>
+      </div>
+      <p class="erro" id="per-erro" role="alert"></p>
+      <div class="folha-acoes">
+        ${periodo ? '<button type="button" class="botao perigo" data-acao="apagar" id="botao-apagar">Excluir</button>' : ""}
+        <button type="button" class="botao primario" data-acao="salvar" id="botao-salvar">Salvar período</button>
+      </div>
+    </section>`;
+  document.body.classList.add("com-folha");
+  ["per-valor", "per-inicio", "per-fim"].forEach((id) => document.getElementById(id).addEventListener("input", atualizarFormPeriodo));
+  atualizarFormPeriodo();
+}
+function lerFormPeriodo() {
+  return {
+    valor: lerDinheiro(document.getElementById("per-valor").value),
+    inicio: document.getElementById("per-inicio").value,
+    fim: document.getElementById("per-fim").value
+  };
+}
+function atualizarFormPeriodo() {
+  const f = lerFormPeriodo();
+  const datasOk = /^\d{4}-\d{2}-\d{2}$/.test(f.inicio) && /^\d{4}-\d{2}-\d{2}$/.test(f.fim) && f.inicio <= f.fim;
+  const n = datasOk ? diasEntre(f.inicio, f.fim) : 0;
+  document.getElementById("per-por-dia").textContent = n && f.valor ? dinheiro(Math.floor((f.valor * 100) / n) / 100) : "—";
+  document.getElementById("per-dias").textContent = !datasOk ? "Escolha as datas: o fim não pode vir antes do início"
+    : f.valor ? `${dinheiro(f.valor)} ÷ ${plural(n, "dia", "dias")}` : plural(n, "dia", "dias");
+  document.getElementById("per-erro").textContent = folha.erro || "";
+  const apagar = document.getElementById("botao-apagar");
+  if (apagar) apagar.textContent = folha.confirmarApagar ? "Toque de novo para excluir" : "Excluir";
+}
+function salvarFormPeriodo() {
+  const f = lerFormPeriodo();
+  const erro = !f.valor ? "Digite o valor."
+    : !(f.inicio && f.fim) || f.inicio > f.fim ? "Confira as datas: o fim não pode vir antes do início."
+    : (() => {
+        const outro = periodoSobreposto(est.livre, f.inicio, f.fim, folha.id || "");
+        return outro ? `Essas datas encostam no período de ${datasPeriodo(outro)}. Ajuste as datas de um deles.` : "";
+      })();
+  if (erro) { folha.erro = erro; atualizarFormPeriodo(); return; }
+  const anterior = folha.id ? est.livre.periodos[folha.id] : null;
+  nuvem.salvarPeriodo({ id: folha.id || novoId(), valor: f.valor, inicio: f.inicio, fim: f.fim, criadoEm: anterior?.criadoEm || new Date().toISOString() });
+  fecharFolha();
+  avisar(`Período salvo: ${dinheiro(f.valor)} de ${ddmm(f.inicio)} a ${ddmm(f.fim)}`);
   render();
 }
 
@@ -621,6 +738,7 @@ function sugerirForma() {
 function atualizarFolha() {
   if (!folha) return;
   if (folha.tipo === "ajuste") return atualizarAjuste();
+  if (folha.tipo === "periodo") return atualizarFormPeriodo();
   const valor = valorDosDigitos(folha.digitos);
   const grande = document.getElementById("valor-grande");
   grande.innerHTML = `<span class="moeda">R$</span>${esc(dinheiro(valor).replace(/^R\$\s/, ""))}`;
@@ -668,6 +786,7 @@ function fecharFolha() {
 
 function salvarFolha() {
   if (folha.tipo === "ajuste") return salvarAjuste();
+  if (folha.tipo === "periodo") return salvarFormPeriodo();
   const valor = valorDosDigitos(folha.digitos);
   if (!valor) return;
   const comum = {
@@ -689,13 +808,9 @@ function salvarFolha() {
     const onde = vale(gasto.pagoCom) ? ` (${vale(gasto.pagoCom).sigla})` : "";
     aviso = `${eraEdicao ? "Atualizado" : "Registrado"}: ${dinheiro(valor)} em ${categoria(gasto.categoria).nome}${onde}`;
   }
-  const [ca, cm, cd] = comum.dia.split("-").map(Number);
-  const periodoDoGasto = periodoDe(est.ritmo, new Date(ca, cm - 1, cd));
-  // Lançou em outro mês/período: a tela vai para lá, para o lançamento aparecer.
-  const ehCredito = folha.tipo === "credito";
-  const mudou = est.aba !== "hoje" && (ehCredito ? comum.dia.slice(0, 7) !== est.mes : periodoDoGasto !== periodoVisto());
+  // Lançou em outro mês: Gastos e VA e VR vão para lá, para o lançamento aparecer.
   fecharFolha();
-  if (mudou) { if (ehCredito || est.aba === "vales") est.mes = comum.dia.slice(0, 7); else est.periodo = periodoDoGasto; }
+  if ((est.aba === "gastos" || est.aba === "vales") && comum.dia.slice(0, 7) !== est.mes) est.mes = comum.dia.slice(0, 7);
   avisar(aviso);
   render();
 }
@@ -724,10 +839,8 @@ document.addEventListener("click", (e) => {
     window.scrollTo({ top: 0 });
   }
   else if (acao === "ajustar") abrirAjuste();
-  else if (acao === "usar-ritmo") {
-    nuvem.salvarMes(periodoVisto(), { orcamentoManual: Number(alvo.dataset.valor) || 0 });
-    avisar(`Dinheiro livre: ${dinheiro(Number(alvo.dataset.valor) || 0)}`);
-  }
+  else if (acao === "novo-periodo") abrirFormPeriodo(null);
+  else if (acao === "editar-periodo") { const p = est.livre.periodos[alvo.dataset.periodo]; if (p) abrirFormPeriodo(p); }
   else if (acao === "novo") abrirFolha("gasto", null, est.aba === "vales" ? { pagoCom: est.valeAberto || "va", formaEscolhida: true } : {});
   else if (acao === "editar") { const g = est.livre.gastos[alvo.dataset.id]; if (g) abrirFolha("gasto", g); }
   else if (acao === "editar-credito") { const c = est.livre.creditos[alvo.dataset.id]; if (c) abrirFolha("credito", c); }
@@ -743,7 +856,7 @@ document.addEventListener("click", (e) => {
   else if (acao === "forma") { folha.pagoCom = alvo.dataset.forma; folha.formaEscolhida = true; atualizarFolha(); }
   else if (acao === "vale-credito") { folha.vale = alvo.dataset.vale; atualizarFolha(); }
   else if (acao === "mes") { est.mes = mesVizinho(est.mes, Number(alvo.dataset.passo)); render(); }
-  else if (acao === "periodo") { est.periodo = periodoVizinho(periodoVisto(), Number(alvo.dataset.passo)); render(); }
+  else if (acao === "periodo") { if (alvo.dataset.id) { est.periodoSel = alvo.dataset.id; render(); } }
   else if (acao === "filtro") { est.filtro = alvo.dataset.cat; render(); }
   else if (acao === "fechar") fecharFolha();
   else if (acao === "tecla") { folha.digitos = aplicarTecla(folha.digitos, alvo.dataset.tecla); folha.confirmarApagar = false; atualizarFolha(); }
@@ -755,7 +868,15 @@ document.addEventListener("click", (e) => {
   }
   else if (acao === "salvar") salvarFolha();
   else if (acao === "apagar") {
-    if (!folha.confirmarApagar) { folha.confirmarApagar = true; atualizarFolha(); return; }
+    if (folha.tipo !== "periodo" && !folha.confirmarApagar) { folha.confirmarApagar = true; atualizarFolha(); return; }
+    if (folha.tipo === "periodo") {
+      if (!folha.confirmarApagar) { folha.confirmarApagar = true; atualizarFormPeriodo(); return; }
+      nuvem.apagarPeriodo(folha.id);
+      fecharFolha();
+      avisar("Período excluído");
+      render();
+      return;
+    }
     const credito = folha.tipo === "credito";
     if (credito) nuvem.apagarCredito(folha.id); else nuvem.apagarGasto(folha.id);
     fecharFolha();
@@ -766,27 +887,12 @@ document.addEventListener("click", (e) => {
   else if (acao === "restaurar") { nuvem.restaurarExemplo?.(); avisar("Exemplo restaurado"); }
 });
 
-// Valores digitados na aba Mês: gravam ao sair do campo.
-document.addEventListener("change", (e) => {
-  const config = e.target.closest("[data-config]");
-  if (config) {
-    const valor = /^\d{4}-\d{2}-\d{2}$/.test(config.value) ? config.value : "";
-    nuvem.salvarConfig({ [config.dataset.config]: valor });
-    avisar(valor ? `Controle a partir de ${ddmm(valor)}` : "Controle sem data de início");
-    return;
-  }
-  const campo = e.target.closest("[data-campo]");
-  if (!campo) return;
-  const chave = periodoVisto();
-  const atual = est.livre.meses[chave] || {};
-  nuvem.salvarMes(chave, { orcamentoManual: atual.orcamentoManual || 0, [campo.dataset.campo]: lerDinheiro(campo.value) });
-});
 document.addEventListener("focusout", () => { if (renderAdiado) setTimeout(render, 0); });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && e.target.matches("[data-campo]")) { e.target.blur(); return; }
   if (!folha) return;
   if (e.key === "Escape") return fecharFolha();
   if (e.target.matches("input")) { if (e.key === "Enter") salvarFolha(); return; }
+  if (folha.tipo === "periodo") return;
   if (/^\d$/.test(e.key)) { folha.digitos = aplicarTecla(folha.digitos, e.key); atualizarFolha(); }
   else if (e.key === "Backspace") { folha.digitos = aplicarTecla(folha.digitos, "apagar"); atualizarFolha(); }
   else if (e.key === "Enter") salvarFolha();

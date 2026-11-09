@@ -421,3 +421,10 @@ h1, h2, h3, p { margin: 0; }
 .linha-contas.destaque { background: var(--accent-soft); }
 .linha-contas.destaque small { color: var(--ink); opacity: .8; }
 .campo-data { padding: 11px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); font-size: 16px; font-weight: 600; }
+.datas-periodo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.datas-periodo .campo { margin-top: 0; }
+.datas-periodo .campo-data { width: 100%; min-width: 0; }
+.botao.largo { width: 100%; }
+.ic-periodo { --c: var(--accent); font-size: 16px; }
+.seta:disabled { opacity: .35; cursor: default; }
+.periodo-atual .botao { align-self: stretch; margin-top: 4px; }

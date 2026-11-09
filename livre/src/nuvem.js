@@ -110,11 +110,12 @@ export function salvarCredito(credito) {
 export function apagarCredito(id) {
   gravar({ creditos: { [id]: deleteField() } });
 }
-export function salvarConfig(campos) {
-  gravar({ config: campos });
+// Períodos de dinheiro livre: valor + datas, cada um numa chave própria.
+export function salvarPeriodo(periodo) {
+  gravar({ periodos: { [periodo.id]: periodo } });
 }
-export function salvarMes(chave, campos) {
-  gravar({ meses: { [chave]: campos } });
+export function apagarPeriodo(id) {
+  gravar({ periodos: { [id]: deleteField() } });
 }
 // Só existe no modo demonstração.
 export function restaurarExemplo() {}

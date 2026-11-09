@@ -1,9 +1,10 @@
 // Cálculo do dinheiro livre. Funções puras (sem tela e sem nuvem) para poderem
 // ser testadas com `npm test`.
 //
-// Dinheiro livre do mês = o valor que você define no Livre. A sobra calculada
-// pelo Ritmo (renda − contas − variáveis − parcelas, só leitura) aparece como
-// referência. Os gastos do dia a dia e os vales ficam no Livre.
+// O dinheiro livre vem de PERÍODOS que você cria no Livre: um valor e as datas
+// em que vai ficar com ele (de/até), a seu critério. O app divide pelos dias.
+// O Ritmo (renda, contas, sobra) aparece só para consulta. Os gastos do dia a
+// dia e os vales também ficam no Livre.
 
 export const CATEGORIAS = [
   { id: "cafe", nome: "Café e lanche", icone: "☕" },
@@ -137,17 +138,34 @@ export function normalizarLivre(raw) {
     const n = normalizarCredito(id, c);
     if (n) creditos[n.id] = n;
   });
-  const meses = {};
-  Object.entries(r.meses && typeof r.meses === "object" ? r.meses : {}).forEach(([chave, m]) => {
-    if (!/^\d{4}-\d{2}$/.test(chave) || !m || typeof m !== "object") return;
-    meses[chave] = { orcamentoManual: Math.max(0, reais(cents(m.orcamentoManual))) };
+  const periodos = {};
+  Object.entries(r.periodos && typeof r.periodos === "object" ? r.periodos : {}).forEach(([id, p]) => {
+    const n = normalizarPeriodo(id, p);
+    if (n) periodos[n.id] = n;
   });
-  // Dia em que o controle do dinheiro livre começa ("" = desde sempre;
-  // null = ainda não escolhido, o app usa o padrão).
-  const inicio = r.config && typeof r.config === "object" && "inicio" in r.config
-    ? (/^\d{4}-\d{2}-\d{2}$/.test(String(r.config.inicio || "")) ? String(r.config.inicio) : "")
-    : null;
-  return { gastos, creditos, meses, config: { inicio } };
+  return { gastos, creditos, periodos };
+}
+
+const ehIso = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));
+// Período: { id, valor, inicio, fim } (datas "AAAA-MM-DD", inclusive).
+export function normalizarPeriodo(id, p) {
+  if (!p || typeof p !== "object" || !ehIso(p.inicio) || !ehIso(p.fim) || p.fim < p.inicio) return null;
+  const valor = reais(cents(p.valor));
+  if (!(valor > 0)) return null;
+  return { id: String(p.id || id), valor, inicio: p.inicio, fim: p.fim, criadoEm: String(p.criadoEm || "") };
+}
+export function listarPeriodos(livre) {
+  return Object.values(livre?.periodos || {}).sort((a, b) => a.inicio.localeCompare(b.inicio));
+}
+export function periodoNaData(livre, iso) {
+  return listarPeriodos(livre).find((p) => p.inicio <= iso && iso <= p.fim) || null;
+}
+// Outro período que ocupa alguma das mesmas datas (para não sobrepor).
+export function periodoSobreposto(livre, inicio, fim, menosId = "") {
+  return listarPeriodos(livre).find((p) => p.id !== menosId && p.inicio <= fim && inicio <= p.fim) || null;
+}
+export function diasEntre(inicio, fim) {
+  return difDias(dataDeIso(inicio), dataDeIso(fim)) + 1;
 }
 
 // Mais recentes primeiro (dia, depois hora em que foi registrado).
@@ -283,33 +301,23 @@ export function gastosEntre(livre, inicio, fim, forma) {
     .sort((a, b) => b.dia.localeCompare(a.dia) || b.criadoEm.localeCompare(a.criadoEm));
 }
 
-// O dinheiro livre do mês é o valor que você define no Livre (pode incluir
-// outras receitas). A sobra pelo Ritmo (renda − contas − variáveis −
-// parcelas) aparece só como referência.
-function baseDoPeriodo(ritmo, livre, id, agora) {
-  const p = periodoDoRitmo(ritmo, id, agora);
-  const manual = num(livre?.meses?.[id]?.orcamentoManual);
-  const sobraRitmo = p.renda > 0
+// Sobra pelo Ritmo (renda − contas − variáveis − parcelas), só para consulta.
+export function sobraDoRitmo(p) {
+  return p.renda > 0
     ? reais(cents(p.renda) - cents(p.totalContas) - cents(p.totalVariaveis) - cents(p.totalParcelas))
     : null;
-  return { p, manual, sobraRitmo, origem: manual > 0 ? "manual" : "nenhuma", orcamento: manual };
 }
 
-// Tudo o que as telas mostram sobre um período.
-// `inicioControle`: dia em que você começou a controlar o dinheiro livre no
-// Livre. No mês em que ele cai, os dias e os gastos contam só a partir dele;
-// meses inteiros antes dele ficam com fase "antes" (sem limite do dia).
-export function resumoPeriodo({ ritmo, livre, id, agora = new Date(), inicioControle = "" }) {
-  const b = baseDoPeriodo(ritmo, livre, id, agora);
-  const { p, orcamento } = b;
-  const antes = Boolean(inicioControle) && inicioControle > p.fim;
-  const desde = inicioControle && inicioControle > p.inicio && !antes ? inicioControle : p.inicio;
+// Tudo o que as telas mostram sobre um período criado por você.
+export function resumoPeriodo({ livre, periodo: p, agora = new Date() }) {
+  const orcamento = p.valor;
+  const desde = p.inicio;
   const gastos = gastosEntre(livre, desde, p.fim, "livre");
   const gasto = somar(gastos, (g) => g.valor);
   const restante = reais(cents(orcamento) - cents(gasto));
-  const nDias = difDias(dataDeIso(desde), dataDeIso(p.fim)) + 1;
+  const nDias = diasEntre(desde, p.fim);
   const hoje = isoDia(agora);
-  const fase = antes ? "antes" : hoje < desde ? (desde > p.inicio && hoje >= p.inicio ? "antes" : "futuro") : hoje > p.fim ? "passado" : "atual";
+  const fase = hoje < desde ? "futuro" : hoje > p.fim ? "passado" : "atual";
   const diaHoje = fase === "atual" ? difDias(dataDeIso(desde), agora) + 1 : fase === "passado" ? nDias : 0;
   const diasRestantes = fase === "atual" ? nDias - diaHoje + 1 : fase === "futuro" ? nDias : 0;
   const doDia = gastos.filter((g) => !g.ajuste);
@@ -353,8 +361,7 @@ export function resumoPeriodo({ ritmo, livre, id, agora = new Date(), inicioCont
   const maior = doDia.reduce((mx, g) => (!mx || g.valor > mx.valor ? g : mx), null);
 
   return {
-    id, chave: p.chave, periodo: p, doRitmo: p, fase, origem: b.origem, manual: b.manual, sobraRitmo: b.sobraRitmo,
-    orcamento,
+    id: p.id, periodo: p, fase, orcamento,
     desde, gastos, gasto, ajustes, restante, nDias, diaHoje, diasRestantes,
     gastoHoje, gastoAntesDeHoje, limiteHoje, podeHoje, porDiaAmanha, porDiaPlanejado,
     esperado, desvio, mediaDia, projecao, porDia, diasDoMes, porCategoria, maior
