@@ -2208,6 +2208,46 @@ test("Revisão pelo acerto: abaixo de 60% a próxima vem antes, com 85% ou mais 
   }
 });
 
+test("Revisões acumuladas do mesmo tema: aparecem uma vez só e são reprogramadas a partir de hoje", async () => {
+  const app = await loadApp();
+  try {
+    const s = app.state;
+    const doc = app.document;
+    const d = (n) => s.addDaysIso(s.today(), n);
+    const rev = (offset, due) => ({ stage: "R" + offset, dayOffset: offset, dueDate: due, done: false, completedAt: null, score: "", notes: "" });
+    const topic = (id) => ({ id, subject: "Adm", title: "Tema " + id, studyDate: d(-70), reviews: [
+      { ...rev(1, d(-69)), done: true, completedAt: new Date().toISOString() },
+      rev(7, d(-63)), rev(15, d(-55)), rev(30, d(-40)), rev(60, d(-10))
+    ] });
+    s.studiesState.reviewTopics = [topic("a"), topic("b")];
+    s.openReviewPicker();
+    const options = Array.from(doc.querySelectorAll("#completeReviewTopicSelect option"), (o) => o.textContent);
+    assert.equal(options.length, 2, "cada tema uma vez só");
+    assert.ok(options[0].startsWith("Tema a — R7") && options[0].includes("mais 3 atrasadas"));
+    const merge = doc.querySelector("#completeReviewMerge");
+    assert.ok(!merge.classList.contains("hidden") && doc.querySelector("#completeReviewMergeInput").checked, "juntar já vem marcado");
+    assert.ok(merge.textContent.includes("R15, R30, R60"));
+    doc.querySelector("#completeReviewForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+    const a = s.studiesState.reviewTopics[0].reviews;
+    assert.deepEqual(a.map((r) => r.done), [true, true, false, false, false], "só a mais antiga fica feita");
+    assert.deepEqual(a.slice(2).map((r) => r.dueDate), [d(8), d(23), d(53)], "as outras a partir de hoje, com o mesmo espaço");
+
+    // Desmarcando, conclui só a revisão escolhida e o resto fica como estava.
+    s.openCompleteReviewModal("b", 2);
+    doc.querySelector("#completeReviewMergeInput").checked = false;
+    doc.querySelector("#completeReviewForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+    const b = s.studiesState.reviewTopics[1].reviews;
+    assert.deepEqual(b.map((r) => r.done), [true, false, true, false, false]);
+    assert.deepEqual([b[1].dueDate, b[3].dueDate, b[4].dueDate], [d(-63), d(-40), d(-10)]);
+
+    // Tema com uma revisão só para fazer: sem a opção de juntar.
+    s.openCompleteReviewModal("a", 2);
+    assert.ok(merge.classList.contains("hidden"));
+  } finally {
+    app.close();
+  }
+});
+
 test("Edital oficial: troca o simulado no cronograma sem perder o que foi feito", async () => {
   const app = await loadApp({ cloud: new Map(), now: MIX_SCHEDULE_NOW });
   try {

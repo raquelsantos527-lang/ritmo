@@ -1762,6 +1762,8 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 /* Revisões do dia: escolher o tema revisado */
 .review-pick { display: grid; gap: 6px; margin: 0 0 12px; color: #646174; font-size: 12px; font-weight: 600; }
 .review-pick select { width: 100%; background: #fff; border: 1px solid #ddd9d2; color: var(--ink); border-radius: 8px; padding: 10px 11px; outline-color: var(--purple); font-size: 13px; }
+.review-merge { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; padding: 10px 11px; background: #f6f3ff; border-radius: 8px; color: var(--ink); font-size: 12.5px; line-height: 1.4; cursor: pointer; }
+.review-merge input { margin-top: 2px; flex: none; accent-color: var(--purple); }
 .cr-review-pick { justify-self: start; text-align: left; }
 .study-q-history { margin: 0 0 10px; font-size: 12px; color: #8a87a0; }
 
