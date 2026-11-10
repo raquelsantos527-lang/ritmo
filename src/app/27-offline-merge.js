@@ -200,16 +200,31 @@ function mergeValue(base, local, remote) {
 function mergeArrays(base, local, remote) {
   const all = [...base, ...local, ...remote];
   const byId = all.length > 0 && all.every((item) => itemIdentity(item) !== null);
-  // Listas sem id (datas de uso, registros do Pomodoro...): o item é o próprio valor.
-  const identity = byId ? itemIdentity : (item) => stableStringify(item);
-  const index = (arr) => { const map = new Map(); arr.forEach((item) => map.set(identity(item), item)); return map; };
+  // Itens das etapas de estudo ({ text, done, date... }) não têm id: o item é o
+  // texto dele (o 2º com o mesmo texto é "texto#1"). Antes valia o conteúdo
+  // inteiro, então o mesmo item marcado ou com outro dia em cada aparelho
+  // virava dois — e "Resolver questões" aparecia repetido.
+  const byText = !byId && all.length > 0 && all.every((item) => isPlainObject(item) && typeof item.text === "string" && item.text);
+  const keyed = byId || byText;
+  // Outras listas sem id (datas de uso...): o item é o próprio valor.
+  const index = (arr) => {
+    const map = new Map(), seen = new Map();
+    arr.forEach((item) => {
+      let key;
+      if (byId) key = itemIdentity(item);
+      else if (byText) { const n = seen.get(item.text) || 0; seen.set(item.text, n + 1); key = item.text + "#" + n; }
+      else key = stableStringify(item);
+      map.set(key, item);
+    });
+    return map;
+  };
   const B = index(base), L = index(local), R = index(remote);
   const order = [...R.keys()];
   L.forEach((_, key) => { if (!R.has(key)) order.push(key); });
   const out = [];
   order.forEach((key) => {
     const b = B.get(key), l = L.get(key), r = R.get(key);
-    if (l !== undefined && r !== undefined) out.push(byId ? mergeValue(b, l, r) : l);
+    if (l !== undefined && r !== undefined) out.push(keyed ? mergeValue(b, l, r) : l);
     else if (l !== undefined) { if (b === undefined || !sameValue(l, b)) out.push(l); }      // novo aqui, ou removido lá mas alterado aqui
     else if (r !== undefined) { if (b === undefined || !sameValue(r, b)) out.push(r); }      // novo lá, ou removido aqui mas alterado lá
   });

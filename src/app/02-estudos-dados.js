@@ -181,10 +181,19 @@ function studyPieceWhen(src) {
   return out;
 }
 
+// Itens com o mesmo texto na mesma etapa viram um só (feito, se algum estava
+// feito): eram cópias criadas ao juntar as versões de dois aparelhos.
 function normalizeStageItems(arr) {
-  return (Array.isArray(arr) ? arr : [])
-    .map((it) => ({ text: String((it && it.text) || ""), done: Boolean(it && it.done), ...studyPieceWhen(it) }))
-    .filter((it) => it.text);
+  const out = [];
+  (Array.isArray(arr) ? arr : [])
+    .map((it) => ({ text: String((it && it.text) || "").trim(), done: Boolean(it && it.done), ...studyPieceWhen(it) }))
+    .filter((it) => it.text)
+    .forEach((it) => {
+      const same = out.find((x) => x.text === it.text);
+      if (!same) { out.push(it); return; }
+      if (it.done && !same.done) Object.assign(same, it);
+    });
+  return out;
 }
 
 function normalizeStudies(raw) {
