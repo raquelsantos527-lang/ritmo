@@ -100,9 +100,24 @@ function assertNoNestedArrays(value, docPath, insideArray = false) {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function loadApp({ cloud = new Map(), storage = {}, url = "http://localhost/" } = {}) {
+// `now` ("2026-10-12T09:00"): o app passa a achar que abriu nesse momento (o
+// relógio continua andando a partir dali). Para os testes que dependem das
+// datas fixas dos editais prontos, que deixariam de valer com o passar dos dias.
+async function loadApp({ cloud = new Map(), storage = {}, url = "http://localhost/", now = null } = {}) {
   const dom = new JSDOM(html, { url, pretendToBeVisual: true, runScripts: "outside-only" });
   const { window } = dom;
+  if (now) {
+    const RealDate = window.Date;
+    const offset = new RealDate(now).getTime() - RealDate.now();
+    if (Number.isNaN(offset)) throw new Error("loadApp: data inválida em `now`: " + now);
+    class ShiftedDate extends RealDate {
+      constructor(...args) {
+        if (args.length) super(...args); else super(RealDate.now() + offset);
+      }
+      static now() { return RealDate.now() + offset; }
+    }
+    window.Date = ShiftedDate;
+  }
   const errors = [];
   window.addEventListener("error", (e) => errors.push(e.message));
   Object.entries(storage).forEach(([k, v]) => window.localStorage.setItem(k, v));

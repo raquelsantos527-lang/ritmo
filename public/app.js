@@ -3267,6 +3267,7 @@ function defaultFinanceState() {
       key: currentMonthKey(),
       label: monthLabelFor(currentMonthKey()),
       income: 0,
+      income2: 0,
       fixed: [],
       variable: [],
       goals: [],
@@ -3297,16 +3298,40 @@ function syncFinanceToCloud() {
   if (!financeHydrated) return deferCloudWrite(FINANCE_ROW_ID);
   fsSet(FINANCE_ROW_ID, financeState).catch((error) => console.error("Finance sync error:", error));
 }
-function applyFinanceRemote(data) {
+// `previousBase`: a última versão que este aparelho tinha sincronizado antes
+// desta (texto JSON). Só vem quando `data` é resposta do servidor (listener ou
+// pergunta direta); sem ela, nenhum mês daqui é retirado.
+// `merged`: os dados já são o resultado da junção com o que havia aqui
+// (reconcileDoc/writeDocMerged), então valem como estão.
+function applyFinanceRemote(data, { previousBase = null, merged = false } = {}) {
   financeHydrated = true;
   if (!data || !Array.isArray(data.months) || !data.months.length) return;
-  if (isTypingNow()) { retryRemoteApplyLater("finance", () => applyFinanceRemote(data)); return; }
+  // Adiado porque a pessoa está digitando: quando for aplicado, o que há aqui
+  // pode ter mudado, então volta a valer a regra cuidadosa (sem `merged`).
+  if (isTypingNow()) { retryRemoteApplyLater("finance", () => applyFinanceRemote(data, { previousBase })); return; }
   const incoming = normalizeFinance(data);
   isSyncingFinanceFromCloud = true;
   try {
     const byKey = new Map();
     incoming.months.forEach((m) => byKey.set(m.key, m));
-    financeState.months.forEach((m) => {
+    // Mês que existe aqui e não veio da nuvem: se é novo ou foi mexido neste
+    // aparelho, fica. Se está igualzinho ao que já tinha sido sincronizado, é
+    // porque foi excluído em outro aparelho — e sai daqui também. (Antes ele
+    // ficava e subia de novo na gravação seguinte: o mês excluído "voltava".)
+    let syncedMonths = null;
+    const deletedElsewhere = (m) => {
+      if (typeof previousBase !== "string") return false;
+      try {
+        if (!syncedMonths) {
+          const base = JSON.parse(previousBase);
+          syncedMonths = new Map((base && Array.isArray(base.months) ? base.months : []).map((x) => [x.key, x]));
+        }
+        const synced = syncedMonths.get(m.key);
+        const normalized = (month) => stableStringify(normalizeFinance({ months: [month] }).months[0]);
+        return Boolean(synced) && normalized(synced) === normalized(m);
+      } catch { return false; }
+    };
+    if (!merged) financeState.months.forEach((m) => {
       if (!byKey.has(m.key)) {
         const hasContent =
           Number(m.income) > 0 ||
@@ -3316,7 +3341,7 @@ function applyFinanceRemote(data) {
           (m.goals && m.goals.length > 0) ||
           (m.checklist && m.checklist.length > 0) ||
           (m.description && m.description.length > 0);
-        if (hasContent) byKey.set(m.key, m);
+        if (hasContent && !deletedElsewhere(m)) byKey.set(m.key, m);
       }
     });
     financeState = normalizeFinance({
@@ -10123,10 +10148,7 @@ function monthDiff(fromKey, toKey) {
   const [yb, mb] = toKey.split("-").map(Number);
   return (yb - ya) * 12 + (mb - ma);
 }
-function addMonthsToKey(key, n) {
-  const [y, m] = key.split("-").map(Number);
-  return monthKeyOf(new Date(y, m - 1 + n, 1));
-}
+// (addMonthsToKey fica em 17-financas-investimentos.js.)
 function recurringRule(id) {
   ensureFinanceExtras();
   return id ? financeState.recurring.find((r) => r.id === id) || null : null;
@@ -11918,11 +11940,11 @@ function isTodayTask(task) {
 // ---- Atrasadas em Hoje ----
 // Tarefa com data que passou sem ser feita não muda de dia sozinha: aparece
 // no topo de Hoje, em "Atrasadas", até ser feita ou trazida para hoje (ou
-// mandada para outro dia no "Fechar o dia").
-function overdueTasks() {
-  const now = today();
-  return tasks.filter((t) => !t.done && t.date && t.date < now && (currentFilter !== "high" || t.priority === "high"))
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.time || "99").localeCompare(b.time || "99"));
+// mandada para outro dia no "Fechar o dia"). Respeita o filtro "Alta
+// prioridade" da tela; a lista completa (revisão da semana, avisos) é
+// overdueTasks(), em 22-preferencias-resumos.js.
+function overdueTasksInView() {
+  return overdueTasks().filter((t) => currentFilter !== "high" || t.priority === "high");
 }
 function bringTasksToToday(ids) {
   const now = today();
@@ -11940,7 +11962,7 @@ function bringTasksToToday(ids) {
 }
 function renderOverdueTasks(container) {
   if (currentView !== "today" || currentFilter === "done") return;
-  const list = overdueTasks();
+  const list = overdueTasksInView();
   if (!list.length) return;
   const section = document.createElement("div");
   section.className = "day-studies-block overdue-block";
@@ -12848,8 +12870,10 @@ function updateStepProgress() {
   $("#stepsProgress").textContent = draftSteps.length ? done + "/" + draftSteps.length : "";
 }
 
+// O apóstrofo também é trocado: alguns trechos montam atributos com aspas
+// simples (value='...'), e um nome como "Sam's Club" cortava o campo no meio.
 function escapeHtml(value) {
-  return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 /* ============================= GOOGLE AGENDA & ALARMES ============================= */
@@ -13139,10 +13163,12 @@ function savePreferences() {
   syncPushRemindersSoon();
 }
 
+// Todas as tarefas com data vencida, da mais antiga para a mais nova (sem
+// horário por último no dia).
 function overdueTasks() {
   const todayIso = today();
   return tasks.filter((t) => !t.done && t.date && t.date < todayIso)
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.time || "").localeCompare(b.time || ""));
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.time || "99").localeCompare(b.time || "99"));
 }
 
 function pendingReviewsOn(iso) {
@@ -13445,7 +13471,7 @@ function renderWeeklyBanner() {
   if (!show) return;
   $("#weeklyBannerText").textContent = isReviewDay
     ? `Hoje é dia da revisão da semana${overdue ? ` · ${overdue} ${overdue === 1 ? "tarefa atrasada" : "tarefas atrasadas"}` : ""}.`
-    : `${overdue} tarefas com data que já passou não aparecem em Hoje.`;
+    : `${overdue} tarefas atrasadas. Dá para reagendar todas de uma vez.`;
 }
 
 // ===== Busca geral =====
@@ -14304,9 +14330,13 @@ function submitTask(event) {
   };
   if (!data.title) return;
   if (data.bucket === "Amanhã" && !data.date) data.date = inDays(1);
-  if (id) {
-    const oldTask = tasks.find((task) => task.id === id);
+  const oldTask = id ? tasks.find((task) => task.id === id) : null;
+  if (oldTask) {
     Object.assign(oldTask, data);
+  } else if (id) {
+    // A tarefa foi excluída em outro aparelho com a janela aberta: o que a
+    // pessoa acabou de salvar não se perde (antes dava erro e a janela travava).
+    tasks.unshift(normalizeTask({ id, ...data, done: false }));
   } else {
     tasks.unshift(normalizeTask({ id: makeId(), ...data, done: false }));
   }
@@ -14741,8 +14771,13 @@ async function ensureDocsHydrated() {
           reconcileDoc(id, data);
           continue;
         }
-        if (serialized) { saveSyncBase(id, serialized); fsLastApplied.set(String(id), serialized); }
-        applyDocLocally(id, data);
+        let previousBase = null;
+        if (serialized) {
+          try { previousBase = localStorage.getItem(syncKey("base", id)); } catch (e) {}
+          saveSyncBase(id, serialized);
+          fsLastApplied.set(String(id), serialized);
+        }
+        applyDocLocally(id, data, { previousBase });
       }
       markDocHydrated(id);
     } catch (error) {
@@ -14814,9 +14849,9 @@ function localDocData(id) {
   if (id === VAULT_ROW_ID) return vaultState ? clone(vaultState) : null;
   return null;
 }
-function applyDocLocally(id, data) {
+function applyDocLocally(id, data, options) {
   if (id === STATE_ROW_ID) applyRemoteState(data);
-  else if (id === FINANCE_ROW_ID) applyFinanceRemote(data);
+  else if (id === FINANCE_ROW_ID) applyFinanceRemote(data, options);
   else if (id === STUDIES_ROW_ID) applyStudiesRemote(data);
   else if (id === BEAUTY_ROW_ID) applyBeautyRemote(data);
   else if (id === STUDY_LIB_ROW_ID) applyStudyLibRemote(data);
@@ -14892,7 +14927,7 @@ async function reconcileDoc(id, remote) {
     markDocHydrated(id);
     if (merged == null) return;
     await fsSet(id, merged);
-    if (!sameValue(merged, local)) applyDocLocally(id, merged);
+    if (!sameValue(merged, local)) applyDocLocally(id, merged, { merged: true });
     updateSyncIndicator(true, "Sincronizado");
     showToast("Alterações deste aparelho foram sincronizadas com a nuvem");
   } catch (error) {
@@ -15000,7 +15035,7 @@ async function writeDocMerged(id, data) {
   syncErrors.delete(key);
   syncSuccessAt.set(key, Date.now());
   // Houve junção com o que outro aparelho gravou: a tela passa a mostrar o resultado.
-  if (tracked && finalData !== data && !sameValue(finalData, localDocData(numericId))) applyDocLocally(numericId, finalData);
+  if (tracked && finalData !== data && !sameValue(finalData, localDocData(numericId))) applyDocLocally(numericId, finalData, { merged: true });
 }
 
 function fsPull(id) {
@@ -15105,7 +15140,12 @@ function fsWatch(id, onData) {
         reconcileDoc(numericId, incoming);
         return;
       }
+      // A base anterior (o que este aparelho tinha sincronizado até aqui) segue
+      // para quem aplica os dados: é o que permite distinguir "foi excluído em
+      // outro aparelho" de "é novo aqui" (ver applyFinanceRemote).
+      let previousBase = null;
       if (tracked && serialized && fromServer && !snap.metadata.hasPendingWrites) {
+        try { previousBase = localStorage.getItem(syncKey("base", numericId)); } catch (e) {}
         saveSyncBase(numericId, serialized);
       }
       // Eventos só de metadata (ex.: confirmação de gravação, ou o servidor
@@ -15120,7 +15160,7 @@ function fsWatch(id, onData) {
       // enviar, então não há nada novo para aplicar — e redesenhar aqui só
       // atrapalharia quem está preenchendo a tela.
       if (serialized && serialized === fsLastWritten.get(String(id))) return;
-      onData(incoming);
+      onData(incoming, previousBase);
     },
     (err) => {
       console.warn("Firestore watch error (doc " + id + "):", err.message || err);
@@ -15417,8 +15457,8 @@ function applyRemoteState(data) {
 
 function listenToFinance() {
   if (!fsDb) return;
-  return fsWatch(FINANCE_ROW_ID, (data) => {
-    if (data) applyFinanceRemote(data);
+  return fsWatch(FINANCE_ROW_ID, (data, previousBase) => {
+    if (data) applyFinanceRemote(data, { previousBase });
     else financeHydrated = true;
   });
 }
@@ -15767,12 +15807,14 @@ $("#finIncomeInput")?.addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("#finIncomeInput").blur();
 });
 
+// Sempre a partir do dia 1: com setMonth() num dia 29, 30 ou 31 o mês
+// "transbordava" (31/out + 1 mês = 1/dez) e o calendário pulava ou repetia um mês.
 $("#calPrevMonthBtn")?.addEventListener("click", () => {
-  calCurrentDate.setMonth(calCurrentDate.getMonth() - 1);
+  calCurrentDate = new Date(calCurrentDate.getFullYear(), calCurrentDate.getMonth() - 1, 1);
   renderCalendar();
 });
 $("#calNextMonthBtn")?.addEventListener("click", () => {
-  calCurrentDate.setMonth(calCurrentDate.getMonth() + 1);
+  calCurrentDate = new Date(calCurrentDate.getFullYear(), calCurrentDate.getMonth() + 1, 1);
   renderCalendar();
 });
 $("#calTodayBtn")?.addEventListener("click", () => {

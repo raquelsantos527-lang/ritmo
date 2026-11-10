@@ -395,7 +395,9 @@ function updateStepProgress() {
   $("#stepsProgress").textContent = draftSteps.length ? done + "/" + draftSteps.length : "";
 }
 
+// O apóstrofo também é trocado: alguns trechos montam atributos com aspas
+// simples (value='...'), e um nome como "Sam's Club" cortava o campo no meio.
 function escapeHtml(value) {
-  return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 

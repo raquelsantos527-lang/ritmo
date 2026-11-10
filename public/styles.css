@@ -810,6 +810,8 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
   display: inline-block; background: linear-gradient(135deg, #f59e0b, #fbbf24); color: #fff; font-weight: 800;
   font-size: 10px; padding: 1px 6px; border-radius: 999px; margin-top: 2px;
 }
+/* Dia em que todas as tarefas foram concluídas (a cor vem do próprio elemento). */
+.cal-tasks-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #5eb385; margin-top: 2px; }
 .cal-studies-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #fbc27a; margin-top: 2px; }
 
 /* ===== Estudos: sub-abas ===== */

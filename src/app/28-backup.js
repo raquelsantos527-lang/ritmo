@@ -274,8 +274,8 @@ function applyRemoteState(data) {
 
 function listenToFinance() {
   if (!fsDb) return;
-  return fsWatch(FINANCE_ROW_ID, (data) => {
-    if (data) applyFinanceRemote(data);
+  return fsWatch(FINANCE_ROW_ID, (data, previousBase) => {
+    if (data) applyFinanceRemote(data, { previousBase });
     else financeHydrated = true;
   });
 }

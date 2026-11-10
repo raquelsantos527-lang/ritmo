@@ -77,12 +77,14 @@ $("#finIncomeInput")?.addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("#finIncomeInput").blur();
 });
 
+// Sempre a partir do dia 1: com setMonth() num dia 29, 30 ou 31 o mês
+// "transbordava" (31/out + 1 mês = 1/dez) e o calendário pulava ou repetia um mês.
 $("#calPrevMonthBtn")?.addEventListener("click", () => {
-  calCurrentDate.setMonth(calCurrentDate.getMonth() - 1);
+  calCurrentDate = new Date(calCurrentDate.getFullYear(), calCurrentDate.getMonth() - 1, 1);
   renderCalendar();
 });
 $("#calNextMonthBtn")?.addEventListener("click", () => {
-  calCurrentDate.setMonth(calCurrentDate.getMonth() + 1);
+  calCurrentDate = new Date(calCurrentDate.getFullYear(), calCurrentDate.getMonth() + 1, 1);
   renderCalendar();
 });
 $("#calTodayBtn")?.addEventListener("click", () => {

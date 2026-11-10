@@ -70,9 +70,13 @@ function submitTask(event) {
   };
   if (!data.title) return;
   if (data.bucket === "Amanhã" && !data.date) data.date = inDays(1);
-  if (id) {
-    const oldTask = tasks.find((task) => task.id === id);
+  const oldTask = id ? tasks.find((task) => task.id === id) : null;
+  if (oldTask) {
     Object.assign(oldTask, data);
+  } else if (id) {
+    // A tarefa foi excluída em outro aparelho com a janela aberta: o que a
+    // pessoa acabou de salvar não se perde (antes dava erro e a janela travava).
+    tasks.unshift(normalizeTask({ id, ...data, done: false }));
   } else {
     tasks.unshift(normalizeTask({ id: makeId(), ...data, done: false }));
   }

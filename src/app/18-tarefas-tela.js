@@ -28,11 +28,11 @@ function isTodayTask(task) {
 // ---- Atrasadas em Hoje ----
 // Tarefa com data que passou sem ser feita não muda de dia sozinha: aparece
 // no topo de Hoje, em "Atrasadas", até ser feita ou trazida para hoje (ou
-// mandada para outro dia no "Fechar o dia").
-function overdueTasks() {
-  const now = today();
-  return tasks.filter((t) => !t.done && t.date && t.date < now && (currentFilter !== "high" || t.priority === "high"))
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.time || "99").localeCompare(b.time || "99"));
+// mandada para outro dia no "Fechar o dia"). Respeita o filtro "Alta
+// prioridade" da tela; a lista completa (revisão da semana, avisos) é
+// overdueTasks(), em 22-preferencias-resumos.js.
+function overdueTasksInView() {
+  return overdueTasks().filter((t) => currentFilter !== "high" || t.priority === "high");
 }
 function bringTasksToToday(ids) {
   const now = today();
@@ -50,7 +50,7 @@ function bringTasksToToday(ids) {
 }
 function renderOverdueTasks(container) {
   if (currentView !== "today" || currentFilter === "done") return;
-  const list = overdueTasks();
+  const list = overdueTasksInView();
   if (!list.length) return;
   const section = document.createElement("div");
   section.className = "day-studies-block overdue-block";

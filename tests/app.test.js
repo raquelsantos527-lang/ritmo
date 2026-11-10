@@ -9,6 +9,12 @@ const tasksDoc = (tasks) => ({ data: { tasks, user_buckets: [], preferences: {} 
 // e o deepEqual estrito os considera diferentes mesmo com o mesmo conteúdo.
 const titles = (list) => Array.from(list, (t) => t.title);
 
+// Os editais prontos têm datas de prova fixas: os testes de cronograma abrem o
+// app numa data fixa (uma segunda-feira), senão deixariam de valer com o passar
+// dos dias — o antigo (Transpetro em 06/12/2026) já não cabia a partir de nov/2026.
+const OLD_SCHEDULE_NOW = "2026-10-12T09:00";
+const MIX_SCHEDULE_NOW = "2026-11-09T09:00";
+
 test("abre sem erros e todas as telas do menu desenham", async () => {
   const app = await loadApp();
   try {
@@ -851,12 +857,11 @@ test("Plano de estudos: botão no cartão da prova abre a janela com a prévia",
 
 test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns uma vez, editar e excluir", async () => {
   const cloud = new Map();
-  const app = await loadApp({ cloud });
+  const app = await loadApp({ cloud, now: MIX_SCHEDULE_NOW });
   try {
     await app.login("A");
     const s = app.state;
     const doc = app.document;
-    if (s.today() > "2027-01-31") return; // os editais simulados têm datas fixas
     doc.querySelector('.nav-item[data-view="studies"]').click();
     s.setStudiesTab("schedule");
     const panel = doc.querySelector("#studiesPanelSchedule");
@@ -1065,12 +1070,11 @@ test("Cronograma mesclado: AGU e ANPD por ordem de probabilidade, temas comuns u
 });
 
 test("Cronograma: trocar o antigo (Transpetro + ANPD) pelo mesclado mantém o que já foi começado", async () => {
-  const app = await loadApp();
+  const app = await loadApp({ now: OLD_SCHEDULE_NOW });
   try {
     await app.login("A");
     const s = app.state;
     const doc = app.document;
-    if (s.today() > "2026-11-20") return;
     s.createStudySchedule();
     const tpPlan = s.studiesState.schedule.tracks[0].planId;
     const started = s.studiesState.tasks.find((t) => t.planId === tpPlan && !/Língua|Discursiva/.test(t.title));
@@ -1744,12 +1748,11 @@ test("Finanças: valores digitados não são arredondados (ponto ou vírgula, ga
 
 test("Cronograma: Transpetro + ANPD simulada em 3 blocos por dia, com assuntos datados, Hoje, replanejar e desfazer", async () => {
   const cloud = new Map();
-  const app = await loadApp({ cloud });
+  const app = await loadApp({ cloud, now: OLD_SCHEDULE_NOW });
   try {
     await app.login("A");
     const s = app.state;
     const doc = app.document;
-    if (s.today() > "2026-11-20") return; // os editais prontos têm datas fixas
     doc.querySelector('.nav-item[data-view="studies"]').click();
     s.setStudiesTab("schedule");
     const panel = doc.querySelector("#studiesPanelSchedule");
@@ -1842,12 +1845,11 @@ test("Cronograma: Transpetro + ANPD simulada em 3 blocos por dia, com assuntos d
 
 test("Cronograma · Editar: reorganizar matérias troca os dias e excluir uma prova deixa a outra com as 3 horas", async () => {
   const cloud = new Map();
-  const app = await loadApp({ cloud });
+  const app = await loadApp({ cloud, now: OLD_SCHEDULE_NOW });
   try {
     await app.login("A");
     const s = app.state;
     const doc = app.document;
-    if (s.today() > "2026-11-20") return; // os editais prontos têm datas fixas
     doc.querySelector('.nav-item[data-view="studies"]').click();
     s.setStudiesTab("schedule");
     const panel = doc.querySelector("#studiesPanelSchedule");
@@ -1901,12 +1903,11 @@ test("Cronograma · Editar: reorganizar matérias troca os dias e excluir uma pr
 
 test("Cronograma no Hoje: os blocos do dia aparecem no Estudo de hoje e marcar lá conta no cronograma", async () => {
   const cloud = new Map();
-  const app = await loadApp({ cloud });
+  const app = await loadApp({ cloud, now: MIX_SCHEDULE_NOW });
   try {
     await app.login("A");
     const s = app.state;
     const doc = app.document;
-    if (s.today() > "2027-01-31") return; // os editais simulados têm datas fixas
     doc.querySelector('.nav-item[data-view="studies"]').click();
     s.setStudiesTab("schedule");
     doc.querySelector("#studiesPanelSchedule [data-cr-create-mix]").click();
@@ -1990,12 +1991,11 @@ test("Cronograma no Hoje: os blocos do dia aparecem no Estudo de hoje e marcar l
 });
 
 test("Cronograma e revisões: o ✓ do bloco marca a etapa e, com as 3 etapas, o tema vai para as revisões", async () => {
-  const app = await loadApp({ cloud: new Map() });
+  const app = await loadApp({ cloud: new Map(), now: MIX_SCHEDULE_NOW });
   try {
     await app.login("A");
     const s = app.state;
     const doc = app.document;
-    if (s.today() > "2027-01-31") return;
     doc.querySelector('.nav-item[data-view="studies"]').click();
     s.setStudiesTab("schedule");
     doc.querySelector("#studiesPanelSchedule [data-cr-create-mix]").click();
@@ -2113,12 +2113,11 @@ test("datas no fuso local: previsão do tempo e toIsoDate não voltam um dia", a
 });
 
 test("Revisões do dia: o bloco abre a janela para escolher o tema revisado e o desempenho", async () => {
-  const app = await loadApp({ cloud: new Map() });
+  const app = await loadApp({ cloud: new Map(), now: MIX_SCHEDULE_NOW });
   try {
     await app.login("A");
     const s = app.state;
     const doc = app.document;
-    if (s.today() > "2027-01-31") return;
     doc.querySelector('.nav-item[data-view="studies"]').click();
     s.setStudiesTab("schedule");
     doc.querySelector("#studiesPanelSchedule [data-cr-create-mix]").click();
@@ -2210,12 +2209,11 @@ test("Revisão pelo acerto: abaixo de 60% a próxima vem antes, com 85% ou mais 
 });
 
 test("Edital oficial: troca o simulado no cronograma sem perder o que foi feito", async () => {
-  const app = await loadApp({ cloud: new Map() });
+  const app = await loadApp({ cloud: new Map(), now: MIX_SCHEDULE_NOW });
   try {
     await app.login("A");
     const s = app.state;
     const doc = app.document;
-    if (s.today() > "2027-01-31") return;
     doc.querySelector('.nav-item[data-view="studies"]').click();
     s.setStudiesTab("schedule");
     const panel = doc.querySelector("#studiesPanelSchedule");
@@ -2306,12 +2304,11 @@ test("Hoje: tarefas atrasadas aparecem no topo e voltam para hoje num toque", as
 });
 
 test("Cronograma equilibrado: a fila alterna AGU e ANPD e, ao refazer, o dia de hoje fica igual", async () => {
-  const app = await loadApp({ cloud: new Map() });
+  const app = await loadApp({ cloud: new Map(), now: MIX_SCHEDULE_NOW });
   try {
     await app.login("A");
     const s = app.state;
     const doc = app.document;
-    if (s.today() > "2027-01-31") return;
     doc.querySelector('.nav-item[data-view="studies"]').click();
     s.setStudiesTab("schedule");
     doc.querySelector("#studiesPanelSchedule [data-cr-create-mix]").click();
@@ -2433,6 +2430,162 @@ test("Finanças: cada investimento mostra banco e tipo, e o resumo diz quanto h�
     assert.equal(inv.challenge.modality, "Tesouro Direto");
     assert.match(card("challenge").textContent, /Inter · Tesouro Direto/);
     assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+// ---- Diagnóstico de nov/2026 ----
+test("Hoje: com o filtro Prioridade, Atrasadas mostra só as de prioridade alta", async () => {
+  const app = await loadApp({ cloud: new Map() });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    const d = (n) => s.addDaysIso(s.today(), n);
+    s.tasks = [
+      s.normalizeTask({ id: "a", title: "Comum atrasada", date: d(-2), done: false }),
+      s.normalizeTask({ id: "b", title: "Urgente atrasada", date: d(-1), priority: "high", done: false }),
+      s.normalizeTask({ id: "c", title: "Urgente sem hora", date: d(-3), priority: "high", done: false }),
+      s.normalizeTask({ id: "e", title: "Urgente com hora", date: d(-3), time: "08:00", priority: "high", done: false })
+    ];
+    s.save();
+    doc.querySelector('.nav-item[data-view="today"]').click();
+    const names = () => Array.from(doc.querySelectorAll("#taskList .overdue-block .task-name"), (n) => n.textContent);
+    assert.deepEqual(names(), ["Urgente com hora", "Urgente sem hora", "Comum atrasada", "Urgente atrasada"], "todas, a mais antiga primeiro e sem horário por último no dia");
+    doc.querySelector('.filter[data-filter="high"]').click();
+    assert.deepEqual(names(), ["Urgente com hora", "Urgente sem hora", "Urgente atrasada"], "só as de prioridade alta");
+    doc.querySelector("#taskList .overdue-all").click();
+    assert.equal(s.tasks.find((t) => t.id === "a").date, d(-2), "a comum, que não estava na lista, não muda de dia");
+    assert.equal(s.tasks.find((t) => t.id === "b").date, d(0));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Calendário: avançar e voltar o mês num dia 31 não pula nem repete mês", async () => {
+  const app = await loadApp({ now: "2026-10-31T10:00" });
+  try {
+    await app.login("A");
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="calendar"]').click();
+    const label = () => doc.querySelector("#calendarMonthLabel").textContent.toLowerCase();
+    assert.match(label(), /outubro/);
+    doc.querySelector("#calNextMonthBtn").click();
+    assert.match(label(), /novembro/, "31/out + 1 mês é novembro (antes ia para dezembro)");
+    doc.querySelector("#calPrevMonthBtn").click();
+    doc.querySelector("#calPrevMonthBtn").click();
+    assert.match(label(), /setembro/, "31/out − 1 mês é setembro (antes ficava em outubro)");
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Finanças: mês excluído num aparelho não volta por causa do outro", async () => {
+  const cloud = new Map();
+  const path = "users/A/ritmo_state/2";
+  // No formato em que o app grava (já normalizado), como um mês criado pela tela.
+  const month = (key, label) => ({ key, label, income: 10, income2: 0, fixed: [{ id: "x-" + key, name: "Teste", value: 50, paid: false, dueDay: 0, seriesId: "", entrada: 0 }], variable: [], goals: [], checklist: [], description: "" });
+  const keys = (list) => Array.from(list, (m) => m.key).sort();
+  const a = await loadApp({ cloud });
+  let b, c;
+  try {
+    await a.login("A");
+    await wait(400);
+    a.state.financeState.months.push(month("2027-05", "Maio de 2027"), month("2027-06", "Junho de 2027"));
+    a.state.saveFinance();
+    await wait(300);
+    const current = a.state.currentMonthKey();
+    assert.deepEqual(keys(cloud.get(path).data.months), [current, "2027-05", "2027-06"].sort());
+
+    // B fica aberto; C abre, sincroniza e fecha (guarda os dados no aparelho).
+    b = await loadApp({ cloud });
+    await b.login("A");
+    c = await loadApp({ cloud });
+    await c.login("A");
+    await wait(300);
+    assert.equal(c.state.financeState.months.length, 3);
+    const storage = c.storageSnapshot();
+    c.close();
+    c = null;
+
+    // A exclui um mês.
+    a.window.confirm = () => true;
+    a.document.querySelector('.nav-item[data-view="finance"]').click();
+    await wait(100);
+    Array.from(a.document.querySelectorAll(".month-chip")).find((chip) => /maio/i.test(chip.textContent)).querySelector(".month-chip-del").click();
+    await wait(300);
+    assert.deepEqual(keys(cloud.get(path).data.months), [current, "2027-06"].sort(), "saiu da nuvem");
+
+    // B recebe o aviso em tempo real e depois volta ao foco (o que regrava as finanças).
+    b.fb._notify(path);
+    await wait(300);
+    assert.deepEqual(keys(b.state.financeState.months), [current, "2027-06"].sort(), "saiu do outro aparelho também");
+    b.window.dispatchEvent(new b.window.Event("focus"));
+    await wait(300);
+    assert.deepEqual(keys(cloud.get(path).data.months), [current, "2027-06"].sort(), "e não voltou para a nuvem");
+
+    // Mês que só existe em B (ainda não subiu) continua lá quando chega uma versão da nuvem.
+    b.state.financeState.months.push(month("2027-09", "Setembro de 2027"));
+    b.fb._silentSet(path, { data: { ...cloud.get(path).data, budgets: { Mercado: 500 } }, updated_at: "x" });
+    b.fb._notify(path);
+    await wait(300);
+    assert.ok(keys(b.state.financeState.months).includes("2027-09"), "mês novo deste aparelho não se perde");
+
+    // C abre de novo com os dados antigos guardados: o mês excluído não reaparece.
+    c = await loadApp({ cloud, storage });
+    assert.ok(keys(c.state.financeState.months).includes("2027-05"), "C ainda tinha o mês guardado");
+    await c.login("A");
+    await wait(400);
+    assert.ok(!keys(c.state.financeState.months).includes("2027-05"), "sumiu de C ao sincronizar");
+    c.window.dispatchEvent(new c.window.Event("focus"));
+    await wait(300);
+    assert.ok(!keys(cloud.get(path).data.months).includes("2027-05"), "e C não devolveu o mês à nuvem");
+    assert.deepEqual([...a.errors, ...b.errors, ...c.errors], []);
+  } finally {
+    a.close();
+    if (b) b.close();
+    if (c) c.close();
+  }
+});
+
+test("Finanças: nome de gasto com apóstrofo aparece inteiro no campo", async () => {
+  const app = await loadApp({ cloud: new Map() });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    const m = s.financeState.months[0];
+    m.fixed.push({ id: "f1", name: "Sam's Club", value: 80, paid: false, dueDay: 0, seriesId: "", entrada: 0 });
+    m.variable.push({ id: "v1", name: "Pão d'água <b>", value: 12, paid: false, category: "", seriesId: "", entrada: 0 });
+    s.saveFinance();
+    doc.querySelector('.nav-item[data-view="finance"]').click();
+    const names = Array.from(doc.querySelectorAll("#financeSection .fin-name-input"), (i) => i.value).sort();
+    assert.deepEqual(names, ["Pão d'água <b>", "Sam's Club"]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
+
+test("Modal de tarefa: salvar uma tarefa que foi excluída em outro aparelho não dá erro", async () => {
+  const app = await loadApp({ cloud: new Map() });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    s.tasks = [s.normalizeTask({ id: "t1", title: "Vai sumir", date: s.today(), done: false })];
+    s.save();
+    doc.querySelector('.nav-item[data-view="today"]').click();
+    s.openTaskModal(s.tasks[0]);
+    s.tasks = []; // chegou da nuvem sem a tarefa
+    doc.querySelector("#taskName").value = "Vai sumir (editada)";
+    doc.querySelector("#taskForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+    assert.deepEqual(app.errors, []);
+    assert.deepEqual(titles(s.tasks), ["Vai sumir (editada)"], "o que foi salvo não se perde");
+    assert.ok(doc.querySelector("#modalBackdrop").classList.contains("hidden"), "a janela fecha");
   } finally {
     app.close();
   }

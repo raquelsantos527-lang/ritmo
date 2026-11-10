@@ -588,10 +588,7 @@ function monthDiff(fromKey, toKey) {
   const [yb, mb] = toKey.split("-").map(Number);
   return (yb - ya) * 12 + (mb - ma);
 }
-function addMonthsToKey(key, n) {
-  const [y, m] = key.split("-").map(Number);
-  return monthKeyOf(new Date(y, m - 1 + n, 1));
-}
+// (addMonthsToKey fica em 17-financas-investimentos.js.)
 function recurringRule(id) {
   ensureFinanceExtras();
   return id ? financeState.recurring.find((r) => r.id === id) || null : null;

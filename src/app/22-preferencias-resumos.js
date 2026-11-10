@@ -5,10 +5,12 @@ function savePreferences() {
   syncPushRemindersSoon();
 }
 
+// Todas as tarefas com data vencida, da mais antiga para a mais nova (sem
+// horário por último no dia).
 function overdueTasks() {
   const todayIso = today();
   return tasks.filter((t) => !t.done && t.date && t.date < todayIso)
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.time || "").localeCompare(b.time || ""));
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.time || "99").localeCompare(b.time || "99"));
 }
 
 function pendingReviewsOn(iso) {
@@ -311,6 +313,6 @@ function renderWeeklyBanner() {
   if (!show) return;
   $("#weeklyBannerText").textContent = isReviewDay
     ? `Hoje é dia da revisão da semana${overdue ? ` · ${overdue} ${overdue === 1 ? "tarefa atrasada" : "tarefas atrasadas"}` : ""}.`
-    : `${overdue} tarefas com data que já passou não aparecem em Hoje.`;
+    : `${overdue} tarefas atrasadas. Dá para reagendar todas de uma vez.`;
 }
 

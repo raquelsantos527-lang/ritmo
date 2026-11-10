@@ -347,6 +347,7 @@ function defaultFinanceState() {
       key: currentMonthKey(),
       label: monthLabelFor(currentMonthKey()),
       income: 0,
+      income2: 0,
       fixed: [],
       variable: [],
       goals: [],
@@ -377,16 +378,40 @@ function syncFinanceToCloud() {
   if (!financeHydrated) return deferCloudWrite(FINANCE_ROW_ID);
   fsSet(FINANCE_ROW_ID, financeState).catch((error) => console.error("Finance sync error:", error));
 }
-function applyFinanceRemote(data) {
+// `previousBase`: a última versão que este aparelho tinha sincronizado antes
+// desta (texto JSON). Só vem quando `data` é resposta do servidor (listener ou
+// pergunta direta); sem ela, nenhum mês daqui é retirado.
+// `merged`: os dados já são o resultado da junção com o que havia aqui
+// (reconcileDoc/writeDocMerged), então valem como estão.
+function applyFinanceRemote(data, { previousBase = null, merged = false } = {}) {
   financeHydrated = true;
   if (!data || !Array.isArray(data.months) || !data.months.length) return;
-  if (isTypingNow()) { retryRemoteApplyLater("finance", () => applyFinanceRemote(data)); return; }
+  // Adiado porque a pessoa está digitando: quando for aplicado, o que há aqui
+  // pode ter mudado, então volta a valer a regra cuidadosa (sem `merged`).
+  if (isTypingNow()) { retryRemoteApplyLater("finance", () => applyFinanceRemote(data, { previousBase })); return; }
   const incoming = normalizeFinance(data);
   isSyncingFinanceFromCloud = true;
   try {
     const byKey = new Map();
     incoming.months.forEach((m) => byKey.set(m.key, m));
-    financeState.months.forEach((m) => {
+    // Mês que existe aqui e não veio da nuvem: se é novo ou foi mexido neste
+    // aparelho, fica. Se está igualzinho ao que já tinha sido sincronizado, é
+    // porque foi excluído em outro aparelho — e sai daqui também. (Antes ele
+    // ficava e subia de novo na gravação seguinte: o mês excluído "voltava".)
+    let syncedMonths = null;
+    const deletedElsewhere = (m) => {
+      if (typeof previousBase !== "string") return false;
+      try {
+        if (!syncedMonths) {
+          const base = JSON.parse(previousBase);
+          syncedMonths = new Map((base && Array.isArray(base.months) ? base.months : []).map((x) => [x.key, x]));
+        }
+        const synced = syncedMonths.get(m.key);
+        const normalized = (month) => stableStringify(normalizeFinance({ months: [month] }).months[0]);
+        return Boolean(synced) && normalized(synced) === normalized(m);
+      } catch { return false; }
+    };
+    if (!merged) financeState.months.forEach((m) => {
       if (!byKey.has(m.key)) {
         const hasContent =
           Number(m.income) > 0 ||
@@ -396,7 +421,7 @@ function applyFinanceRemote(data) {
           (m.goals && m.goals.length > 0) ||
           (m.checklist && m.checklist.length > 0) ||
           (m.description && m.description.length > 0);
-        if (hasContent) byKey.set(m.key, m);
+        if (hasContent && !deletedElsewhere(m)) byKey.set(m.key, m);
       }
     });
     financeState = normalizeFinance({

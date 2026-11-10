@@ -75,8 +75,13 @@ async function ensureDocsHydrated() {
           reconcileDoc(id, data);
           continue;
         }
-        if (serialized) { saveSyncBase(id, serialized); fsLastApplied.set(String(id), serialized); }
-        applyDocLocally(id, data);
+        let previousBase = null;
+        if (serialized) {
+          try { previousBase = localStorage.getItem(syncKey("base", id)); } catch (e) {}
+          saveSyncBase(id, serialized);
+          fsLastApplied.set(String(id), serialized);
+        }
+        applyDocLocally(id, data, { previousBase });
       }
       markDocHydrated(id);
     } catch (error) {
@@ -148,9 +153,9 @@ function localDocData(id) {
   if (id === VAULT_ROW_ID) return vaultState ? clone(vaultState) : null;
   return null;
 }
-function applyDocLocally(id, data) {
+function applyDocLocally(id, data, options) {
   if (id === STATE_ROW_ID) applyRemoteState(data);
-  else if (id === FINANCE_ROW_ID) applyFinanceRemote(data);
+  else if (id === FINANCE_ROW_ID) applyFinanceRemote(data, options);
   else if (id === STUDIES_ROW_ID) applyStudiesRemote(data);
   else if (id === BEAUTY_ROW_ID) applyBeautyRemote(data);
   else if (id === STUDY_LIB_ROW_ID) applyStudyLibRemote(data);
@@ -226,7 +231,7 @@ async function reconcileDoc(id, remote) {
     markDocHydrated(id);
     if (merged == null) return;
     await fsSet(id, merged);
-    if (!sameValue(merged, local)) applyDocLocally(id, merged);
+    if (!sameValue(merged, local)) applyDocLocally(id, merged, { merged: true });
     updateSyncIndicator(true, "Sincronizado");
     showToast("Alterações deste aparelho foram sincronizadas com a nuvem");
   } catch (error) {
@@ -334,7 +339,7 @@ async function writeDocMerged(id, data) {
   syncErrors.delete(key);
   syncSuccessAt.set(key, Date.now());
   // Houve junção com o que outro aparelho gravou: a tela passa a mostrar o resultado.
-  if (tracked && finalData !== data && !sameValue(finalData, localDocData(numericId))) applyDocLocally(numericId, finalData);
+  if (tracked && finalData !== data && !sameValue(finalData, localDocData(numericId))) applyDocLocally(numericId, finalData, { merged: true });
 }
 
 function fsPull(id) {
@@ -439,7 +444,12 @@ function fsWatch(id, onData) {
         reconcileDoc(numericId, incoming);
         return;
       }
+      // A base anterior (o que este aparelho tinha sincronizado até aqui) segue
+      // para quem aplica os dados: é o que permite distinguir "foi excluído em
+      // outro aparelho" de "é novo aqui" (ver applyFinanceRemote).
+      let previousBase = null;
       if (tracked && serialized && fromServer && !snap.metadata.hasPendingWrites) {
+        try { previousBase = localStorage.getItem(syncKey("base", numericId)); } catch (e) {}
         saveSyncBase(numericId, serialized);
       }
       // Eventos só de metadata (ex.: confirmação de gravação, ou o servidor
@@ -454,7 +464,7 @@ function fsWatch(id, onData) {
       // enviar, então não há nada novo para aplicar — e redesenhar aqui só
       // atrapalharia quem está preenchendo a tela.
       if (serialized && serialized === fsLastWritten.get(String(id))) return;
-      onData(incoming);
+      onData(incoming, previousBase);
     },
     (err) => {
       console.warn("Firestore watch error (doc " + id + "):", err.message || err);
