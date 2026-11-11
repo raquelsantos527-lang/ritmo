@@ -1981,7 +1981,7 @@ test("Cronograma no Hoje: os blocos do dia aparecem no Estudo de hoje e marcar l
 
     // "Revisões do dia" conta sozinho quando as revisões de hoje foram feitas.
     const rv = { kind: "review", taskId: "", title: "Revisões do dia" };
-    s.studiesState.reviewTopics.push({ id: "rt1", title: "X", subject: "", reviews: [{ stage: "R1", dayOffset: 1, dueDate: iso, done: true, completedAt: Date.now() }] });
+    s.studiesState.reviewTopics.push({ id: "rt1", title: "X", subject: "", reviews: [{ stage: "R1", dayOffset: 1, dueDate: iso, done: true, completedAt: new Date(iso + "T12:00").getTime() }] });
     assert.equal(s.scheduleBlockDone(rv, iso, 99), true);
     s.studiesState.reviewTopics[0].reviews.push({ stage: "R7", dayOffset: 7, dueDate: iso, done: false, completedAt: null });
     assert.equal(s.scheduleBlockDone(rv, iso, 99), false);

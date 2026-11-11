@@ -126,9 +126,27 @@ function setDocPending(id, pending) {
   try { localStorage.setItem(syncKey("pending"), JSON.stringify([...set])); } catch {}
   updateOfflineIndicator();
 }
+// Base anterior de cada documento, guardada a cada avanço da base: é a versão
+// que a tela tinha antes de receber a nova (ver retryRemoteApplyLater).
+const syncBaseBeforeApply = new Map();
 function saveSyncBase(id, serialized) {
+  let previous = null;
+  try { previous = localStorage.getItem(syncKey("base", id)); } catch {}
+  if (previous !== serialized) syncBaseBeforeApply.set(syncKey("base", id), previous);
   try { localStorage.setItem(syncKey("base", id), serialized); }
   catch { try { localStorage.removeItem(syncKey("base", id)); } catch {} }
+}
+// A atualização vinda da nuvem não entrou na tela (adiada): a base volta para a
+// versão anterior, que é a que esta tela tem. A próxima gravação daqui então
+// vê que a nuvem mudou e junta as duas versões em vez de sobrescrever.
+function restoreSyncBaseBeforeApply(id) {
+  const key = syncKey("base", Number(id)); // por conta e por documento
+  if (!syncBaseBeforeApply.has(key)) return;
+  const previous = syncBaseBeforeApply.get(key);
+  try {
+    if (previous === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, previous);
+  } catch {}
 }
 function loadSyncBase(id) {
   try { return JSON.parse(localStorage.getItem(syncKey("base", id)) || "null"); } catch { return null; }
