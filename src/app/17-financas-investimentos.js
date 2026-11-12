@@ -185,7 +185,7 @@ function averageMonthlySpending() {
 function investmentsSummary(nowKey = financeMonthKeyNow()) {
   const list = activeInvestments();
   const month = financeState.months.find((m) => m.key === nowKey);
-  const income = month ? (Number(month.income) || 0) + (Number(month.income2) || 0) : 0;
+  const income = month ? monthIncome(month) : 0;
   const savedThisMonth = roundMoney(list.reduce((n, i) => n + investmentNetIn(i, nowKey), 0));
   const planned = roundMoney(list.reduce((n, i) => n + (Number(i.monthly) || 0), 0));
   return {

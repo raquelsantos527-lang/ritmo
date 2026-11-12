@@ -2060,26 +2060,56 @@ test("Finanças em duas entradas: 5º dia útil, períodos e só na conta da Raq
     const t = s.financeSplitTotals(m, start1);
     assert.equal(t.active, 1);
     assert.equal(t.p1.remain, 650);
-    assert.equal(t.p2.remain, 1910);
+    // A sobra da 1ª não passa sozinha para a 2ª.
+    assert.equal(t.p2.remain, 1260);
+    assert.equal(t.p3.remain, 0);
     assert.equal(t.p1.daysLeft, 19 - start1.getDate() + 1);
 
     s.renderFinanceSummary();
     const split = app.document.querySelector("#finSplit");
     assert.ok(!split.classList.contains("hidden"));
-    assert.equal(split.querySelectorAll(".fin-period").length, 2);
+    assert.equal(split.querySelectorAll(".fin-period").length, 3);
+    assert.ok(!split.textContent.includes("passa para cá"));
     assert.match(app.document.querySelector("#finIncomeTotal").textContent, /5\.600,00/);
 
-    // Gastos em tabelas por quinzena; o botão passa o gasto para a outra.
+    // Gastos em três tabelas; arrastando a alça o gasto vai para outra.
     s.renderFinance();
     const rowsOf = (n) => Array.from(app.document.querySelectorAll(`#quinzenaRows${n} tr[data-id]`), (tr) => tr.dataset.id);
     assert.ok(app.document.querySelector("#finKindGrid").classList.contains("hidden"));
     assert.deepEqual(rowsOf(1), ["f1", "v1"]);
     assert.deepEqual(rowsOf(2), ["f2", "f3", "f4"]);
-    app.document.querySelector('#quinzenaRows1 tr[data-id="f1"] .fin-quinzena-move').click();
+    assert.deepEqual(rowsOf(3), []);
+    const handleOf = (n, id) => app.document.querySelector(`#quinzenaRows${n} tr[data-id="${id}"] .fin-drag-handle`);
+    // Pelo teclado: Enter leva para a próxima coluna.
+    handleOf(1, "f1").dispatchEvent(new app.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     assert.deepEqual(rowsOf(1), ["v1"]);
     assert.equal(m.fixed.find((e) => e.id === "f1").entrada, 2);
-    app.document.querySelector('#quinzenaRows2 tr[data-id="f1"] .fin-quinzena-move').click();
+    // Arrastando: solta sobre a tabela da renda extra.
+    const drag = (handle, zone) => {
+      const original = app.document.elementFromPoint;
+      app.document.elementFromPoint = () => zone;
+      try {
+        handle.dispatchEvent(new app.window.MouseEvent("pointerdown", { button: 0, clientX: 10, clientY: 300, bubbles: true }));
+        handle.dispatchEvent(new app.window.MouseEvent("pointermove", { clientX: 20, clientY: 320, bubbles: true }));
+        handle.dispatchEvent(new app.window.MouseEvent("pointerup", { clientX: 20, clientY: 320, bubbles: true }));
+      } finally { app.document.elementFromPoint = original; }
+    };
+    drag(handleOf(2, "f1"), app.document.querySelector("#quinzenaRows3"));
+    assert.deepEqual(rowsOf(3), ["f1"]);
+    assert.equal(m.fixed.find((e) => e.id === "f1").entrada, 3);
+    assert.ok(!app.document.querySelector(".fin-drag-ghost"), "a etiqueta do arrastar some");
+    m.income3 = 500;
+    const t3 = s.financeSplitTotals(m, start1);
+    assert.equal(t3.p1.remain, 2050);
+    assert.equal(t3.p3.remain, -900);
+    s.renderFinanceSummary();
+    assert.match(app.document.querySelector("#finIncomeTotal").textContent, /6\.100,00/);
+    // Soltar fora das tabelas não muda nada.
+    drag(handleOf(3, "f1"), app.document.body);
+    assert.equal(m.fixed.find((e) => e.id === "f1").entrada, 3);
+    drag(handleOf(3, "f1"), app.document.querySelector("#quinzenaRows1"));
     assert.deepEqual(rowsOf(1), ["f1", "v1"]);
+    m.income3 = 0;
     app.document.querySelector('[data-q-add="2|variable"]').click();
     assert.equal(m.variable[m.variable.length - 1].entrada, 2);
     m.variable.pop();

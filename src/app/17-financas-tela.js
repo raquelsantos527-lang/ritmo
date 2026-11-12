@@ -22,25 +22,31 @@ function financeShortDate(d) {
 function financeWeekdayDate(d) {
   return d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "") + " " + financeShortDate(d);
 }
+// As três colunas: 1ª entrada (5º dia útil), 2ª entrada (dia 20) e renda
+// extra (sem data). Cada uma tem a sua sobra; nada passa de uma para outra.
+const FINANCE_POTS = [1, 2, 3];
+const FINANCE_POT_INCOME_FIELD = { 1: "income", 2: "income2", 3: "income3" };
+function financePotName(n) {
+  return n === 3 ? "Renda extra" : `${n}ª entrada`;
+}
 function ensureSplitCards() {
   const wrap = document.getElementById("finSplit");
   if (!wrap || wrap.children.length) return wrap;
-  wrap.innerHTML = [1, 2].map((n) => `
+  wrap.innerHTML = FINANCE_POTS.map((n) => `
     <div class="fin-period p${n}" data-period="${n}">
       <div class="fin-period-top"><span class="fin-label" data-f="title"></span><span class="fin-period-pill" data-f="pill"></span></div>
-      <input type="text" class="fin-money-input" id="finIncome${n}Input" inputmode="decimal" placeholder="0,00" aria-label="Valor da ${n}ª entrada" />
+      <input type="text" class="fin-money-input" id="finIncome${n}Input" inputmode="decimal" placeholder="0,00" aria-label="Valor da ${financePotName(n).toLowerCase()}" />
       <div class="fin-period-lines">
         <div><span data-f="fixedLabel"></span><span data-f="fixed"></span></div>
         <div class="fin-period-sub" data-f="fixedNote"></div>
         <div><span>Gastos variáveis</span><span data-f="variable"></span></div>
         <div data-f="debtsRow"><span>Parcelas a pagar</span><span data-f="debts"></span></div>
       </div>
-      <div class="fin-period-carry" data-f="carry"></div>
       <div class="fin-period-remain"><span class="fin-label" data-f="remainLabel"></span><strong data-f="remain"></strong><small data-f="perDay"></small></div>
     </div>`).join("");
-  [1, 2].forEach((n) => {
+  FINANCE_POTS.forEach((n) => {
     const input = document.getElementById(`finIncome${n}Input`);
-    const field = n === 1 ? "income" : "income2";
+    const field = FINANCE_POT_INCOME_FIELD[n];
     input.addEventListener("input", () => {
       const m = financeActiveMonth();
       if (!isMonthEditable(m)) return;
@@ -67,46 +73,41 @@ function renderFinanceSplit(m) {
   const t = financeSplitTotals(m);
   const b = t.bounds;
   const editable = isMonthEditable(m);
-  [1, 2].forEach((n) => {
+  FINANCE_POTS.forEach((n) => {
     const card = wrap.querySelector(`[data-period="${n}"]`);
-    const p = n === 1 ? t.p1 : t.p2;
+    const p = t["p" + n];
     const f = (name) => card.querySelector(`[data-f="${name}"]`);
+    const extra = n === 3;
     const start = n === 1 ? b.start1 : b.start2;
     const end = n === 1 ? b.end1 : b.end2;
     card.classList.toggle("now", t.active === n);
-    f("title").textContent = `${n}ª entrada · ${financeWeekdayDate(start)}`;
+    f("title").textContent = extra ? "Renda extra" : `${n}ª entrada · ${financeWeekdayDate(start)}`;
     const pill = f("pill");
     const until = financeDayDiff(new Date(), start);
-    pill.textContent = t.active === n ? "Agora" : t.active === 2 && n === 1 ? "Encerrado" : t.active === 1 && n === 2 ? (until === 1 ? "amanhã" : `em ${until} dias`) : "";
+    pill.textContent = extra ? "" : t.active === n ? "Agora" : t.active === 2 && n === 1 ? "Encerrado" : t.active === 1 && n === 2 ? (until === 1 ? "amanhã" : `em ${until} dias`) : "";
     pill.className = "fin-period-pill" + (t.active === n ? " now" : pill.textContent ? " other" : "");
     const input = document.getElementById(`finIncome${n}Input`);
     input.disabled = !editable;
-    if (document.activeElement !== input) input.value = moneyInputDisplay(n === 1 ? m.income : m.income2);
+    if (document.activeElement !== input) input.value = moneyInputDisplay(m[FINANCE_POT_INCOME_FIELD[n]]);
     f("fixedLabel").textContent = `Gastos fixos (${p.fixedCount})`;
     f("fixed").textContent = p.fixed ? "− " + formatMoney(p.fixed) : formatMoney(0);
     f("fixedNote").textContent = !p.fixedCount ? "" : p.fixedPaid === p.fixedCount ? "todas pagas" : p.fixedPaid ? `${p.fixedPaid} paga${p.fixedPaid === 1 ? "" : "s"} de ${p.fixedCount}` : "nenhuma paga ainda";
     f("variable").textContent = p.variable ? "− " + formatMoney(p.variable) : formatMoney(0);
     f("debtsRow").classList.toggle("hidden", !p.debts);
     f("debts").textContent = "− " + formatMoney(p.debts);
-    const carry = f("carry");
-    carry.classList.toggle("hidden", n === 1 || !t.carry);
-    carry.classList.toggle("negative", t.carry < 0);
-    if (n === 2 && t.carry) {
-      carry.textContent = t.carry > 0
-        ? `+ ${formatMoney(t.carry)} que ${t.active === 1 ? "sobrar" : "sobrou"} da 1ª entrada passa para cá`
-        : `− ${formatMoney(-t.carry)} que faltou na 1ª entrada`;
-    }
     const preview = n === 2 && t.active === 1;
-    f("remainLabel").textContent = preview ? `Previsto para ${financeShortDate(start)} a ${financeShortDate(end)}` : `Sobra até ${financeShortDate(end)}`;
+    f("remainLabel").textContent = extra ? "Sobra da renda extra" : preview ? `Previsto para ${financeShortDate(start)} a ${financeShortDate(end)}` : `Sobra até ${financeShortDate(end)}`;
     const remain = f("remain");
     remain.textContent = formatMoney(p.remain);
     remain.classList.toggle("negative", p.remain < 0);
     const perDay = f("perDay");
     const days = p.daysLeft;
-    const show = days > 0 && (t.active === n || preview);
-    perDay.classList.toggle("hidden", !show);
+    const show = !extra && days > 0 && (t.active === n || preview);
+    perDay.classList.toggle("hidden", !show && !(extra && p.remain < 0));
     perDay.classList.toggle("negative", p.remain < 0);
-    if (show) {
+    if (extra) {
+      perDay.textContent = p.remain < 0 ? `Faltam ${formatMoney(-p.remain)} para os gastos daqui` : "";
+    } else if (show) {
       const value = formatMoney(Math.floor((p.remain / days) * 100) / 100);
       perDay.textContent = p.remain < 0
         ? `Passou ${formatMoney(-p.remain)} do que tinha para o período`
@@ -115,27 +116,88 @@ function renderFinanceSplit(m) {
     }
   });
 }
-// Botão do gasto nas tabelas por quinzena: passa para a outra (a escolha vale
-// nos próximos meses, se o gasto se repete).
-function quinzenaMoveBtn(entry, m, kind) {
-  const n = entryEntrada(entry, m.key, kind);
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "fin-quinzena-move";
-  btn.textContent = n === 1 ? "→ 2ª quinzena" : "← 1ª quinzena";
-  btn.title = `Passar para a ${n === 1 ? 2 : 1}ª quinzena`;
-  btn.addEventListener("click", () => {
-    entry.entrada = n === 1 ? 2 : 1;
-    syncRecurringFromEntry(entry);
-    saveFinance();
-    renderFinanceRows(kind);
-    renderFinanceSummary();
-  });
-  return btn;
+// Passa um gasto para outra coluna (a escolha vale nos próximos meses, se o
+// gasto se repete).
+function moveFinanceEntry(entry, kind, n) {
+  const m = financeActiveMonth();
+  if (!isMonthEditable(m) || !FINANCE_POTS.includes(n) || entryEntrada(entry, m.key, kind) === n) return false;
+  entry.entrada = n;
+  syncRecurringFromEntry(entry);
+  saveFinance();
+  renderFinanceRows(kind);
+  renderFinanceSummary();
+  showToast(`${entry.name || "Gasto"} foi para ${financePotName(n).toLowerCase()}`);
+  return true;
 }
-// Duas entradas: os gastos ficam em duas tabelas, 1ª e 2ª quinzena, em vez de
-// fixos e variáveis. Cada linha continua sendo um fixo (com vencimento) ou um
-// variável (com categoria); o rótulo pequeno diz qual.
+// Alça de arrastar do gasto. Funciona com mouse e com o dedo (pointer events,
+// não o arrastar nativo do navegador, que não existe no celular). Pelo
+// teclado, Enter ou espaço leva o gasto para a próxima coluna.
+function financeDragHandle(entry, kind, tr) {
+  const handle = document.createElement("button");
+  handle.type = "button";
+  handle.className = "fin-drag-handle";
+  handle.innerHTML = "<span aria-hidden='true'>⠿</span>";
+  handle.title = "Arraste para outra coluna";
+  handle.setAttribute("aria-label", `Mover ${entry.name || "gasto"} para outra coluna`);
+  handle.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    ev.preventDefault();
+    const n = entryEntrada(entry, financeActiveMonth().key, kind);
+    moveFinanceEntry(entry, kind, (n % 3) + 1);
+  });
+  handle.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    ev.preventDefault();
+    try { handle.setPointerCapture(ev.pointerId); } catch {}
+    const ghost = document.createElement("div");
+    ghost.className = "fin-drag-ghost";
+    ghost.textContent = (entry.name || "Gasto") + (entry.value ? " · " + formatMoney(entry.value) : "");
+    document.body.appendChild(ghost);
+    tr.classList.add("dragging");
+    document.body.classList.add("fin-dragging");
+    let x = ev.clientX, y = ev.clientY, target = null, frame = 0;
+    const place = () => {
+      ghost.style.left = x + 12 + "px";
+      ghost.style.top = y + 12 + "px";
+      const under = document.elementFromPoint ? document.elementFromPoint(x, y) : null;
+      const zone = under && under.closest ? under.closest(".quinzena[data-q]") : null;
+      if (zone !== target) {
+        target?.classList.remove("drop-target");
+        target = zone;
+        target?.classList.add("drop-target");
+      }
+    };
+    // Perto da borda da tela a página rola sozinha (no celular as colunas
+    // ficam uma embaixo da outra).
+    const autoScroll = () => {
+      const edge = 70;
+      const dy = y < edge ? -12 : y > window.innerHeight - edge ? 12 : 0;
+      if (dy) { window.scrollBy(0, dy); place(); }
+      frame = requestAnimationFrame(autoScroll);
+    };
+    const move = (e) => { x = e.clientX; y = e.clientY; place(); };
+    const end = (e) => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      cancelAnimationFrame(frame);
+      ghost.remove();
+      tr.classList.remove("dragging");
+      document.body.classList.remove("fin-dragging");
+      target?.classList.remove("drop-target");
+      if (e.type === "pointerup" && target) moveFinanceEntry(entry, kind, Number(target.dataset.q));
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+    place();
+    frame = requestAnimationFrame(autoScroll);
+  });
+  return handle;
+}
+// Duas entradas: os gastos ficam em três tabelas (1ª entrada, 2ª entrada e
+// renda extra) em vez de fixos e variáveis. Cada linha continua sendo um fixo
+// (com vencimento) ou um variável (com categoria); o rótulo pequeno diz qual.
 function renderFinanceQuinzenas() {
   const m = financeActiveMonth();
   document.getElementById("finKindGrid")?.classList.add("hidden");
@@ -144,13 +206,14 @@ function renderFinanceQuinzenas() {
   grid.classList.remove("hidden");
   const b = financeCycleBounds(m.key);
   const editable = isMonthEditable(m);
-  [1, 2].forEach((n) => {
+  grid.classList.toggle("editable", editable);
+  FINANCE_POTS.forEach((n) => {
     const rows = [
       ...m.fixed.filter((e) => entryEntrada(e, m.key, "fixed") === n).map((e) => [e, "fixed"]),
       ...m.variable.filter((e) => entryEntrada(e, m.key, "variable") === n).map((e) => [e, "variable"])
     ];
     const total = rows.reduce((acc, [e]) => acc + (Number(e.value) || 0), 0);
-    grid.querySelector(`[data-q-total="${n}"]`).textContent = `entrada de ${financeShortDate(n === 1 ? b.start1 : b.start2)} · ${formatMoney(total)} em gastos`;
+    grid.querySelector(`[data-q-total="${n}"]`).textContent = (n === 3 ? "sem data" : `entrada de ${financeShortDate(n === 1 ? b.start1 : b.start2)}`) + ` · ${formatMoney(total)} em gastos`;
     grid.querySelectorAll(`[data-q-add^="${n}|"]`).forEach((btn) => btn.classList.toggle("hidden", !editable));
     const tbody = document.getElementById(`quinzenaRows${n}`);
     tbody.innerHTML = "";
@@ -159,7 +222,7 @@ function renderFinanceQuinzenas() {
       tr.className = "fin-empty";
       const td = document.createElement("td");
       td.colSpan = 5;
-      td.textContent = "Nenhum gasto nesta quinzena.";
+      td.textContent = editable ? "Nenhum gasto aqui. Arraste um gasto para cá." : "Nenhum gasto aqui.";
       const copyBtn = n === 1 && !m.fixed.length ? copyFixedButton(m) : null;
       if (copyBtn) {
         td.appendChild(document.createElement("br"));
@@ -371,7 +434,7 @@ function buildFinanceRow(entry, kind, m) {
       tag.className = "fin-kind-tag";
       tag.textContent = kind === "fixed" ? "fixo" : "variável";
       extraTd.prepend(tag);
-      if (isMonthEditable(m)) extraTd.appendChild(quinzenaMoveBtn(entry, m, kind));
+      if (isMonthEditable(m)) (nameTd.querySelector(".fin-name-wrap") || nameTd).prepend(financeDragHandle(entry, kind, tr));
     }
 
     const paidTd = document.createElement("td");
