@@ -1,7 +1,7 @@
 ﻿// Service Worker para Ritmo - PWA
 // IMPORTANTE: sempre que fizer deploy de mudanças em app.js/index.html/etc,
 // mude o número da versão abaixo. Isso força todo mundo a baixar os arquivos novos.
-const CACHE_VERSION = 'v143'; // <-- Mude este número a cada novo deploy
+const CACHE_VERSION = 'v145'; // <-- Mude este número a cada novo deploy
 const CACHE_NAME = `ritmo-${CACHE_VERSION}`;
 // Cache separado para o SDK do Firebase: não muda a cada deploy do app, só
 // quando a versão do SDK (no index.html) mudar.
@@ -17,8 +17,16 @@ const ASSETS_TO_CACHE = [
   '/app.js',
   '/firebase-config.js',
   '/manifest.json',
-  '/fonts/DMSans.woff2',
-  '/fonts/Fraunces.woff2'
+  '/fonts/WorkSans.woff2',
+  '/fonts/SourceSerif.woff2',
+  '/img/area-hoje.svg',
+  '/img/area-painel.svg',
+  '/img/area-proximos.svg',
+  '/img/area-calendario.svg',
+  '/img/area-financas.svg',
+  '/img/area-estudos.svg',
+  '/img/area-beleza.svg',
+  '/img/area-senhas.svg'
 ];
 
 // Instalar service worker

@@ -13723,6 +13723,14 @@ function updateLabels() {
 
   const [title, listTitle, subtitle] = labels[currentView] || labels.today;
   $("#pageTitle").textContent = title;
+  const art = $("#areaArt");
+  if (art) {
+    const key = { today: "hoje", week: "proximos", calendar: "calendario", finance: "financas", studies: "estudos", beauty: "beleza", vault: "senhas" }[currentView] || "painel";
+    const src = "img/area-" + key + ".svg";
+    if (art.getAttribute("src") !== src) art.setAttribute("src", src);
+  }
+  const pageSub = $("#pageSub");
+  if (pageSub) pageSub.hidden = currentView !== "today";
   $("#listTitle").textContent = listTitle;
   $("#listSubtitle").textContent = subtitle;
 }
