@@ -1,1 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 168" role="img" aria-hidden="true"><rect width="300" height="168" fill="#ece9e4"/><circle cx="214" cy="68" r="52" fill="#2f5fe0"/><ellipse cx="150" cy="78" rx="42" ry="56" fill="#f08cb0" stroke="#1c1a1f" stroke-width="3"/><ellipse cx="150" cy="78" rx="30" ry="44" fill="#fffaf2"/><path d="M130 100q20-50 40-60" fill="none" stroke="#fbbc1f" stroke-width="6" stroke-linecap="round"/><rect x="142" y="134" width="16" height="26" fill="#1c1a1f"/><rect x="48" y="96" width="26" height="62" rx="4" fill="#e83a3a" stroke="#1c1a1f" stroke-width="3"/><path d="M48 96l13-26 13 26z" fill="#fbbc1f" stroke="#1c1a1f" stroke-width="3"/><path d="M250 150q-8-34 20-48 4 30-20 48zM250 150q-26-18-18-46 26 12 18 46z" fill="#7aa66a" stroke="#1c1a1f" stroke-width="3"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 168" width="300" height="168"><rect width="300" height="168" fill="#f6d3dc"/>
+<circle cx="214" cy="72" r="46" fill="#3f5fb5"/>
+<path d="M168 20c-34-8-66 22-60 68 4 34 -8 56-20 66 26 6 54-6 60-40 4-26 0-44 12-60 12 16 38 22 54 10 -10-24-26-38-46-44z" fill="#d4573e"/>
+<path d="M144 54c-18 0-30 18-30 36 0 24 14 40 32 40s32-14 32-38c0-22-14-38-34-38z" fill="#ec8fb6"/>
+<path d="M120 62c18 4 40-2 50-18 12 14 14 30 12 46-8-18-28-26-62-28z" fill="#d4573e"/>
+<path d="M128 88q6 5 12 0M154 88q6 5 12 0" fill="none" stroke="#2d1e30" stroke-width="2" stroke-linecap="round"/><path d="M137 112q10 8 20 0q-10-3-20 0z" fill="#c8353f"/>
+<ellipse cx="124" cy="100" rx="6" ry="4" fill="#f6a0b8" opacity=".8"/><ellipse cx="172" cy="100" rx="6" ry="4" fill="#f6a0b8" opacity=".8"/>
+<g transform="rotate(18 252 128)"><circle cx="252" cy="116" r="22" fill="#f2b632"/><circle cx="252" cy="116" r="15" fill="#fffaf3"/><rect x="247" y="136" width="10" height="28" rx="5" fill="#f2b632"/></g>
+<g transform="translate(40 124)"><rect x="-8" y="-6" width="16" height="30" rx="3" fill="#5c8a4f"/><rect x="-6" y="-24" width="12" height="20" rx="3" fill="#c8353f"/></g>
+<g fill="#fffaf3"><circle cx="40" cy="40" r="7"/><circle cx="52" cy="34" r="7"/><circle cx="52" cy="48" r="7"/><circle cx="64" cy="40" r="7"/><circle cx="52" cy="41" r="5" fill="#f2b632"/></g></svg>
