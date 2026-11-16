@@ -468,7 +468,7 @@ function normalizeStageItems(arr) {
 }
 
 function normalizeStudies(raw) {
-  return {
+  return anpdPurgeLegacy({
     subjects: (Array.isArray(raw.subjects) ? raw.subjects : []).map((s) => ({
       id: String((s && s.id) || makeId()),
       name: String((s && s.name) || ""),
@@ -553,7 +553,7 @@ function normalizeStudies(raw) {
     reviewReminderTime: raw.reviewReminderTime === undefined ? "08:00"
       : (/^\d{2}:\d{2}$/.test(String(raw.reviewReminderTime)) ? String(raw.reviewReminderTime) : ""),
     anpd: normalizeAnpd(raw.anpd)
-  };
+  });
 }
 
 // Aviso push das revisões espaçadas: um por dia (nos próximos 7 dias) que tenha
@@ -849,7 +849,9 @@ function normalizeAnpd(raw) {
       done: Boolean(it && it.done),
       doneAt: iso(it && it.doneAt),
       perf: it && it.perf && Number(it.perf.total) > 0 ? { total: Math.round(Number(it.perf.total)), correct: Math.min(Math.round(Number(it.perf.total)), Math.max(0, Math.round(Number(it.perf.correct) || 0))) } : null,
-      pinned: Boolean(it && it.pinned)
+      pinned: Boolean(it && it.pinned),
+      // Parte do dia escolhida na tela Hoje (manhã, trabalho, tarde, noite); "" = sem bloco.
+      slot: ["manha", "trabalho", "tarde", "noite"].includes(it && it.slot) ? it.slot : ""
     })).filter((it) => it.id);
     plan[day] = { minutes: Math.round(num(p.minutes, 0, 1440, 0)), createdAt: Number(p.createdAt) || Date.now(), items };
   });
@@ -864,6 +866,7 @@ function normalizeAnpd(raw) {
   })).filter((l) => l.date >= keepFrom).slice(-500);
   return {
     v: 1,
+    legacyPurged: Boolean(r.legacyPurged),
     seed: Math.round(num(r.seed, 0, 1000, 0)),
     // ids da matriz inicial que a pessoa excluiu: uma atualização da matriz não os traz de volta.
     removed: (Array.isArray(r.removed) ? r.removed : []).map((x) => str(x, 60)).filter(Boolean).slice(0, 600),
@@ -1005,6 +1008,27 @@ function anpdEnsureSeed() {
   });
   if (a.seed !== anpdSeedVersion()) { a.seed = anpdSeedVersion(); changed = true; }
   return changed;
+}
+
+// Limpeza única do conteúdo anterior (AGU, Transpetro e cronogramas antigos):
+// some tudo o que não está ligado a um assunto da matriz da ANPD. Provas,
+// jurisprudência e caderno ficam. Roda dentro de normalizeStudies, então vale
+// para dados locais e para os que chegam da nuvem; função declarada (hoistada)
+// porque normalizeStudies roda no carregamento.
+function anpdPurgeLegacy(state) {
+  if (!state.anpd || state.anpd.legacyPurged) return state;
+  state.tasks = state.tasks.filter((t) => t.anpdSubject || t.kind === "juris");
+  const topicIds = new Set(state.tasks.map((t) => t.reviewTopicId).filter(Boolean));
+  state.reviewTopics = state.reviewTopics.filter((t) => topicIds.has(t.id));
+  const subjectIds = new Set(state.tasks.map((t) => t.subject));
+  state.subjects = state.subjects.filter((s) => subjectIds.has(s.id));
+  state.studyPlans = [];
+  state.schedule = null;
+  state.editalAnalysis = null;
+  state.editalHistory = [];
+  state.editalActiveId = "";
+  state.anpd.legacyPurged = true;
+  return state;
 }
 /* ============================= SENHAS (cofre) ============================= */
 // Criptografia de ponta a ponta. Cada senha é cifrada NESTE aparelho com uma
@@ -4845,7 +4869,7 @@ let notebookSub = "theses";
 const actFilters = { kind: "", phase: "", exam: "" };
 const actClosedGroups = new Set();
 const STUDIES_TAB_ALIASES = {
-  tasks: ["activities"], juris: ["activities"], reviews: ["today"],
+  tasks: ["panel"], juris: ["panel"], reviews: ["anpdrev"],
   subjects: ["exams", "progress"], edital: ["exams", "edital"], notes: ["notebook", "notes"]
 };
 
@@ -4884,7 +4908,7 @@ function renderStudies() {
   if (currentView !== "studies") return;
   updateStudiesNavCount();
   updateReviewTabBadge();
-  const legacy = ["today", "schedule", "activities", "exams", "notebook"].includes(studiesTab);
+  const legacy = ["exams", "notebook"].includes(studiesTab);
   const mainTab = legacy ? "legacy" : studiesTab;
   $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === mainTab));
   $("#studiesLegacyTabs")?.classList.toggle("hidden", !legacy);
@@ -5225,9 +5249,9 @@ function addQuickStudyTask() {
 function setStudiesTab(tab, sub) {
   const alias = STUDIES_TAB_ALIASES[tab];
   if (alias) { tab = alias[0]; sub = sub || alias[1]; }
-  const legacyTabs = ["today", "schedule", "activities", "exams", "notebook"];
+  const legacyTabs = ["exams", "notebook"];
   const known = ["panel", "t1", "t2", "t3", "maps", "anpdrev", ...legacyTabs];
-  studiesTab = tab === "legacy" ? (legacyTabs.includes(studiesTab) ? studiesTab : "today") : known.includes(tab) ? tab : "panel";
+  studiesTab = tab === "legacy" ? (legacyTabs.includes(studiesTab) ? studiesTab : "exams") : known.includes(tab) ? tab : "panel";
   if (sub && studiesTab === "exams") examsSub = sub;
   if (sub && studiesTab === "notebook") notebookSub = sub;
   renderStudies();
@@ -9852,7 +9876,7 @@ function anpdProjection(count) {
 // antigas (Hoje, Cronograma, Atividades, Provas, Caderno) ficam em "Anteriores".
 const ANPD_TRACK_COLOR = { t1: "#d97706", t2: "#5b7f95", t3: "#a89a6b" };
 const ANPD_MAIN_TABS = ["panel", "t1", "t2", "t3", "maps", "anpdrev"];
-const ANPD_LEGACY_TABS = ["today", "schedule", "activities", "exams", "notebook"];
+const ANPD_LEGACY_TABS = ["exams", "notebook"];
 const ANPD_STATUS_LABEL = { confirmado: "confirmado no edital", previsto: "previsto", complementar: "complementar" };
 const ANPD_PRIORITY_LABEL = { alta: "Alta", media: "Média", baixa: "Baixa" };
 const ANPD_WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -10333,10 +10357,16 @@ function anpdReadConfig() {
 function anpdAfterChange(message) {
   saveStudies();
   renderStudies();
+  if (currentView !== "studies" && typeof render === "function") render();
   if (message) showToast(message);
 }
 function onAnpdClick(e) {
   const tabRow = e.target.closest("[data-an-tab]");
+  const slotBtn = e.target.closest("[data-an-slot]");
+  if (slotBtn) {
+    const it = anpdSetItemSlot(slotBtn.dataset.id, slotBtn.dataset.anSlot);
+    return anpdAfterChange(it && it.slot ? `"${it.title}" foi para ${anpdSlotName(it.slot)}.` : "");
+  }
   const el = e.target.closest("[data-an-act]");
   if (!el && tabRow) return setStudiesTab(tabRow.dataset.anTab);
   if (!el) return;
@@ -10364,7 +10394,7 @@ function onAnpdClick(e) {
     case "add-mod": return anpdOpenModuleDialog("", d.track);
     case "del-sub": {
       const sub = a.subjects.find((s) => s.id === d.sub);
-      if (!sub || !confirm(`Excluir "${sub.title}" da matriz? O histórico de estudo (questões e revisões) continua guardado em Estudos › Anteriores.`)) return;
+      if (!sub || !confirm(`Excluir "${sub.title}" da matriz? O histórico de estudo (questões e revisões) continua guardado.`)) return;
       a.subjects = a.subjects.filter((s) => s.id !== sub.id);
       if (!a.removed.includes(sub.id)) a.removed.push(sub.id);
       a.plan && Object.values(a.plan).forEach((p) => { p.items = p.items.filter((it) => it.done || it.subject !== sub.id); });
@@ -10395,10 +10425,77 @@ function onAnpdClick(e) {
   }
 }
 
+// ---------------- Cronograma na tela Hoje ----------------
+function anpdSlotName(slot) {
+  const b = (typeof routineBlocksFor === "function" ? routineBlocksFor(today()) : []).find((x) => x.id === slot);
+  return b ? b.name : slot;
+}
+function anpdSetItemSlot(id, slot) {
+  const plan = anpdPlanDay(today());
+  const it = plan && plan.items.find((x) => x.id === id);
+  if (!it) return null;
+  it.slot = it.slot === slot ? "" : slot;
+  return it;
+}
+function anpdActionHtml(it, ctx) {
+  const topic = it.kind === "revisao" ? ctx.topics.get(it.topicId) : null;
+  if (it.kind === "estudo") return `data-an-act="study" data-id="${escapeHtml(it.id)}"`;
+  if (it.kind === "revisao") return topic ? `data-an-act="review" data-topic="${escapeHtml(topic.id)}" data-idx="${it.reviewIdx}"` : "";
+  return `data-an-act="perf" data-id="${escapeHtml(it.id)}"`;
+}
+// Um bloco do cronograma: ✓ abre o registro certo (concluir estudo, questões, revisão).
+function anpdRoutineItemHtml(it, ctx, blocks, { compact = false } = {}) {
+  const mod = ctx.mods.get(it.module);
+  const act = it.done ? "" : anpdActionHtml(it, ctx);
+  const perf = it.done && it.perf ? ` · ${it.perf.correct}/${it.perf.total}` : "";
+  const chips = it.done || compact ? "" : `<div class="rt-chips">${blocks.map((b) =>
+    `<button type="button" class="rt-${b.id}${it.slot === b.id ? " on" : ""}" data-an-slot="${b.id}" data-id="${escapeHtml(it.id)}" aria-pressed="${it.slot === b.id}">${escapeHtml(b.short)}</button>`).join("")}</div>`;
+  return `<li class="crt-block an-rt t-${it.track}${it.done ? " done" : ""}">
+    <button type="button" class="cr-check" ${act} aria-pressed="${it.done}" aria-label="${it.done ? "Feito" : "Registrar"}: ${escapeHtml(it.title)}"${act ? "" : " disabled"}>✓</button>
+    <div class="crt-body">
+      <small>${escapeHtml(ANPD_KIND_LABEL[it.kind])} · ${it.minutes} min${escapeHtml(perf)}${mod ? " · " + escapeHtml(mod.name) : ""}</small>
+      <b>${escapeHtml(it.title)}</b>
+      ${it.reason && !it.done ? `<small class="an-note">${escapeHtml(it.reason)}</small>` : ""}
+      ${chips}
+    </div>
+  </li>`;
+}
+function anpdRoutineHtml() {
+  anpdPrepare();
+  const ctx = anpdCtx();
+  const plan = anpdPlanDay(ctx.now);
+  const blocks = routineBlocksFor(ctx.now);
+  if (!plan || !plan.items.length) {
+    return `<div class="cr-today crt-routine"><div class="day-studies-head"><span aria-hidden="true">🗓</span> <strong>Cronograma de hoje</strong></div>
+      <p class="rt-empty">${plan && plan.minutes ? "Nada pendente para hoje." : "Dia sem tempo de estudo reservado."}</p></div>`;
+  }
+  const items = anpdSortItems(plan.items);
+  const done = items.filter((i) => i.done).length;
+  return `<div class="cr-today crt-routine">
+    <div class="day-studies-head"><span aria-hidden="true">🗓</span> <strong>Cronograma de hoje</strong><span class="crt-count">${done} de ${plural(items.length, "bloco", "blocos")}</span></div>
+    <p class="crt-hint">Toque em Manhã, Trabalho ou Noite para marcar quando fazer. O ✓ abre o registro do que foi estudado.</p>
+    <ol class="crt-list">${items.map((it) => anpdRoutineItemHtml(it, ctx, blocks)).join("")}</ol>
+  </div>`;
+}
+// Itens já encaixados num bloco da rotina (Manhã, Trabalho, Noite…).
+function anpdBlockItemsHtml(slot) {
+  const plan = anpdPlanDay(today());
+  if (!plan) return "";
+  const list = plan.items.filter((it) => it.slot === slot);
+  if (!list.length) return "";
+  const ctx = anpdCtx();
+  return `<ol class="crt-list an-rt-block">${list.map((it) => anpdRoutineItemHtml(it, ctx, [], { compact: true })).join("")}</ol>`;
+}
+
 function initAnpdPlatform() {
   const panel = $("#studiesPanelAnpd");
   if (!panel) return;
   panel.addEventListener("click", onAnpdClick);
+  // Tela Hoje: o quadro "Estudo de hoje" e os blocos usam os mesmos botões.
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("#studiesPanelAnpd")) return;
+    if (e.target.closest(".rt-study, .rt-block") && e.target.closest("[data-an-act], [data-an-slot]")) onAnpdClick(e);
+  });
   panel.addEventListener("keydown", (e) => {
     const row = e.target.closest("tr[data-an-tab]");
     if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setStudiesTab(row.dataset.anTab); }
@@ -12781,8 +12878,9 @@ function renderRoutineToday(container) {
     const blockTasks = bySlot.get(block.id).sort(routineTaskSort);
     const blockPieces = pieces.filter((p) => p.slot === block.id);
     const steps = block.beauty ? beautyStepsFor(block.beauty, new Date()) : [];
-    const total = blockTasks.length + blockPieces.length + steps.length;
-    const done = blockTasks.filter((t) => t.done).length + blockPieces.filter((p) => p.done).length + steps.filter((s) => beautyDone.includes(s.id)).length;
+    const anpdPlaced = ((anpdPlanDay(iso) || {}).items || []).filter((it) => it.slot === block.id);
+    const total = blockTasks.length + blockPieces.length + steps.length + anpdPlaced.length;
+    const done = blockTasks.filter((t) => t.done).length + blockPieces.filter((p) => p.done).length + anpdPlaced.filter((it) => it.done).length + steps.filter((s) => beautyDone.includes(s.id)).length;
     const isNow = current && current.id === block.id;
     const past = !block.untimed && nowMin >= routineMinutes(block.end);
 
@@ -12815,7 +12913,8 @@ function renderRoutineToday(container) {
     blockTasks.map((task) => ({ task })).concat(blockPieces.map((piece) => ({ piece })))
       .sort(routineMixedSort)
       .forEach((e) => { if (e.task) body.appendChild(buildTaskNode(e.task)); else body.insertAdjacentHTML("beforeend", studyPieceHtml(e.piece, { moveTo: blocks })); });
-    if (!total) body.insertAdjacentHTML("beforeend", `<p class="rt-empty">Nada neste bloco hoje.</p>`);
+    if (block.id !== "livre") body.insertAdjacentHTML("beforeend", anpdBlockItemsHtml(block.id));
+    if (!total && !body.children.length) body.insertAdjacentHTML("beforeend", `<p class="rt-empty">Nada neste bloco hoje.</p>`);
     timeline.appendChild(el);
   });
 
@@ -12839,29 +12938,15 @@ function routineStudyPanel(pieces = []) {
   const panel = document.createElement("section");
   panel.className = "rt-study";
   panel.setAttribute("aria-label", "Estudo de hoje");
-  const exams = (studiesState.studyPlans || []).map((plan) => {
-    const exam = studyLibState.exams.find((e) => e.id === plan.examId && e.status === "agendada" && e.date >= today());
-    if (!exam) return "";
-    const behind = studyPlanStatus(plan).behind;
-    return `${escapeHtml(studyExamLabel(exam))} · prova em ${plural(daysUntil(exam.date), "dia", "dias")}${behind ? ` · <b class="rt-alert">${plural(behind, "atrasado", "atrasados")}</b>` : ""}`;
-  }).filter(Boolean);
   panel.innerHTML = `
     <header class="rt-head">
       <span class="rt-dot" aria-hidden="true">✎</span>
-      <div class="rt-title"><h3>Estudo de hoje</h3><small>Arraste um item para um bloco, ou toque nele para marcar a hora</small></div>
+      <div class="rt-title"><h3>Estudo de hoje</h3><small>Plano da preparação para a ANPD</small></div>
     </header>
     <div class="rt-study-body"></div>
-    <footer class="rt-study-foot"><span>${exams.join("<br>")}</span><button type="button" class="rt-mini" data-rt-studies>Abrir Estudos ›</button></footer>`;
+    <footer class="rt-study-foot"><span></span><button type="button" class="rt-mini" data-rt-studies>Abrir Estudos ›</button></footer>`;
   const body = panel.querySelector(".rt-study-body");
-  // Primeiro o cronograma do dia; os assuntos que já estão nos blocos dele
-  // não se repetem embaixo.
-  body.insertAdjacentHTML("beforeend", scheduleRoutineHtml());
-  const inSchedule = scheduleTodayTaskIds();
-  // Itens de outros assuntos trazidos para hoje, ainda sem bloco.
-  const brought = pieces.filter((p) => p.kind === "item" && !p.slot && p.task.date !== today() && !inSchedule.has(p.task.id));
-  if (brought.length) body.insertAdjacentHTML("beforeend", `<div class="sp-list">${brought.map((p) => studyPieceHtml(p, { moveTo: routineBlocksFor(today()) })).join("")}</div>`);
-  renderStudiesList(body, { skip: inSchedule });
-  renderReviewsList(body);
+  body.insertAdjacentHTML("beforeend", anpdRoutineHtml());
   if (!body.children.length) body.innerHTML = `<p class="rt-empty">Nada de estudo marcado para hoje.</p>`;
   return panel;
 }

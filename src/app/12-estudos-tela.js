@@ -12,7 +12,7 @@ let notebookSub = "theses";
 const actFilters = { kind: "", phase: "", exam: "" };
 const actClosedGroups = new Set();
 const STUDIES_TAB_ALIASES = {
-  tasks: ["activities"], juris: ["activities"], reviews: ["today"],
+  tasks: ["panel"], juris: ["panel"], reviews: ["anpdrev"],
   subjects: ["exams", "progress"], edital: ["exams", "edital"], notes: ["notebook", "notes"]
 };
 
@@ -51,7 +51,7 @@ function renderStudies() {
   if (currentView !== "studies") return;
   updateStudiesNavCount();
   updateReviewTabBadge();
-  const legacy = ["today", "schedule", "activities", "exams", "notebook"].includes(studiesTab);
+  const legacy = ["exams", "notebook"].includes(studiesTab);
   const mainTab = legacy ? "legacy" : studiesTab;
   $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === mainTab));
   $("#studiesLegacyTabs")?.classList.toggle("hidden", !legacy);
@@ -392,9 +392,9 @@ function addQuickStudyTask() {
 function setStudiesTab(tab, sub) {
   const alias = STUDIES_TAB_ALIASES[tab];
   if (alias) { tab = alias[0]; sub = sub || alias[1]; }
-  const legacyTabs = ["today", "schedule", "activities", "exams", "notebook"];
+  const legacyTabs = ["exams", "notebook"];
   const known = ["panel", "t1", "t2", "t3", "maps", "anpdrev", ...legacyTabs];
-  studiesTab = tab === "legacy" ? (legacyTabs.includes(studiesTab) ? studiesTab : "today") : known.includes(tab) ? tab : "panel";
+  studiesTab = tab === "legacy" ? (legacyTabs.includes(studiesTab) ? studiesTab : "exams") : known.includes(tab) ? tab : "panel";
   if (sub && studiesTab === "exams") examsSub = sub;
   if (sub && studiesTab === "notebook") notebookSub = sub;
   renderStudies();

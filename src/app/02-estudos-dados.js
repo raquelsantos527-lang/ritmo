@@ -198,7 +198,7 @@ function normalizeStageItems(arr) {
 }
 
 function normalizeStudies(raw) {
-  return {
+  return anpdPurgeLegacy({
     subjects: (Array.isArray(raw.subjects) ? raw.subjects : []).map((s) => ({
       id: String((s && s.id) || makeId()),
       name: String((s && s.name) || ""),
@@ -283,7 +283,7 @@ function normalizeStudies(raw) {
     reviewReminderTime: raw.reviewReminderTime === undefined ? "08:00"
       : (/^\d{2}:\d{2}$/.test(String(raw.reviewReminderTime)) ? String(raw.reviewReminderTime) : ""),
     anpd: normalizeAnpd(raw.anpd)
-  };
+  });
 }
 
 // Aviso push das revisões espaçadas: um por dia (nos próximos 7 dias) que tenha

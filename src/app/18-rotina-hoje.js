@@ -114,8 +114,9 @@ function renderRoutineToday(container) {
     const blockTasks = bySlot.get(block.id).sort(routineTaskSort);
     const blockPieces = pieces.filter((p) => p.slot === block.id);
     const steps = block.beauty ? beautyStepsFor(block.beauty, new Date()) : [];
-    const total = blockTasks.length + blockPieces.length + steps.length;
-    const done = blockTasks.filter((t) => t.done).length + blockPieces.filter((p) => p.done).length + steps.filter((s) => beautyDone.includes(s.id)).length;
+    const anpdPlaced = ((anpdPlanDay(iso) || {}).items || []).filter((it) => it.slot === block.id);
+    const total = blockTasks.length + blockPieces.length + steps.length + anpdPlaced.length;
+    const done = blockTasks.filter((t) => t.done).length + blockPieces.filter((p) => p.done).length + anpdPlaced.filter((it) => it.done).length + steps.filter((s) => beautyDone.includes(s.id)).length;
     const isNow = current && current.id === block.id;
     const past = !block.untimed && nowMin >= routineMinutes(block.end);
 
@@ -148,7 +149,8 @@ function renderRoutineToday(container) {
     blockTasks.map((task) => ({ task })).concat(blockPieces.map((piece) => ({ piece })))
       .sort(routineMixedSort)
       .forEach((e) => { if (e.task) body.appendChild(buildTaskNode(e.task)); else body.insertAdjacentHTML("beforeend", studyPieceHtml(e.piece, { moveTo: blocks })); });
-    if (!total) body.insertAdjacentHTML("beforeend", `<p class="rt-empty">Nada neste bloco hoje.</p>`);
+    if (block.id !== "livre") body.insertAdjacentHTML("beforeend", anpdBlockItemsHtml(block.id));
+    if (!total && !body.children.length) body.insertAdjacentHTML("beforeend", `<p class="rt-empty">Nada neste bloco hoje.</p>`);
     timeline.appendChild(el);
   });
 
@@ -172,29 +174,15 @@ function routineStudyPanel(pieces = []) {
   const panel = document.createElement("section");
   panel.className = "rt-study";
   panel.setAttribute("aria-label", "Estudo de hoje");
-  const exams = (studiesState.studyPlans || []).map((plan) => {
-    const exam = studyLibState.exams.find((e) => e.id === plan.examId && e.status === "agendada" && e.date >= today());
-    if (!exam) return "";
-    const behind = studyPlanStatus(plan).behind;
-    return `${escapeHtml(studyExamLabel(exam))} · prova em ${plural(daysUntil(exam.date), "dia", "dias")}${behind ? ` · <b class="rt-alert">${plural(behind, "atrasado", "atrasados")}</b>` : ""}`;
-  }).filter(Boolean);
   panel.innerHTML = `
     <header class="rt-head">
       <span class="rt-dot" aria-hidden="true">✎</span>
-      <div class="rt-title"><h3>Estudo de hoje</h3><small>Arraste um item para um bloco, ou toque nele para marcar a hora</small></div>
+      <div class="rt-title"><h3>Estudo de hoje</h3><small>Plano da preparação para a ANPD</small></div>
     </header>
     <div class="rt-study-body"></div>
-    <footer class="rt-study-foot"><span>${exams.join("<br>")}</span><button type="button" class="rt-mini" data-rt-studies>Abrir Estudos ›</button></footer>`;
+    <footer class="rt-study-foot"><span></span><button type="button" class="rt-mini" data-rt-studies>Abrir Estudos ›</button></footer>`;
   const body = panel.querySelector(".rt-study-body");
-  // Primeiro o cronograma do dia; os assuntos que já estão nos blocos dele
-  // não se repetem embaixo.
-  body.insertAdjacentHTML("beforeend", scheduleRoutineHtml());
-  const inSchedule = scheduleTodayTaskIds();
-  // Itens de outros assuntos trazidos para hoje, ainda sem bloco.
-  const brought = pieces.filter((p) => p.kind === "item" && !p.slot && p.task.date !== today() && !inSchedule.has(p.task.id));
-  if (brought.length) body.insertAdjacentHTML("beforeend", `<div class="sp-list">${brought.map((p) => studyPieceHtml(p, { moveTo: routineBlocksFor(today()) })).join("")}</div>`);
-  renderStudiesList(body, { skip: inSchedule });
-  renderReviewsList(body);
+  body.insertAdjacentHTML("beforeend", anpdRoutineHtml());
   if (!body.children.length) body.innerHTML = `<p class="rt-empty">Nada de estudo marcado para hoje.</p>`;
   return panel;
 }

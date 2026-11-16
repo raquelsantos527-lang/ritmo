@@ -4,7 +4,7 @@
 // antigas (Hoje, Cronograma, Atividades, Provas, Caderno) ficam em "Anteriores".
 const ANPD_TRACK_COLOR = { t1: "#d97706", t2: "#5b7f95", t3: "#a89a6b" };
 const ANPD_MAIN_TABS = ["panel", "t1", "t2", "t3", "maps", "anpdrev"];
-const ANPD_LEGACY_TABS = ["today", "schedule", "activities", "exams", "notebook"];
+const ANPD_LEGACY_TABS = ["exams", "notebook"];
 const ANPD_STATUS_LABEL = { confirmado: "confirmado no edital", previsto: "previsto", complementar: "complementar" };
 const ANPD_PRIORITY_LABEL = { alta: "Alta", media: "Média", baixa: "Baixa" };
 const ANPD_WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -485,10 +485,16 @@ function anpdReadConfig() {
 function anpdAfterChange(message) {
   saveStudies();
   renderStudies();
+  if (currentView !== "studies" && typeof render === "function") render();
   if (message) showToast(message);
 }
 function onAnpdClick(e) {
   const tabRow = e.target.closest("[data-an-tab]");
+  const slotBtn = e.target.closest("[data-an-slot]");
+  if (slotBtn) {
+    const it = anpdSetItemSlot(slotBtn.dataset.id, slotBtn.dataset.anSlot);
+    return anpdAfterChange(it && it.slot ? `"${it.title}" foi para ${anpdSlotName(it.slot)}.` : "");
+  }
   const el = e.target.closest("[data-an-act]");
   if (!el && tabRow) return setStudiesTab(tabRow.dataset.anTab);
   if (!el) return;
@@ -516,7 +522,7 @@ function onAnpdClick(e) {
     case "add-mod": return anpdOpenModuleDialog("", d.track);
     case "del-sub": {
       const sub = a.subjects.find((s) => s.id === d.sub);
-      if (!sub || !confirm(`Excluir "${sub.title}" da matriz? O histórico de estudo (questões e revisões) continua guardado em Estudos › Anteriores.`)) return;
+      if (!sub || !confirm(`Excluir "${sub.title}" da matriz? O histórico de estudo (questões e revisões) continua guardado.`)) return;
       a.subjects = a.subjects.filter((s) => s.id !== sub.id);
       if (!a.removed.includes(sub.id)) a.removed.push(sub.id);
       a.plan && Object.values(a.plan).forEach((p) => { p.items = p.items.filter((it) => it.done || it.subject !== sub.id); });
@@ -547,10 +553,77 @@ function onAnpdClick(e) {
   }
 }
 
+// ---------------- Cronograma na tela Hoje ----------------
+function anpdSlotName(slot) {
+  const b = (typeof routineBlocksFor === "function" ? routineBlocksFor(today()) : []).find((x) => x.id === slot);
+  return b ? b.name : slot;
+}
+function anpdSetItemSlot(id, slot) {
+  const plan = anpdPlanDay(today());
+  const it = plan && plan.items.find((x) => x.id === id);
+  if (!it) return null;
+  it.slot = it.slot === slot ? "" : slot;
+  return it;
+}
+function anpdActionHtml(it, ctx) {
+  const topic = it.kind === "revisao" ? ctx.topics.get(it.topicId) : null;
+  if (it.kind === "estudo") return `data-an-act="study" data-id="${escapeHtml(it.id)}"`;
+  if (it.kind === "revisao") return topic ? `data-an-act="review" data-topic="${escapeHtml(topic.id)}" data-idx="${it.reviewIdx}"` : "";
+  return `data-an-act="perf" data-id="${escapeHtml(it.id)}"`;
+}
+// Um bloco do cronograma: ✓ abre o registro certo (concluir estudo, questões, revisão).
+function anpdRoutineItemHtml(it, ctx, blocks, { compact = false } = {}) {
+  const mod = ctx.mods.get(it.module);
+  const act = it.done ? "" : anpdActionHtml(it, ctx);
+  const perf = it.done && it.perf ? ` · ${it.perf.correct}/${it.perf.total}` : "";
+  const chips = it.done || compact ? "" : `<div class="rt-chips">${blocks.map((b) =>
+    `<button type="button" class="rt-${b.id}${it.slot === b.id ? " on" : ""}" data-an-slot="${b.id}" data-id="${escapeHtml(it.id)}" aria-pressed="${it.slot === b.id}">${escapeHtml(b.short)}</button>`).join("")}</div>`;
+  return `<li class="crt-block an-rt t-${it.track}${it.done ? " done" : ""}">
+    <button type="button" class="cr-check" ${act} aria-pressed="${it.done}" aria-label="${it.done ? "Feito" : "Registrar"}: ${escapeHtml(it.title)}"${act ? "" : " disabled"}>✓</button>
+    <div class="crt-body">
+      <small>${escapeHtml(ANPD_KIND_LABEL[it.kind])} · ${it.minutes} min${escapeHtml(perf)}${mod ? " · " + escapeHtml(mod.name) : ""}</small>
+      <b>${escapeHtml(it.title)}</b>
+      ${it.reason && !it.done ? `<small class="an-note">${escapeHtml(it.reason)}</small>` : ""}
+      ${chips}
+    </div>
+  </li>`;
+}
+function anpdRoutineHtml() {
+  anpdPrepare();
+  const ctx = anpdCtx();
+  const plan = anpdPlanDay(ctx.now);
+  const blocks = routineBlocksFor(ctx.now);
+  if (!plan || !plan.items.length) {
+    return `<div class="cr-today crt-routine"><div class="day-studies-head"><span aria-hidden="true">🗓</span> <strong>Cronograma de hoje</strong></div>
+      <p class="rt-empty">${plan && plan.minutes ? "Nada pendente para hoje." : "Dia sem tempo de estudo reservado."}</p></div>`;
+  }
+  const items = anpdSortItems(plan.items);
+  const done = items.filter((i) => i.done).length;
+  return `<div class="cr-today crt-routine">
+    <div class="day-studies-head"><span aria-hidden="true">🗓</span> <strong>Cronograma de hoje</strong><span class="crt-count">${done} de ${plural(items.length, "bloco", "blocos")}</span></div>
+    <p class="crt-hint">Toque em Manhã, Trabalho ou Noite para marcar quando fazer. O ✓ abre o registro do que foi estudado.</p>
+    <ol class="crt-list">${items.map((it) => anpdRoutineItemHtml(it, ctx, blocks)).join("")}</ol>
+  </div>`;
+}
+// Itens já encaixados num bloco da rotina (Manhã, Trabalho, Noite…).
+function anpdBlockItemsHtml(slot) {
+  const plan = anpdPlanDay(today());
+  if (!plan) return "";
+  const list = plan.items.filter((it) => it.slot === slot);
+  if (!list.length) return "";
+  const ctx = anpdCtx();
+  return `<ol class="crt-list an-rt-block">${list.map((it) => anpdRoutineItemHtml(it, ctx, [], { compact: true })).join("")}</ol>`;
+}
+
 function initAnpdPlatform() {
   const panel = $("#studiesPanelAnpd");
   if (!panel) return;
   panel.addEventListener("click", onAnpdClick);
+  // Tela Hoje: o quadro "Estudo de hoje" e os blocos usam os mesmos botões.
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("#studiesPanelAnpd")) return;
+    if (e.target.closest(".rt-study, .rt-block") && e.target.closest("[data-an-act], [data-an-slot]")) onAnpdClick(e);
+  });
   panel.addEventListener("keydown", (e) => {
     const row = e.target.closest("tr[data-an-tab]");
     if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setStudiesTab(row.dataset.anTab); }

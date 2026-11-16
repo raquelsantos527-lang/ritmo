@@ -329,8 +329,11 @@ test("ANPD: um documento antigo (sem anpd) abre normalmente e recomeçar Estudos
     const s = await openStudies(app);
     const legacy = s.normalizeStudies({ subjects: [{ id: "m", name: "Direito Penal" }], tasks: [{ id: "t", title: "Crimes", stages: {} }] });
     assert.ok(legacy.anpd && legacy.anpd.modules.length === 0, "sem anpd: vazio, pronto para receber a matriz");
-    assert.equal(legacy.tasks[0].anpdSubject, "");
-    assert.deepEqual(Array.from(legacy.tasks[0].recalls), []);
+    assert.equal(legacy.tasks.length, 0, "estudo anterior (sem ligação com a matriz) é excluído");
+    assert.equal(legacy.anpd.legacyPurged, true);
+    const kept = s.normalizeStudies({ tasks: [{ id: "t", title: "Crimes", stages: {}, anpdSubject: "t1.m1.s1" }] });
+    assert.equal(kept.tasks.length, 1, "o que está ligado à matriz fica");
+    assert.deepEqual(Array.from(kept.tasks[0].recalls), []);
     // Personalização sobrevive ao recomeço do histórico.
     const a = s.studiesState.anpd;
     a.subjects.find((x) => x.id === "t1.m1.s1").status = "confirmado";
@@ -338,8 +341,7 @@ test("ANPD: um documento antigo (sem anpd) abre normalmente e recomeçar Estudos
     s.studiesState.tasks.push({ id: "z", title: "Z", subject: "", date: "", done: false, createdAt: 1, stages: { conhecimento: [], reconhecimento: [], solidificacao: [] } });
     app.window.confirm = () => true;
     app.window.prompt = () => "RECOMEÇAR";
-    s.setStudiesTab("today");
-    app.document.querySelector("#studiesPanelToday [data-hj-reset]").click();
+    s.resetStudies();
     assert.equal(s.studiesState.tasks.length, 0);
     assert.equal(s.studiesState.anpd.subjects.find((x) => x.id === "t1.m1.s1").status, "confirmado", "matriz e marcações ficam");
     assert.deepEqual(Object.keys(s.studiesState.anpd.plan), [], "plano apagado com o histórico");
@@ -411,10 +413,10 @@ test("ANPD: todas as abas desenham e dá para editar matriz, módulo, ajustes e 
     const task = s.studiesState.tasks.find((t) => t.anpdSubject === "t3.m1.s2");
     assert.equal(task.questions[0].correct, 15);
     assert.ok(/Desempenho registrado/.test(panel().textContent));
-    // Abas anteriores continuam acessíveis.
+    // Só Provas e Caderno sobram das abas anteriores.
     doc.querySelector('[data-studies-tab="legacy"]').click();
     assert.ok(!doc.querySelector("#studiesLegacyTabs").classList.contains("hidden"));
-    assert.ok(!doc.querySelector("#studiesPanelToday").classList.contains("hidden"));
+    assert.equal(doc.querySelectorAll("#studiesLegacyTabs [data-studies-tab]").length, 2);
     assert.deepEqual(app.errors, []);
   } finally { app.close(); }
 });
@@ -432,5 +434,28 @@ test("ANPD: previsão dos próximos dias não grava nada e respeita o tempo de c
     const kinds = new Set(days.flatMap((d) => d.items.map((it) => it.kind)));
     assert.ok(kinds.has("estudo") && kinds.has("recuperacao"));
     days.forEach((d) => assert.equal(new Set(d.items.map((it) => it.subject)).size, d.items.length));
+  } finally { app.close(); }
+});
+
+test("Hoje: o quadro 'Estudo de hoje' mostra o cronograma da ANPD e dá para encaixar um item no bloco", async () => {
+  const app = await loadApp({ now: MONDAY });
+  try {
+    const s = await openStudies(app);
+    s.currentView = "today";
+    app.document.querySelector('.nav-item[data-view="today"]').click();
+    await wait(30);
+    const doc = app.document;
+    const panel = () => doc.querySelector(".rt-study");
+    assert.ok(panel(), "quadro Estudo de hoje existe");
+    assert.ok(/Cronograma de hoje/.test(panel().textContent));
+    const plan = s.studiesState.anpd.plan[iso(app)];
+    assert.ok(plan.items.length > 0);
+    assert.equal(panel().querySelectorAll(".crt-block").length, plan.items.length);
+    assert.ok(!/AGU|Transpetro/.test(panel().textContent), "nada do conteúdo anterior");
+    const first = plan.items[0];
+    panel().querySelector(`[data-an-slot="noite"][data-id="${first.id}"]`).click();
+    assert.equal(s.studiesState.anpd.plan[iso(app)].items[0].slot, "noite");
+    assert.ok(doc.querySelector('.rt-block[data-block="noite"] .an-rt'), "item aparece dentro do bloco Noite");
+    assert.deepEqual(app.errors, []);
   } finally { app.close(); }
 });

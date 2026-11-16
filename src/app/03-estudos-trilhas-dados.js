@@ -99,7 +99,9 @@ function normalizeAnpd(raw) {
       done: Boolean(it && it.done),
       doneAt: iso(it && it.doneAt),
       perf: it && it.perf && Number(it.perf.total) > 0 ? { total: Math.round(Number(it.perf.total)), correct: Math.min(Math.round(Number(it.perf.total)), Math.max(0, Math.round(Number(it.perf.correct) || 0))) } : null,
-      pinned: Boolean(it && it.pinned)
+      pinned: Boolean(it && it.pinned),
+      // Parte do dia escolhida na tela Hoje (manhã, trabalho, tarde, noite); "" = sem bloco.
+      slot: ["manha", "trabalho", "tarde", "noite"].includes(it && it.slot) ? it.slot : ""
     })).filter((it) => it.id);
     plan[day] = { minutes: Math.round(num(p.minutes, 0, 1440, 0)), createdAt: Number(p.createdAt) || Date.now(), items };
   });
@@ -114,6 +116,7 @@ function normalizeAnpd(raw) {
   })).filter((l) => l.date >= keepFrom).slice(-500);
   return {
     v: 1,
+    legacyPurged: Boolean(r.legacyPurged),
     seed: Math.round(num(r.seed, 0, 1000, 0)),
     // ids da matriz inicial que a pessoa excluiu: uma atualização da matriz não os traz de volta.
     removed: (Array.isArray(r.removed) ? r.removed : []).map((x) => str(x, 60)).filter(Boolean).slice(0, 600),
@@ -255,4 +258,25 @@ function anpdEnsureSeed() {
   });
   if (a.seed !== anpdSeedVersion()) { a.seed = anpdSeedVersion(); changed = true; }
   return changed;
+}
+
+// Limpeza única do conteúdo anterior (AGU, Transpetro e cronogramas antigos):
+// some tudo o que não está ligado a um assunto da matriz da ANPD. Provas,
+// jurisprudência e caderno ficam. Roda dentro de normalizeStudies, então vale
+// para dados locais e para os que chegam da nuvem; função declarada (hoistada)
+// porque normalizeStudies roda no carregamento.
+function anpdPurgeLegacy(state) {
+  if (!state.anpd || state.anpd.legacyPurged) return state;
+  state.tasks = state.tasks.filter((t) => t.anpdSubject || t.kind === "juris");
+  const topicIds = new Set(state.tasks.map((t) => t.reviewTopicId).filter(Boolean));
+  state.reviewTopics = state.reviewTopics.filter((t) => topicIds.has(t.id));
+  const subjectIds = new Set(state.tasks.map((t) => t.subject));
+  state.subjects = state.subjects.filter((s) => subjectIds.has(s.id));
+  state.studyPlans = [];
+  state.schedule = null;
+  state.editalAnalysis = null;
+  state.editalHistory = [];
+  state.editalActiveId = "";
+  state.anpd.legacyPurged = true;
+  return state;
 }

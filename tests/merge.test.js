@@ -53,7 +53,7 @@ test("item de etapa de estudo mexido nos dois aparelhos continua um só (não re
     { text: "Refazer questões (R7 com dificuldade)", done: false }
   ], "um item só, com o feito daqui e o dia de lá; o item novo de lá entra");
   // Cópias que já existiam somem ao abrir o app, ficando feito se alguma estava feita.
-  const cleaned = plain(app.state.normalizeStudies({ tasks: [{ id: "a1", title: "Improbidade", stages: { solidificacao: [
+  const cleaned = plain(app.state.normalizeStudies({ anpd: { legacyPurged: true }, tasks: [{ id: "a1", title: "Improbidade", stages: { solidificacao: [
     { text: "Resolver questões", done: false, date: "2026-11-05" }, { text: "Resolver questões", done: true, date: "2026-11-09" },
     { text: "Resolver questões", done: false }, { text: "Caderno de erros", done: false }
   ] } }] })).tasks[0].stages.solidificacao;
