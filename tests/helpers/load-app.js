@@ -37,7 +37,8 @@ const EXPOSE = `
   createStudySchedule, scheduleDayBlocks, schedulePhases, replanStudySchedule, addDaysIso,
   scheduleTracks, scheduleSubjectOrder, scheduleNextStudyDay, scheduleCountedBlocks, scheduleMovableTasks, normalizeStudySchedule, deleteExam,
   createMixSchedule, mixContentTasks, normalizeSearchText, flowSync, flowQueue, mixBaseDays, onStudyStageItemChanged, scheduleBehind, flowPinToday, setSchedulePause, schedulePaused,
-  routineBlocksFor, resolveTaskSlot, reorderTaskInList, reorderRoutineTask, reorderRoutineStep, planTaskTo, placeInWeekPlan, studyExamLabel, moveStudyPiece, setStudyPieceWhen, openStudiesModal, suggestTaskSlot, openTaskModal, normalizeTask, today, toIsoDate, renderWeather, openCompleteReviewModal, applyScheduleSwap, scheduleSwapPlan, editalMatchTopics, mixTitleSet, mixTracks, normalizeStudies, scheduleIsSkill
+  routineBlocksFor, resolveTaskSlot, reorderTaskInList, reorderRoutineTask, reorderRoutineStep, planTaskTo, placeInWeekPlan, studyExamLabel, moveStudyPiece, setStudyPieceWhen, openStudiesModal, suggestTaskSlot, openTaskModal, normalizeTask, today, toIsoDate, renderWeather, openCompleteReviewModal, applyScheduleSwap, scheduleSwapPlan, editalMatchTopics, mixTitleSet, mixTracks, normalizeStudies, scheduleIsSkill,
+  anpdEnsureSeed, anpdCtx, anpdSubjectMetrics, anpdTrackReport, anpdOverall, anpdEvolution, anpdAttention, anpdBuildItems, anpdPlanDay, anpdEnsureToday, anpdRegenerateToday, anpdPinToday, anpdSyncPlan, anpdEnsureTask, anpdCompleteStudy, anpdRecordQuestions, anpdRecordRecall, anpdProjection, anpdTimeByTrack, anpdWeek, anpdDueReviews, anpdNextStep, anpdPrepare, anpdOpenSubjectDialog, anpdOpenModuleDialog, anpdOpenPerfDialog
 `;
 
 function fakeFirebase(cloud) {

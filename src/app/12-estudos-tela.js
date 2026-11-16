@@ -1,9 +1,12 @@
 // ==================== Estudos · Tela ====================
-// Cinco abas: Hoje (estudar), Cronograma (3 h por dia, 16-estudos-cronograma.js), Atividades (organizar assuntos e julgados),
-// Provas (provas, progresso por matéria e editais) e Caderno (consultar teses,
-// erros e notas soltas). Os nomes antigos das abas ainda funcionam em
-// setStudiesTab (atalhos do ícone, botões antigos).
-let studiesTab = "today";
+// Preparação para a ANPD (16-estudos-trilhas-*.js): Painel geral, três trilhas,
+// Mapas de Domínio e Revisões e Desempenho. As cinco abas anteriores seguem
+// disponíveis em "Anteriores": Hoje (estudar), Cronograma (3 h por dia,
+// 16-estudos-cronograma.js), Atividades (organizar assuntos e julgados), Provas
+// (provas, progresso por matéria e editais) e Caderno (consultar teses, erros e
+// notas soltas). Os nomes antigos das abas ainda funcionam em setStudiesTab
+// (atalhos do ícone, botões antigos).
+let studiesTab = "panel";
 let examsSub = "exams";
 let notebookSub = "theses";
 const actFilters = { kind: "", phase: "", exam: "" };
@@ -15,6 +18,9 @@ const STUDIES_TAB_ALIASES = {
 
 
 function studiesCountBadge() {
+  // Com o plano de hoje da preparação ANPD, o contador mostra o que falta fazer hoje.
+  const plan = studiesState.anpd && studiesState.anpd.plan[today()];
+  if (plan) return plan.items.filter((it) => !it.done).length;
   return studiesState.tasks.filter((t) => !t.done).length;
 }
 
@@ -45,7 +51,16 @@ function renderStudies() {
   if (currentView !== "studies") return;
   updateStudiesNavCount();
   updateReviewTabBadge();
-  $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === studiesTab));
+  const legacy = ["today", "schedule", "activities", "exams", "notebook"].includes(studiesTab);
+  const mainTab = legacy ? "legacy" : studiesTab;
+  $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === mainTab));
+  $("#studiesLegacyTabs")?.classList.toggle("hidden", !legacy);
+  $$("#studiesLegacyTabs [data-studies-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.studiesTab === studiesTab)));
+  $("#studiesPanelAnpd")?.classList.toggle("hidden", legacy);
+  if (!legacy) {
+    ["Today", "Schedule", "Activities", "Exams", "Notebook"].forEach((n) => $("#studiesPanel" + n)?.classList.add("hidden"));
+    return renderAnpd();
+  }
   $("#studiesPanelToday")?.classList.toggle("hidden", studiesTab !== "today");
   $("#studiesPanelSchedule")?.classList.toggle("hidden", studiesTab !== "schedule");
   $("#studiesPanelActivities")?.classList.toggle("hidden", studiesTab !== "activities");
@@ -377,17 +392,19 @@ function addQuickStudyTask() {
 function setStudiesTab(tab, sub) {
   const alias = STUDIES_TAB_ALIASES[tab];
   if (alias) { tab = alias[0]; sub = sub || alias[1]; }
-  studiesTab = ["today", "schedule", "activities", "exams", "notebook"].includes(tab) ? tab : "today";
+  const legacyTabs = ["today", "schedule", "activities", "exams", "notebook"];
+  const known = ["panel", "t1", "t2", "t3", "maps", "anpdrev", ...legacyTabs];
+  studiesTab = tab === "legacy" ? (legacyTabs.includes(studiesTab) ? studiesTab : "today") : known.includes(tab) ? tab : "panel";
   if (sub && studiesTab === "exams") examsSub = sub;
   if (sub && studiesTab === "notebook") notebookSub = sub;
   renderStudies();
 }
 
 function initStudiesScreen() {
-  $("#studiesTabs")?.addEventListener("click", (e) => {
+  ["#studiesTabs", "#studiesLegacyTabs"].forEach((sel) => $(sel)?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-studies-tab]");
     if (btn) setStudiesTab(btn.dataset.studiesTab);
-  });
+  }));
   $("#examsSubtabs")?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-exams-sub]");
     if (btn) { examsSub = btn.dataset.examsSub; renderExamsTab(); }

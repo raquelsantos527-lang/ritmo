@@ -153,7 +153,8 @@ function defaultStudiesState() {
     reviewTopics: [],
     studyPlans: [],
     schedule: null,
-    reviewReminderTime: "08:00"
+    reviewReminderTime: "08:00",
+    anpd: normalizeAnpd(null)
   };
 }
 
@@ -221,6 +222,19 @@ function normalizeStudies(raw) {
       kind: t && t.kind === "juris" ? "juris" : "",
       jurisId: String((t && t.jurisId) || "").slice(0, 80),
       notes: String((t && t.notes) || "").slice(0, 3000),
+      // Assunto da matriz de preparação ANPD a que esta atividade pertence
+      // (03-estudos-trilhas-dados.js) e as recuperações ativas registradas
+      // nele: { date, total, correct, note }.
+      anpdSubject: String((t && t.anpdSubject) || "").slice(0, 60),
+      recalls: (Array.isArray(t && t.recalls) ? t.recalls : []).map((q) => {
+        const total = Math.max(0, Math.round(Number(q && q.total) || 0));
+        return {
+          date: /^\d{4}-\d{2}-\d{2}$/.test(String((q && q.date) || "")) ? q.date : today(),
+          total,
+          correct: Math.min(total, Math.max(0, Math.round(Number(q && q.correct) || 0))),
+          note: String((q && q.note) || "").slice(0, 400)
+        };
+      }).filter((q) => q.total > 0).slice(-200),
       // Erros que o recomeço das revisões apagaria (julgado "não lembrei"):
       // { date, tag, note }, para o caderno de erros.
       errors: (Array.isArray(t && t.errors) ? t.errors : []).map((e) => ({
@@ -267,7 +281,8 @@ function normalizeStudies(raw) {
     // Horário do aviso diário das revisões ("" = desligado). Contas antigas,
     // sem o campo, começam com 08:00.
     reviewReminderTime: raw.reviewReminderTime === undefined ? "08:00"
-      : (/^\d{2}:\d{2}$/.test(String(raw.reviewReminderTime)) ? String(raw.reviewReminderTime) : "")
+      : (/^\d{2}:\d{2}$/.test(String(raw.reviewReminderTime)) ? String(raw.reviewReminderTime) : ""),
+    anpd: normalizeAnpd(raw.anpd)
   };
 }
 
@@ -452,7 +467,13 @@ function listenToStudies() {
 // continuam no app; o backup diário guarda a cópia anterior por 30 dias.
 function resetStudies() {
   const reminder = studiesState.reviewReminderTime;
+  // A matriz da preparação ANPD (módulos, assuntos, pesos e ajustes) fica: só o
+  // histórico ligado a ela (tarefas, plano e registros) é apagado com o resto.
+  const anpd = studiesState.anpd;
   studiesState = { ...defaultStudiesState(), reviewReminderTime: reminder };
+  if (anpd) {
+    studiesState.anpd = { ...anpd, plan: {}, log: [] };
+  }
   studyLibState = defaultStudyLibState();
   saveStudies();
   saveStudyLib();

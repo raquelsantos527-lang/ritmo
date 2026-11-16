@@ -1307,8 +1307,9 @@ test("Estudos · Hoje: começar tema da prova, registrar questões, reta final e
     s.addEditalPack(pack.id);
     s.studyLibState.exams.find((e) => e.editalId === pack.id).date = iso(10); // reta final
     doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("today"); // o Hoje anterior fica em Estudos › Anteriores
     const panel = doc.querySelector("#studiesPanelToday");
-    assert.ok(!panel.classList.contains("hidden"), "Estudos abre em Hoje");
+    assert.ok(!panel.classList.contains("hidden"), "Hoje anterior abre em Anteriores");
     assert.ok(panel.textContent.includes("Próximos temas · Transpetro"));
     assert.ok(panel.textContent.includes("Reta final"));
 
@@ -1553,6 +1554,7 @@ test("Recomeçar Estudos do zero: confirma duas vezes e apaga assuntos, julgados
     s.studyLibState.jurisprudence.push({ id: "j", reference: "Súmula 1", thesis: "x", keywords: [] });
     s.saveStudies();
     doc.querySelector('.nav-item[data-view="studies"]').click();
+    s.setStudiesTab("today");
 
     // Errar a palavra não apaga nada.
     app.window.confirm = () => true;
@@ -1981,7 +1983,7 @@ test("Cronograma no Hoje: os blocos do dia aparecem no Estudo de hoje e marcar l
 
     // "Revisões do dia" conta sozinho quando as revisões de hoje foram feitas.
     const rv = { kind: "review", taskId: "", title: "Revisões do dia" };
-    s.studiesState.reviewTopics.push({ id: "rt1", title: "X", subject: "", reviews: [{ stage: "R1", dayOffset: 1, dueDate: iso, done: true, completedAt: Date.now() }] });
+    s.studiesState.reviewTopics.push({ id: "rt1", title: "X", subject: "", reviews: [{ stage: "R1", dayOffset: 1, dueDate: iso, done: true, completedAt: app.window.Date.now() }] });
     assert.equal(s.scheduleBlockDone(rv, iso, 99), true);
     s.studiesState.reviewTopics[0].reviews.push({ stage: "R7", dayOffset: 7, dueDate: iso, done: false, completedAt: null });
     assert.equal(s.scheduleBlockDone(rv, iso, 99), false);

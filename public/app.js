@@ -423,7 +423,8 @@ function defaultStudiesState() {
     reviewTopics: [],
     studyPlans: [],
     schedule: null,
-    reviewReminderTime: "08:00"
+    reviewReminderTime: "08:00",
+    anpd: normalizeAnpd(null)
   };
 }
 
@@ -491,6 +492,19 @@ function normalizeStudies(raw) {
       kind: t && t.kind === "juris" ? "juris" : "",
       jurisId: String((t && t.jurisId) || "").slice(0, 80),
       notes: String((t && t.notes) || "").slice(0, 3000),
+      // Assunto da matriz de preparação ANPD a que esta atividade pertence
+      // (03-estudos-trilhas-dados.js) e as recuperações ativas registradas
+      // nele: { date, total, correct, note }.
+      anpdSubject: String((t && t.anpdSubject) || "").slice(0, 60),
+      recalls: (Array.isArray(t && t.recalls) ? t.recalls : []).map((q) => {
+        const total = Math.max(0, Math.round(Number(q && q.total) || 0));
+        return {
+          date: /^\d{4}-\d{2}-\d{2}$/.test(String((q && q.date) || "")) ? q.date : today(),
+          total,
+          correct: Math.min(total, Math.max(0, Math.round(Number(q && q.correct) || 0))),
+          note: String((q && q.note) || "").slice(0, 400)
+        };
+      }).filter((q) => q.total > 0).slice(-200),
       // Erros que o recomeço das revisões apagaria (julgado "não lembrei"):
       // { date, tag, note }, para o caderno de erros.
       errors: (Array.isArray(t && t.errors) ? t.errors : []).map((e) => ({
@@ -537,7 +551,8 @@ function normalizeStudies(raw) {
     // Horário do aviso diário das revisões ("" = desligado). Contas antigas,
     // sem o campo, começam com 08:00.
     reviewReminderTime: raw.reviewReminderTime === undefined ? "08:00"
-      : (/^\d{2}:\d{2}$/.test(String(raw.reviewReminderTime)) ? String(raw.reviewReminderTime) : "")
+      : (/^\d{2}:\d{2}$/.test(String(raw.reviewReminderTime)) ? String(raw.reviewReminderTime) : ""),
+    anpd: normalizeAnpd(raw.anpd)
   };
 }
 
@@ -722,10 +737,274 @@ function listenToStudies() {
 // continuam no app; o backup diário guarda a cópia anterior por 30 dias.
 function resetStudies() {
   const reminder = studiesState.reviewReminderTime;
+  // A matriz da preparação ANPD (módulos, assuntos, pesos e ajustes) fica: só o
+  // histórico ligado a ela (tarefas, plano e registros) é apagado com o resto.
+  const anpd = studiesState.anpd;
   studiesState = { ...defaultStudiesState(), reviewReminderTime: reminder };
+  if (anpd) {
+    studiesState.anpd = { ...anpd, plan: {}, log: [] };
+  }
   studyLibState = defaultStudyLibState();
   saveStudies();
   saveStudyLib();
+}
+// ==================== Estudos · Preparação ANPD · Dados ====================
+// Plataforma de preparação para o concurso da ANPD: três trilhas independentes
+// (Proteção de Dados e Direito Digital; Regulação, Administração e Direito
+// Público; Conhecimentos Gerais) num cronograma único. Tudo fica em
+// studiesState.anpd (mesmo documento de Estudos, então autenticação, nuvem,
+// sincronização e backups continuam os mesmos). Os assuntos da matriz viram
+// tarefas de Estudos (task.anpdSubject = id do assunto) só quando a pessoa começa a estudar,
+// e é nelas que ficam as etapas, as questões, as recuperações ativas e as
+// revisões espaçadas já existentes — nada é duplicado.
+//
+// ATENÇÃO À ORDEM DE CARREGAMENTO: normalizeStudies() roda ao carregar, antes
+// dos arquivos seguintes. Este arquivo só pode usar funções (que sobem para o
+// topo), nunca constantes declaradas em arquivos posteriores.
+
+function anpdTrackDefs() {
+  return [
+    { id: "t1", name: "Proteção de Dados e Direito Digital", short: "Proteção de Dados" },
+    { id: "t2", name: "Regulação, Administração e Direito Público", short: "Regulação e Administração" },
+    { id: "t3", name: "Conhecimentos Gerais e Complementares", short: "Conhecimentos Gerais" }
+  ];
+}
+function anpdDefaultConfig() {
+  return {
+    // % do tempo diário de cada trilha (cronograma) e % de cada trilha no indicador geral.
+    timeShare: { t1: 60, t2: 30, t3: 10 },
+    readyWeight: { t1: 60, t2: 30, t3: 10 },
+    // Minutos disponíveis por dia da semana (0 = domingo).
+    minutesByWeekday: [60, 180, 180, 180, 180, 180, 180],
+    // Teto do tempo do dia reservado às revisões (sobe para o dobro se houver muitas atrasadas).
+    reviewCapPct: 30,
+    // Para o domínio de uma trilha valer: % mínima de assuntos (por peso) e nº mínimo de assuntos com dados.
+    minCoveragePct: 25,
+    minSubjects: 5
+  };
+}
+
+function anpdStatuses() { return ["confirmado", "previsto", "complementar"]; }
+function anpdPriorities() { return ["alta", "media", "baixa"]; }
+
+function normalizeAnpd(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const str = (v, max) => String(v == null ? "" : v).slice(0, max);
+  const num = (v, min, max, dflt) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : dflt; };
+  const iso = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "");
+  const dflt = anpdDefaultConfig();
+  const trackIds = anpdTrackDefs().map((t) => t.id);
+  const pct = (src, fallback) => {
+    const out = {};
+    trackIds.forEach((id) => { out[id] = num(src && src[id], 0, 100, fallback[id]); });
+    return out;
+  };
+  const tracks = anpdTrackDefs().map((t) => {
+    const saved = (Array.isArray(r.tracks) ? r.tracks : []).find((x) => x && x.id === t.id);
+    return { id: t.id, name: str(saved && saved.name, 80).trim() || t.name, short: str(saved && saved.short, 40).trim() || t.short };
+  });
+  const modules = (Array.isArray(r.modules) ? r.modules : []).map((m, i) => ({
+    id: str(m && m.id, 60) || makeId(),
+    track: trackIds.includes(m && m.track) ? m.track : "t1",
+    name: str(m && m.name, 120).trim(),
+    discipline: str(m && m.discipline, 80).trim(),
+    weight: num(m && m.weight, 1, 5, 3),
+    order: Number.isFinite(Number(m && m.order)) ? Number(m.order) : i,
+    active: !(m && m.active === false)
+  })).filter((m) => m.name);
+  const moduleIds = new Set(modules.map((m) => m.id));
+  const subjects = (Array.isArray(r.subjects) ? r.subjects : []).map((s, i) => ({
+    id: str(s && s.id, 60) || makeId(),
+    module: str(s && s.module, 60),
+    title: str(s && s.title, 200).trim(),
+    // Referência normativa e alterações registradas (nada é preenchido por inferência).
+    ref: str(s && s.ref, 300).trim(),
+    norm: (Array.isArray(s && s.norm) ? s.norm : []).map((n) => ({ date: iso(n && n.date) || today(), note: str(n && n.note, 400).trim() })).filter((n) => n.note).slice(-30),
+    status: anpdStatuses().includes(s && s.status) ? s.status : "previsto",
+    priority: anpdPriorities().includes(s && s.priority) ? s.priority : "media",
+    difficulty: Math.round(num(s && s.difficulty, 1, 3, 2)),
+    minutes: Math.round(num(s && s.minutes, 0, 240, 0)),
+    // Frequência de cobrança: questões em provas anteriores. Só vale se a pessoa preencher.
+    freq: s && s.freq !== undefined && s.freq !== null && s.freq !== "" && Number.isFinite(Number(s.freq)) ? Math.max(0, Math.round(Number(s.freq))) : null,
+    order: Number.isFinite(Number(s && s.order)) ? Number(s.order) : i,
+    active: !(s && s.active === false)
+  })).filter((s) => s.title && moduleIds.has(s.module));
+  // Plano de cada dia: { "aaaa-mm-dd": { items: [...], minutes, createdAt } }
+  const plan = {};
+  const keepFrom = addDaysIso(today(), -150);
+  Object.entries(r.plan && typeof r.plan === "object" ? r.plan : {}).forEach(([day, p]) => {
+    if (!iso(day) || day < keepFrom || !p || !Array.isArray(p.items)) return;
+    const items = p.items.map((it) => ({
+      id: str(it && it.id, 120),
+      kind: ["estudo", "recuperacao", "questoes", "revisao"].includes(it && it.kind) ? it.kind : "estudo",
+      track: trackIds.includes(it && it.track) ? it.track : "t1",
+      module: str(it && it.module, 60),
+      subject: str(it && it.subject, 60),
+      title: str(it && it.title, 200),
+      stage: str(it && it.stage, 20),
+      reason: str(it && it.reason, 160),
+      minutes: Math.round(num(it && it.minutes, 0, 480, 15)),
+      topicId: str(it && it.topicId, 80),
+      reviewIdx: Math.round(num(it && it.reviewIdx, 0, 20, 0)),
+      done: Boolean(it && it.done),
+      doneAt: iso(it && it.doneAt),
+      perf: it && it.perf && Number(it.perf.total) > 0 ? { total: Math.round(Number(it.perf.total)), correct: Math.min(Math.round(Number(it.perf.total)), Math.max(0, Math.round(Number(it.perf.correct) || 0))) } : null,
+      pinned: Boolean(it && it.pinned)
+    })).filter((it) => it.id);
+    plan[day] = { minutes: Math.round(num(p.minutes, 0, 1440, 0)), createdAt: Number(p.createdAt) || Date.now(), items };
+  });
+  // Estudo feito fora do plano (registro avulso de desempenho): { date, subject, track, minutes, kind }.
+  const log = (Array.isArray(r.log) ? r.log : []).map((l) => ({
+    id: str(l && l.id, 60) || makeId(),
+    date: iso(l && l.date) || today(),
+    track: trackIds.includes(l && l.track) ? l.track : "t1",
+    subject: str(l && l.subject, 60),
+    kind: str(l && l.kind, 20),
+    minutes: Math.round(num(l && l.minutes, 0, 480, 0))
+  })).filter((l) => l.date >= keepFrom).slice(-500);
+  return {
+    v: 1,
+    seed: Math.round(num(r.seed, 0, 1000, 0)),
+    // ids da matriz inicial que a pessoa excluiu: uma atualização da matriz não os traz de volta.
+    removed: (Array.isArray(r.removed) ? r.removed : []).map((x) => str(x, 60)).filter(Boolean).slice(0, 600),
+    tracks,
+    config: {
+      timeShare: pct(r.config && r.config.timeShare, dflt.timeShare),
+      readyWeight: pct(r.config && r.config.readyWeight, dflt.readyWeight),
+      minutesByWeekday: Array.from({ length: 7 }, (_, d) => Math.round(num(r.config && Array.isArray(r.config.minutesByWeekday) ? r.config.minutesByWeekday[d] : undefined, 0, 720, dflt.minutesByWeekday[d]))),
+      reviewCapPct: Math.round(num(r.config && r.config.reviewCapPct, 5, 70, dflt.reviewCapPct)),
+      minCoveragePct: Math.round(num(r.config && r.config.minCoveragePct, 5, 100, dflt.minCoveragePct)),
+      minSubjects: Math.round(num(r.config && r.config.minSubjects, 1, 50, dflt.minSubjects))
+    },
+    modules,
+    subjects,
+    plan,
+    log
+  };
+}
+
+// ---- Matriz inicial (preliminar, a confirmar pelo edital) ----
+// Cada módulo: [id curto, nome, disciplina, referência comum, [assuntos]].
+// Um assunto é um texto, ou [texto, referência] quando a referência é só dele.
+// Só entram referências que a própria usuária citou ou dispositivos básicos e
+// conhecidos da LGPD; normas da ANPD ficam SEM referência (a conferir): nada
+// de resolução, número ou artigo inventado.
+function anpdSeedMatrix() {
+  const LGPD = "Lei nº 13.709/2018 (LGPD)";
+  return [
+    { track: "t1", modules: [
+      ["m1", "Fundamentos da LGPD", "Proteção de Dados", LGPD, [
+        ["Lei nº 13.709/2018: estrutura e fundamentos", LGPD + ", arts. 1º e 2º"], ["Conceitos fundamentais", LGPD + ", art. 5º"],
+        ["Princípios", LGPD + ", art. 6º"], ["Âmbito de aplicação", LGPD + ", arts. 3º e 4º"],
+        ["Bases legais", LGPD + ", art. 7º"], ["Direitos dos titulares", LGPD + ", arts. 17 a 22"]] ],
+      ["m2", "Tratamento de dados pessoais", "Proteção de Dados", LGPD, [
+        ["Hipóteses legais de tratamento", LGPD + ", arts. 7º e 11"], ["Consentimento", LGPD + ", art. 8º"],
+        ["Legítimo interesse", LGPD + ", art. 10"], ["Dados pessoais sensíveis", LGPD + ", arts. 11 a 13"],
+        ["Dados de crianças e adolescentes", LGPD + ", art. 14"], ["Tratamento pelo Poder Público", LGPD + ", arts. 23 a 32"],
+        ["Término do tratamento", LGPD + ", arts. 15 e 16"]] ],
+      ["m3", "Agentes de tratamento e responsabilidade", "Proteção de Dados", LGPD, [
+        "Controlador", "Operador", "Encarregado", ["Responsabilidade civil", LGPD + ", arts. 42 a 45"],
+        ["Reparação de danos", LGPD + ", arts. 42 a 45"], ["Governança e boas práticas", LGPD + ", arts. 50 e 51"]] ],
+      ["m4", "Regulamentação da ANPD", "Proteção de Dados", "", [
+        "Estrutura e competências da ANPD", "Poder normativo da ANPD", "Fiscalização", "Processo administrativo sancionador",
+        "Regulamentação sobre incidentes de segurança", "Regulamentação sobre transferência internacional",
+        "Regulamentação sobre o encarregado", "Regulamentos e guias orientativos", "Dosimetria e aplicação de sanções"] ],
+      ["m5", "ECA Digital", "Direito Digital", "Lei nº 15.211/2025 (ECA Digital)", [
+        "Lei nº 15.211/2025: visão geral", "Proteção de crianças e adolescentes no ambiente digital", "Deveres dos fornecedores",
+        "Verificação de idade", "Supervisão parental", "Proteção de dados de crianças e adolescentes",
+        "Responsabilidade das plataformas", "Fiscalização e regulamentação do ECA Digital", "Relação entre ECA Digital, LGPD e ECA"] ],
+      ["m6", "Segurança da informação e governança", "Segurança da Informação", "", [
+        "Segurança da informação", ["Incidentes de segurança", LGPD + ", art. 48"], "Relatório de impacto à proteção de dados",
+        "Gestão de riscos", "Governança de dados", "Privacidade desde a concepção", ["Transferência internacional de dados", LGPD + ", arts. 33 a 36"],
+        "Segurança cibernética"] ],
+      ["m7", "Direito Digital e novas tecnologias", "Direito Digital", "", [
+        ["Marco Civil da Internet", "Lei nº 12.965/2014 (Marco Civil da Internet)"], "Direitos digitais", "Responsabilidade das plataformas",
+        "Inteligência Artificial", ["Decisões automatizadas", LGPD + ", art. 20"], "Vieses algorítmicos", "Governança de IA",
+        "Proteção de dados na economia digital"] ]
+    ] },
+    { track: "t2", modules: [
+      ["m1", "Teoria da Regulação", "Regulação", "", [
+        "Conceito de regulação", "Estado regulador", "Falhas de mercado", "Assimetria informacional", "Externalidades",
+        "Captura regulatória", "Regulação econômica e social", "Poder normativo"] ],
+      ["m2", "Agências Reguladoras", "Regulação", "Lei nº 13.848/2019", [
+        "Regime jurídico das agências", "Autonomia e independência", "Competências", "Poder normativo das agências",
+        "Poder fiscalizatório", "Processo decisório", ["Lei nº 13.848/2019", "Lei nº 13.848/2019"],
+        ["Lei nº 10.871/2004 (atribuições e carreira, quando pertinente)", "Lei nº 10.871/2004"]] ],
+      ["m3", "Direito Administrativo", "Direito Administrativo", "", [
+        "Organização administrativa", "Administração direta e indireta", "Atos administrativos", "Poderes administrativos",
+        "Poder de polícia", "Serviços públicos", "Responsabilidade civil do Estado", "Controle da Administração Pública"] ],
+      ["m4", "Processo Administrativo", "Direito Administrativo", "Lei nº 9.784/1999", [
+        ["Lei nº 9.784/1999", "Lei nº 9.784/1999"], "Princípios do processo administrativo", "Competência", "Instrução processual",
+        "Decisão administrativa", "Recursos administrativos", "Anulação e revogação", "Contraditório e ampla defesa"] ],
+      ["m5", "Direito Administrativo Sancionador", "Direito Administrativo", "", [
+        "Princípios do direito sancionador", "Tipicidade", "Culpabilidade", "Proporcionalidade", "Dosimetria",
+        "Sanções administrativas", "Processo sancionador", "Prescrição", "Segurança jurídica"] ],
+      ["m6", "Direito Constitucional", "Direito Constitucional", "", [
+        "Direitos e garantias fundamentais", "Privacidade e intimidade", ["Proteção de dados pessoais como direito fundamental", "CF/1988, art. 5º, LXXIX (EC 115/2022)"],
+        ["Art. 5º da Constituição Federal", "CF/1988, art. 5º"], ["Art. 21, XXVI, e art. 22, XXX, da Constituição", "CF/1988, art. 21, XXVI, e art. 22, XXX"],
+        "Competências legislativas", "Administração Pública", "Direitos fundamentais na sociedade digital"] ],
+      ["m7", "Transparência e Administração Pública", "Direito Administrativo", "", [
+        ["Lei de Acesso à Informação", "Lei nº 12.527/2011 (LAI)"], "Transparência pública", "Sigilo", "Relação entre LAI e LGPD",
+        "Ética pública", "Integridade", "Governança pública", ["Lei nº 8.112/1990, conforme pertinência ao edital", "Lei nº 8.112/1990"]] ],
+      ["m8", "Legislação institucional da ANPD", "Regulação", "Lei nº 15.352/2026", [
+        "Natureza jurídica da ANPD", "Estrutura institucional", "Competências da ANPD", "Autonomia",
+        "Organização e funcionamento", "Regime jurídico da Agência"] ]
+    ] },
+    { track: "t3", modules: [
+      ["m1", "Língua Portuguesa", "Língua Portuguesa", "", [
+        "Interpretação de textos", "Gramática", "Sintaxe", "Concordância", "Regência", "Pontuação", "Coesão e coerência"] ],
+      ["m2", "Redação Oficial", "Língua Portuguesa", "", [
+        "Comunicação oficial", "Documentos administrativos", "Padrão ofício", "Clareza, objetividade e impessoalidade"] ],
+      ["m3", "Ética e Integridade", "Ética", "", [
+        "Ética no serviço público", "Conduta do servidor", "Conflito de interesses", "Integridade pública", "Responsabilidade funcional"] ],
+      ["m4", "Administração Pública e Políticas Públicas", "Administração Pública", "", [
+        "Modelos de Administração Pública", "Governança", "Planejamento", "Ciclo de políticas públicas", "Avaliação de políticas públicas"] ],
+      ["m5", "Economia da Regulação", "Economia", "", [
+        "Microeconomia básica", "Oferta e demanda", "Monopólios", "Concorrência", "Externalidades", "Assimetria informacional", "Falhas de mercado"] ],
+      ["m6", "Tecnologia e Dados", "Tecnologia da Informação", "", [
+        "Fundamentos de tecnologia da informação", "Banco de dados", "Computação em nuvem", "Conceitos de redes", "Segurança digital",
+        "Análise de dados", "Estatística básica"] ],
+      ["m7", "Inglês Instrumental", "Língua Inglesa", "", [
+        "Interpretação de textos em inglês", "Vocabulário técnico", "Textos sobre tecnologia, privacidade e regulação"] ]
+    ] }
+  ];
+}
+function anpdSeedVersion() { return 1; }
+
+// Acrescenta à matriz o que falta da matriz inicial (por id estável), sem mexer
+// no que a pessoa editou e sem trazer de volta o que ela excluiu. Devolve true
+// se mudou algo (para salvar).
+function anpdEnsureSeed() {
+  let a = studiesState.anpd;
+  let changed = false;
+  if (!a) { a = studiesState.anpd = normalizeAnpd(null); changed = true; }
+  const removed = new Set(a.removed);
+  const modIds = new Set(a.modules.map((m) => m.id));
+  const subIds = new Set(a.subjects.map((s) => s.id));
+  anpdSeedMatrix().forEach((t) => {
+    t.modules.forEach(([short, name, discipline, ref, subjects], mi) => {
+      const mid = `${t.track}.${short}`;
+      if (!modIds.has(mid) && !removed.has(mid)) {
+        a.modules.push({ id: mid, track: t.track, name, discipline, weight: 3, order: mi, active: true });
+        modIds.add(mid);
+        changed = true;
+      }
+      if (!modIds.has(mid)) return;
+      subjects.forEach((entry, si) => {
+        const sid = `${mid}.s${si + 1}`;
+        if (subIds.has(sid) || removed.has(sid)) return;
+        const [title, own] = Array.isArray(entry) ? entry : [entry, ""];
+        a.subjects.push({
+          id: sid, module: mid, title, ref: own || ref || "", norm: [], status: "previsto", priority: "media",
+          difficulty: 2, minutes: 0, freq: null, order: si, active: true
+        });
+        subIds.add(sid);
+        changed = true;
+      });
+    });
+  });
+  if (a.seed !== anpdSeedVersion()) { a.seed = anpdSeedVersion(); changed = true; }
+  return changed;
 }
 /* ============================= SENHAS (cofre) ============================= */
 // Criptografia de ponta a ponta. Cada senha é cifrada NESTE aparelho com uma
@@ -4553,11 +4832,14 @@ function buildExamReminders(now) {
 }
 
 // ==================== Estudos · Tela ====================
-// Cinco abas: Hoje (estudar), Cronograma (3 h por dia, 16-estudos-cronograma.js), Atividades (organizar assuntos e julgados),
-// Provas (provas, progresso por matéria e editais) e Caderno (consultar teses,
-// erros e notas soltas). Os nomes antigos das abas ainda funcionam em
-// setStudiesTab (atalhos do ícone, botões antigos).
-let studiesTab = "today";
+// Preparação para a ANPD (16-estudos-trilhas-*.js): Painel geral, três trilhas,
+// Mapas de Domínio e Revisões e Desempenho. As cinco abas anteriores seguem
+// disponíveis em "Anteriores": Hoje (estudar), Cronograma (3 h por dia,
+// 16-estudos-cronograma.js), Atividades (organizar assuntos e julgados), Provas
+// (provas, progresso por matéria e editais) e Caderno (consultar teses, erros e
+// notas soltas). Os nomes antigos das abas ainda funcionam em setStudiesTab
+// (atalhos do ícone, botões antigos).
+let studiesTab = "panel";
 let examsSub = "exams";
 let notebookSub = "theses";
 const actFilters = { kind: "", phase: "", exam: "" };
@@ -4569,6 +4851,9 @@ const STUDIES_TAB_ALIASES = {
 
 
 function studiesCountBadge() {
+  // Com o plano de hoje da preparação ANPD, o contador mostra o que falta fazer hoje.
+  const plan = studiesState.anpd && studiesState.anpd.plan[today()];
+  if (plan) return plan.items.filter((it) => !it.done).length;
   return studiesState.tasks.filter((t) => !t.done).length;
 }
 
@@ -4599,7 +4884,16 @@ function renderStudies() {
   if (currentView !== "studies") return;
   updateStudiesNavCount();
   updateReviewTabBadge();
-  $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === studiesTab));
+  const legacy = ["today", "schedule", "activities", "exams", "notebook"].includes(studiesTab);
+  const mainTab = legacy ? "legacy" : studiesTab;
+  $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === mainTab));
+  $("#studiesLegacyTabs")?.classList.toggle("hidden", !legacy);
+  $$("#studiesLegacyTabs [data-studies-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.studiesTab === studiesTab)));
+  $("#studiesPanelAnpd")?.classList.toggle("hidden", legacy);
+  if (!legacy) {
+    ["Today", "Schedule", "Activities", "Exams", "Notebook"].forEach((n) => $("#studiesPanel" + n)?.classList.add("hidden"));
+    return renderAnpd();
+  }
   $("#studiesPanelToday")?.classList.toggle("hidden", studiesTab !== "today");
   $("#studiesPanelSchedule")?.classList.toggle("hidden", studiesTab !== "schedule");
   $("#studiesPanelActivities")?.classList.toggle("hidden", studiesTab !== "activities");
@@ -4931,17 +5225,19 @@ function addQuickStudyTask() {
 function setStudiesTab(tab, sub) {
   const alias = STUDIES_TAB_ALIASES[tab];
   if (alias) { tab = alias[0]; sub = sub || alias[1]; }
-  studiesTab = ["today", "schedule", "activities", "exams", "notebook"].includes(tab) ? tab : "today";
+  const legacyTabs = ["today", "schedule", "activities", "exams", "notebook"];
+  const known = ["panel", "t1", "t2", "t3", "maps", "anpdrev", ...legacyTabs];
+  studiesTab = tab === "legacy" ? (legacyTabs.includes(studiesTab) ? studiesTab : "today") : known.includes(tab) ? tab : "panel";
   if (sub && studiesTab === "exams") examsSub = sub;
   if (sub && studiesTab === "notebook") notebookSub = sub;
   renderStudies();
 }
 
 function initStudiesScreen() {
-  $("#studiesTabs")?.addEventListener("click", (e) => {
+  ["#studiesTabs", "#studiesLegacyTabs"].forEach((sel) => $(sel)?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-studies-tab]");
     if (btn) setStudiesTab(btn.dataset.studiesTab);
-  });
+  }));
   $("#examsSubtabs")?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-exams-sub]");
     if (btn) { examsSub = btn.dataset.examsSub; renderExamsTab(); }
@@ -8839,6 +9135,1305 @@ function initStudyTrail() {
   $("#studyCompleteClose")?.addEventListener("click", closeStudyCompleteModal);
   $("#studyCompleteBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudyCompleteModal(); });
 }
+// ==================== Estudos · Preparação ANPD · Domínio ====================
+// Mapas de Domínio (um por trilha) e indicador geral de preparação. Tudo é
+// calculado a partir do que foi de fato registrado — questões, recuperações
+// ativas e revisões de cada assunto —, nunca de valores de exemplo. Assunto sem
+// histórico suficiente fica sem percentual.
+//
+// Domínio de um assunto = média ponderada dos componentes que têm dados:
+//   Questões e aplicação prática ........ 40%  acerto nas questões (mín. 5 questões)
+//   Recuperação ativa ................... 25%  acerto nas recuperações (mín. 5 itens)
+//   Desempenho nas revisões ............. 25%  "como foi" das revisões (bem 100, mais ou menos 60, fui mal 20)
+//   Retenção ao longo do tempo .......... 10%  desempenho nas revisões de 7 dias ou mais, reduzido
+//                                              por revisão atrasada ou por muito tempo sem revisar
+// Registros mais novos pesam mais (meia-vida de 90 dias). Só há domínio com 2 ou
+// mais componentes com dados; os pesos dos que faltam são redistribuídos entre
+// os que existem (e o assunto mostra de quantos componentes veio).
+const ANPD_COMP_WEIGHTS = { q: 40, r: 25, v: 25, t: 10 };
+const ANPD_COMP_NAMES = { q: "Questões e aplicação prática", r: "Recuperação ativa", v: "Desempenho nas revisões", t: "Retenção ao longo do tempo" };
+const ANPD_GRADE_SCORE = { bem: 100, medio: 60, mal: 20 };
+const ANPD_MIN_ITEMS = 5;
+const ANPD_HALF_LIFE_DAYS = 90;
+const ANPD_PRIORITY_WEIGHT = { alta: 3, media: 2, baixa: 1 };
+
+function anpdCfg() { return studiesState.anpd.config; }
+
+// Fotografia dos dados usados nos cálculos (evita procurar tarefa por tarefa).
+function anpdCtx() {
+  const a = studiesState.anpd;
+  const tasks = new Map();
+  studiesState.tasks.forEach((t) => { if (t.anpdSubject) tasks.set(t.anpdSubject, t); });
+  const topics = new Map(studiesState.reviewTopics.map((t) => [t.id, t]));
+  const touch = new Map();
+  Object.entries(a.plan).forEach(([day, p]) => p.items.forEach((it) => {
+    if (!it.done || !it.subject) return;
+    const d = it.doneAt || day;
+    if (!touch.get(it.subject) || touch.get(it.subject) < d) touch.set(it.subject, d);
+  }));
+  return { a, tasks, topics, touch, mods: new Map(a.modules.map((m) => [m.id, m])), now: today() };
+}
+
+function anpdDayDiff(fromIso, toIso) {
+  return Math.round((dateOfIsoSafe(toIso) - dateOfIsoSafe(fromIso)) / 86400000);
+}
+function anpdLocalDate(value) {
+  if (!value) return "";
+  const s = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(value);
+  return isNaN(d) ? "" : toIsoDate(d);
+}
+function anpdRecency(date, asOf) {
+  return Math.pow(0.5, Math.max(0, anpdDayDiff(date, asOf)) / ANPD_HALF_LIFE_DAYS);
+}
+// Acerto (0–100) de registros { date, total, correct } até `asOf`, com os mais novos pesando mais.
+function anpdRecordsScore(records, asOf) {
+  let n = 0, wt = 0, wc = 0, last = "";
+  (records || []).forEach((q) => {
+    if (!q.date || q.date > asOf) return;
+    const w = anpdRecency(q.date, asOf);
+    n += q.total; wt += w * q.total; wc += w * q.correct;
+    if (q.date > last) last = q.date;
+  });
+  return { n, score: n >= ANPD_MIN_ITEMS && wt > 0 ? (wc / wt) * 100 : null, last };
+}
+function anpdReviewScore(review) {
+  if (review.grade && ANPD_GRADE_SCORE[review.grade] !== undefined) return ANPD_GRADE_SCORE[review.grade];
+  const m = String(review.score || "").match(/^(\d+)\s*\/\s*(\d+)$/);
+  return m && Number(m[2]) > 0 ? (Number(m[1]) / Number(m[2])) * 100 : null;
+}
+
+// Desempenho de um assunto em uma data. Sem tarefa ligada, não há histórico.
+function anpdSubjectMetrics(sub, asOf, ctx) {
+  asOf = asOf || ctx.now;
+  const task = ctx.tasks.get(sub.id) || null;
+  const topic = task && task.reviewTopicId ? ctx.topics.get(task.reviewTopicId) || null : null;
+  const out = { task, topic, comps: { q: null, r: null, v: null, t: null }, domain: null, parts: 0, nQ: 0, accQ: null, nR: 0, last: "", trendDelta: null };
+  if (!task) return out;
+  const q = anpdRecordsScore(task.questions, asOf);
+  const r = anpdRecordsScore(task.recalls, asOf);
+  out.nQ = q.n; out.accQ = q.score; out.nR = r.n;
+  out.comps.q = q.score;
+  out.comps.r = r.score;
+  let last = q.last > r.last ? q.last : r.last;
+  // Revisões feitas até a data.
+  const done = (topic ? topic.reviews : []).map((rv) => ({ rv, at: rv.done ? anpdLocalDate(rv.completedAt) : "" }))
+    .filter((x) => x.rv.done && x.at && x.at <= asOf);
+  const scored = done.map((x) => ({ ...x, s: anpdReviewScore(x.rv), w: anpdRecency(x.at, asOf) })).filter((x) => x.s !== null);
+  if (scored.length) {
+    const sw = scored.reduce((t, x) => t + x.w, 0);
+    out.comps.v = scored.reduce((t, x) => t + x.s * x.w, 0) / sw;
+    const long = scored.filter((x) => Number(x.rv.dayOffset) >= 7);
+    if (long.length) {
+      const lw = long.reduce((t, x) => t + x.w, 0);
+      let ret = long.reduce((t, x) => t + x.s * x.w, 0) / lw;
+      // Revisão vencida e não feita (na data): o que foi aprendido está esquecendo.
+      const overdue = (topic.reviews).filter((rv) => rv.dueDate && rv.dueDate < asOf && !(rv.done && anpdLocalDate(rv.completedAt) <= asOf))
+        .map((rv) => anpdDayDiff(rv.dueDate, asOf));
+      const lastDone = done.reduce((m, x) => (x.at > m ? x.at : m), "");
+      if (overdue.length) ret *= Math.max(0.6, 1 - Math.max(...overdue) / 90);
+      else if (lastDone && !topic.reviews.some((rv) => !rv.done)) ret *= Math.max(0.7, 1 - Math.max(0, anpdDayDiff(lastDone, asOf) - 30) / 200);
+      out.comps.t = ret;
+    }
+    const lastRev = done.reduce((m, x) => (x.at > m ? x.at : m), "");
+    if (lastRev > last) last = lastRev;
+  }
+  const plan = ctx.touch.get(sub.id) || "";
+  if (plan && plan <= asOf && plan > last) last = plan;
+  out.last = last;
+  let wsum = 0, vsum = 0;
+  Object.keys(ANPD_COMP_WEIGHTS).forEach((k) => {
+    if (out.comps[k] === null) return;
+    out.parts++;
+    wsum += ANPD_COMP_WEIGHTS[k];
+    vsum += ANPD_COMP_WEIGHTS[k] * out.comps[k];
+  });
+  out.domain = out.parts >= 2 ? Math.round(vsum / wsum) : null;
+  // Tendência: acerto dos últimos 30 dias contra o período anterior (questões e recuperações juntas).
+  const pool = [...(task.questions || []), ...(task.recalls || [])].filter((x) => x.date <= asOf);
+  const cut = addDaysIso(asOf, -30);
+  const agg = (list) => list.reduce((t, x) => ({ n: t.n + x.total, c: t.c + x.correct }), { n: 0, c: 0 });
+  const recent = agg(pool.filter((x) => x.date > cut)), prior = agg(pool.filter((x) => x.date <= cut));
+  if (recent.n >= ANPD_MIN_ITEMS && prior.n >= ANPD_MIN_ITEMS) out.trendDelta = Math.round((recent.c / recent.n - prior.c / prior.n) * 100);
+  return out;
+}
+
+// Etapa em que o assunto está: o que falta fazer (ver 16-estudos-trilhas-plano.js).
+function anpdNextStep(task, topic) {
+  if (!task) return { kind: "estudo", stage: "conhecimento", label: "Não iniciado" };
+  const keys = ["conhecimento", "reconhecimento", "solidificacao"];
+  const stage = keys.find((k) => !studyStageDone(task, k));
+  if (stage === "conhecimento") return { kind: "estudo", stage, label: studyTaskStarted(task) ? "Em estudo" : "Não iniciado" };
+  if (stage === "reconhecimento") return { kind: "recuperacao", stage, label: "Falta a recuperação ativa" };
+  if (stage === "solidificacao") return { kind: "questoes", stage, label: "Faltam as questões" };
+  const pending = topic ? topic.reviews.find((r) => !r.done) : null;
+  if (pending) return { kind: "revisao", stage: "", label: pending.dueDate < today() ? `Revisão ${pending.stage} atrasada` : `Próxima revisão: ${pending.stage}` };
+  return { kind: "concluido", stage: "", label: "Etapas e revisões concluídas" };
+}
+
+function anpdSubjectWeight(sub) { return ANPD_PRIORITY_WEIGHT[sub.priority] || 2; }
+function anpdActiveModules(trackId, ctx) {
+  return ctx.a.modules.filter((m) => m.track === trackId && m.active).sort((x, y) => x.order - y.order);
+}
+function anpdModuleSubjects(moduleId, ctx) {
+  return ctx.a.subjects.filter((s) => s.module === moduleId && s.active).sort((x, y) => x.order - y.order);
+}
+
+// Relatório de uma trilha: módulos, assuntos, domínio e cobertura.
+function anpdTrackReport(trackId, asOf, ctx) {
+  ctx = ctx || anpdCtx();
+  asOf = asOf || ctx.now;
+  const cfg = ctx.a.config;
+  let wAll = 0, wData = 0, vsum = 0, nData = 0, nTotal = 0;
+  const modules = anpdActiveModules(trackId, ctx).map((module) => {
+    const subjects = anpdModuleSubjects(module.id, ctx).map((subject) => ({ subject, m: anpdSubjectMetrics(subject, asOf, ctx) }));
+    let mw = 0, mv = 0, mdata = 0;
+    subjects.forEach(({ subject, m }) => {
+      const w = anpdSubjectWeight(subject);
+      wAll += w * module.weight; nTotal++;
+      if (m.domain === null) return;
+      mdata++; mw += w; mv += w * m.domain;
+      wData += w * module.weight; vsum += w * module.weight * m.domain; nData++;
+    });
+    return { module, subjects, nData: mdata, nTotal: subjects.length, domain: mw ? Math.round(mv / mw) : null };
+  });
+  const coverage = wAll ? wData / wAll : 0;
+  const domain = wData ? Math.round(vsum / wData) : null;
+  const sufficient = domain !== null && nData >= cfg.minSubjects && coverage * 100 >= cfg.minCoveragePct;
+  return { trackId, modules, domain, coverage, nData, nTotal, sufficient };
+}
+
+// Indicador geral: só existe com dados suficientes nas três trilhas.
+function anpdOverall(asOf, ctx) {
+  ctx = ctx || anpdCtx();
+  const a = ctx.a;
+  const tracks = a.tracks.map((t) => ({ ...t, ...anpdTrackReport(t.id, asOf, ctx), weight: a.config.readyWeight[t.id] || 0 }));
+  const lacking = tracks.filter((t) => !t.sufficient);
+  const ready = lacking.length === 0 && tracks.some((t) => t.weight > 0);
+  const wsum = tracks.reduce((s, t) => s + t.weight, 0);
+  const value = ready && wsum ? Math.round(tracks.reduce((s, t) => s + t.weight * t.domain, 0) / wsum) : null;
+  const rated = tracks.filter((t) => t.domain !== null);
+  const strongest = rated.length > 1 ? rated.reduce((b, t) => (t.domain > b.domain ? t : b)) : null;
+  const weakest = rated.length > 1 ? rated.reduce((b, t) => (t.domain < b.domain ? t : b)) : null;
+  return { tracks, ready, value, lacking, strongest, weakest, gap: strongest && weakest ? strongest.domain - weakest.domain : 0 };
+}
+
+// Evolução: o mesmo cálculo refeito com os registros até 30 e 90 dias atrás.
+function anpdEvolution(ctx) {
+  ctx = ctx || anpdCtx();
+  const at = (days) => anpdOverall(addDaysIso(ctx.now, -days), ctx);
+  const now = anpdOverall(ctx.now, ctx), d30 = at(30), d90 = at(90);
+  const delta = (cur, past) => (cur !== null && past !== null ? cur - past : null);
+  const rows = now.tracks.map((t, i) => {
+    const p30 = d30.tracks[i], p90 = d90.tracks[i];
+    const ok = (p) => p.nData >= 3 && t.nData >= 3;
+    return { id: t.id, now: t.domain, d30: ok(p30) ? delta(t.domain, p30.domain) : null, d90: ok(p90) ? delta(t.domain, p90.domain) : null };
+  });
+  return { now, rows, overall30: delta(now.value, d30.value), overall90: delta(now.value, d90.value) };
+}
+
+// Assuntos que mais precisam de atenção (com dados): pouco domínio, revisão
+// atrasada, queda recente ou muito tempo sem revisar, ponderados pela prioridade.
+function anpdAttention(limit, ctx) {
+  ctx = ctx || anpdCtx();
+  const now = ctx.now;
+  const rows = [];
+  ctx.a.subjects.forEach((subject) => {
+    const module = ctx.mods.get(subject.module);
+    if (!subject.active || !module || !module.active) return;
+    const m = anpdSubjectMetrics(subject, now, ctx);
+    const overdue = m.topic ? m.topic.reviews.filter((r) => !r.done && r.dueDate && r.dueDate < now).length : 0;
+    if (m.domain === null && !overdue) return;
+    const stale = m.last ? Math.min(1, Math.max(0, anpdDayDiff(m.last, now) - 21) / 60) : 0;
+    const falling = m.trendDelta !== null && m.trendDelta <= -10 ? 1 : 0;
+    const low = m.domain === null ? 0.4 : 1 - m.domain / 100;
+    const score = (anpdSubjectWeight(subject) / 3) * (0.55 * low + 0.2 * Math.min(1, overdue / 2) + 0.15 * stale + 0.1 * falling);
+    const reasons = [];
+    if (m.domain !== null && m.domain < 70) reasons.push(`domínio ${m.domain}%`);
+    if (overdue) reasons.push(overdue === 1 ? "1 revisão atrasada" : `${overdue} revisões atrasadas`);
+    if (falling) reasons.push(`caindo (${m.trendDelta} pontos)`);
+    if (stale >= 0.5) reasons.push(`${anpdDayDiff(m.last, now)} dias sem estudar`);
+    if (!reasons.length) return;
+    rows.push({ subject, module, track: module.track, m, score, reasons });
+  });
+  return rows.sort((x, y) => y.score - x.score).slice(0, limit || 5);
+}
+// ==================== Estudos · Preparação ANPD · Cronograma integrado ====================
+// Um só cronograma diário para as três trilhas. O dia é montado assim:
+//  1. Tempo disponível do dia (por dia da semana, editável).
+//  2. Revisões vencidas entram primeiro, num espaço reservado (teto % do dia, e
+//     o dobro se houver muitas atrasadas) — revisão nunca conta como conteúdo novo.
+//  3. O tempo que sobra é repartido entre as trilhas pelos percentuais (60/30/10,
+//     editáveis); o tempo que a trilha já gastou com revisões sai da parte dela.
+//  4. Em cada trilha, as atividades candidatas são ordenadas por uma nota que
+//     equilibra importância, domínio atual, tempo sem estudar, desempenho em
+//     questões (e queda recente); há uma cota para manutenção do que já é dominado.
+//  5. Se sobrar tempo (trilha sem candidatos), ele é usado pelas melhores
+//     atividades das outras trilhas. A quantidade de atividades é o que couber.
+// O plano de hoje é gravado (não muda sozinho durante o dia nem duplica);
+// os dias seguintes são só previsão, recalculada a cada abertura.
+const ANPD_KIND_LABEL = { estudo: "Estudar", recuperacao: "Recuperação ativa", questoes: "Questões", revisao: "Revisão" };
+const ANPD_REVIEW_MINUTES = 15;
+const ANPD_MIN_BLOCK = 15;
+
+function anpdWeekdayOf(iso) { return dateOfIsoSafe(iso).getDay(); }
+function anpdMinutesOn(iso) { return anpdCfg().minutesByWeekday[anpdWeekdayOf(iso)] || 0; }
+function anpdModuleOf(id, ctx) { return ctx.mods.get(id) || null; }
+
+// Minutos de cada tipo de atividade de um assunto.
+function anpdItemMinutes(sub, module, kind, reinforce) {
+  if (kind === "revisao") return ANPD_REVIEW_MINUTES;
+  if (reinforce === "manutencao") return 15;
+  if (kind === "estudo") return sub.minutes || (module && module.track === "t3" ? 30 : ({ 1: 35, 2: 45, 3: 60 })[sub.difficulty] || 45);
+  if (kind === "recuperacao") return 20;
+  return sub.difficulty === 3 ? 30 : 25;
+}
+
+// Cria (ou acha) a tarefa de Estudos que guarda o histórico do assunto.
+function anpdEnsureTask(sub) {
+  let task = studiesState.tasks.find((t) => t.anpdSubject === sub.id);
+  if (task) return task;
+  const module = studiesState.anpd.modules.find((m) => m.id === sub.module);
+  // Tarefa antiga com o mesmo título e sem ligação: aproveita o histórico em vez de duplicar.
+  const key = normalizeSearchText(sub.title);
+  task = studiesState.tasks.find((t) => !t.anpdSubject && t.kind !== "juris" && normalizeSearchText(t.title) === key);
+  if (task) { task.anpdSubject = sub.id; return task; }
+  task = {
+    id: makeId(), title: sub.title, subject: ensureStudySubject((module && module.name) || "Preparação ANPD"),
+    date: "", done: false, createdAt: Date.now(), planId: "", examId: "", reviewTopicId: "", notes: "",
+    questions: [], recalls: [], anpdSubject: sub.id,
+    stages: {
+      conhecimento: [{ text: "Leitura da norma e do material (videoaula)", done: false }],
+      reconhecimento: [{ text: "Recuperação ativa: resumo de memória ou flashcards", done: false }],
+      solidificacao: [{ text: "Resolver questões", done: false }]
+    }
+  };
+  studiesState.tasks.push(task);
+  return task;
+}
+
+// ---- Nota de cada candidato ----
+function anpdPriorityNorm(p) { return p === "alta" ? 1 : p === "baixa" ? 0.3 : 0.6; }
+
+// Módulos em que o acerto dos últimos 30 dias caiu em relação ao período anterior.
+function anpdFallingModules(ctx) {
+  const falling = new Map();
+  const cut = addDaysIso(ctx.now, -30);
+  ctx.a.modules.forEach((module) => {
+    let rn = 0, rc = 0, pn = 0, pc = 0;
+    ctx.a.subjects.filter((s) => s.module === module.id).forEach((s) => {
+      const t = ctx.tasks.get(s.id);
+      if (!t) return;
+      [...(t.questions || []), ...(t.recalls || [])].forEach((x) => {
+        if (x.date > cut) { rn += x.total; rc += x.correct; } else { pn += x.total; pc += x.correct; }
+      });
+    });
+    if (rn >= 10 && pn >= 10) {
+      const delta = Math.round((rc / rn - pc / pn) * 100);
+      if (delta <= -8) falling.set(module.id, delta);
+    }
+  });
+  return falling;
+}
+
+// Candidatas de uma trilha para um dia (no máximo uma por assunto).
+function anpdCandidates(trackId, iso, ctx, extra) {
+  const { sim, taken, falling, maxFreq } = extra;
+  const order = [];
+  anpdActiveModules(trackId, ctx).forEach((module) => anpdModuleSubjects(module.id, ctx).forEach((s) => order.push({ s, module })));
+  const list = [];
+  order.forEach(({ s, module }, pos) => {
+    if (taken.has(s.id)) return;
+    const m = anpdSubjectMetrics(s, iso, ctx);
+    const simStep = sim && sim.stage.get(s.id);
+    const step = simStep || anpdNextStep(m.task, m.topic);
+    const last = sim && sim.touch.get(s.id) && sim.touch.get(s.id) > m.last ? sim.touch.get(s.id) : m.last;
+    const days = last ? anpdDayDiff(last, iso) : null;
+    // Tocado hoje: o próximo passo fica para outro dia (recuperar no dia seguinte espaça melhor).
+    if (last === iso) return;
+    const started = Boolean(m.task && studyTaskStarted(m.task)) || Boolean(simStep);
+    let kind = step.kind, stage = step.stage, reason = "", reinforce = "";
+    const dom = m.domain;
+    if (kind === "revisao" || kind === "concluido") {
+      // Etapas feitas: reforço só se o domínio pede ou se faz tempo; as revisões já vêm pela fila de revisões.
+      if (dom !== null && dom < 70) {
+        const q = m.comps.q, r = m.comps.r;
+        kind = q === null || r === null || q <= r ? "questoes" : "recuperacao";
+        reinforce = "reforco"; stage = "reforco";
+        reason = `Domínio de ${dom}%: reforçar com ${kind === "questoes" ? "questões" : "recuperação ativa"}`;
+      } else if (dom !== null && days !== null && days >= 30) {
+        kind = "recuperacao"; reinforce = "manutencao"; stage = "reforco";
+        reason = `Manutenção: domínio de ${dom}%, ${days} dias sem estudar`;
+      } else if (dom === null && started && m.task && studyTaskStarted(m.task) && !(simStep)) {
+        kind = "questoes"; reinforce = "reforco"; stage = "reforco";
+        reason = "Poucos dados: registre questões para medir o domínio";
+      } else return;
+    } else if (kind === "estudo") {
+      reason = started ? "Continuar o estudo do assunto" : "Assunto novo";
+    } else if (kind === "recuperacao") {
+      reason = "Recuperação ativa do que foi estudado";
+    } else if (kind === "questoes") {
+      reason = "Questões para consolidar";
+    }
+    const modFactor = 0.8 + 0.2 * (module.weight / 5);
+    let importance = anpdPriorityNorm(s.priority) * modFactor;
+    if (s.freq !== null && maxFreq > 0) importance = 0.7 * importance + 0.3 * (s.freq / maxFreq);
+    const need = dom !== null ? 1 - dom / 100 : started ? 0.6 : 0.7;
+    const stale = last ? Math.min(1, Math.max(0, days - 14) / 76) : started ? 0.5 : 0;
+    let perf = m.accQ !== null ? Math.max(0, (80 - m.accQ) / 80) : 0;
+    if (m.trendDelta !== null && m.trendDelta <= -10) perf = Math.min(1, perf + 0.3);
+    let score = 0.3 * importance + 0.3 * need + 0.2 * stale + 0.2 * Math.min(1, perf) + 0.05 * (1 - pos / Math.max(1, order.length));
+    if (falling.has(module.id) && started) { score += 0.15; if (!/queda/.test(reason)) reason += ` · desempenho do módulo em queda (${falling.get(module.id)} pontos)`; }
+    if (kind === "questoes" && m.accQ !== null && m.accQ < 60 && !reinforce) reason = `Acerto de ${Math.round(m.accQ)}% nas questões: consolidar`;
+    list.push({
+      subject: s, module, kind, stage, reinforce, reason, score,
+      minutes: anpdItemMinutes(s, module, kind, reinforce)
+    });
+  });
+  return list.sort((x, y) => y.score - x.score);
+}
+
+// Revisões vencidas das tarefas da matriz: só a próxima de cada assunto.
+function anpdDueReviews(iso, ctx, sim) {
+  const out = [];
+  ctx.a.subjects.forEach((s) => {
+    const module = ctx.mods.get(s.module);
+    if (!s.active || !module || !module.active) return;
+    const task = ctx.tasks.get(s.id);
+    const topic = task && task.reviewTopicId ? ctx.topics.get(task.reviewTopicId) : null;
+    if (!topic) return;
+    const idx = topic.reviews.findIndex((r) => !r.done);
+    const rv = idx >= 0 ? topic.reviews[idx] : null;
+    if (!rv || !rv.dueDate || rv.dueDate > iso) return;
+    if (sim && sim.used.has(topic.id + ":" + idx)) return;
+    const m = anpdSubjectMetrics(s, iso, ctx);
+    const late = anpdDayDiff(rv.dueDate, iso);
+    // Quanto mais atrasada, menor o domínio e maior a prioridade, mais urgente.
+    const urgency = late * 0.05 + (m.domain === null ? 0.3 : 1 - m.domain / 100) * 0.5 + anpdPriorityNorm(s.priority) * 0.3;
+    out.push({ s, module, topic, idx, rv, late, urgency, key: topic.id + ":" + idx });
+  });
+  sim && sim.reviews.forEach((v) => {
+    if (v.due > iso || sim.used.has(v.key)) return;
+    const s = ctx.a.subjects.find((x) => x.id === v.subject);
+    const module = s && ctx.mods.get(s.module);
+    if (!s || !module) return;
+    out.push({ s, module, topic: null, idx: v.idx, rv: { stage: v.stage }, late: anpdDayDiff(v.due, iso), urgency: 0.4, key: v.key, virtual: true });
+  });
+  return out.sort((x, y) => y.urgency - x.urgency);
+}
+
+function anpdItemFromCandidate(c, iso) {
+  return {
+    id: `${iso}:${c.kind}:${c.subject.id}`, kind: c.kind, track: c.module.track, module: c.module.id, subject: c.subject.id,
+    title: c.subject.title, stage: c.stage, reason: c.reason, minutes: c.minutes, topicId: "", reviewIdx: 0,
+    done: false, doneAt: "", perf: null, pinned: false
+  };
+}
+
+// Monta os itens de um dia. `keep` = itens já feitos ou fixados, que ficam.
+function anpdBuildItems(iso, minutes, keep, ctx, sim) {
+  const cfg = ctx.a.config;
+  const taken = new Set(keep.map((it) => it.subject).filter(Boolean));
+  keep.forEach((it) => { if (it.kind === "revisao") taken.add(`rev:${it.topicId}:${it.reviewIdx}`); });
+  const shareSum = ["t1", "t2", "t3"].reduce((s, t) => s + (cfg.timeShare[t] || 0), 0) || 1;
+  const share = (t) => (cfg.timeShare[t] || 0) / shareSum;
+  const keptMin = { t1: 0, t2: 0, t3: 0 };
+  keep.forEach((it) => { keptMin[it.track] += it.minutes; });
+  let used = keep.reduce((s, it) => s + it.minutes, 0);
+  const items = [];
+
+  // 1. Revisões (espaço reservado, fora da conta de conteúdo novo).
+  const due = anpdDueReviews(iso, ctx, sim).filter((r) => !taken.has("rev:" + r.key));
+  const cap = Math.max(ANPD_REVIEW_MINUTES, Math.round(minutes * cfg.reviewCapPct / 100 * (due.length >= 5 ? 2 : 1)));
+  const reviewMin = { t1: 0, t2: 0, t3: 0 };
+  let reviewsLeft = 0, reviewUsed = keep.filter((it) => it.kind === "revisao").reduce((s, it) => s + it.minutes, 0);
+  due.forEach((r) => {
+    if (reviewUsed + ANPD_REVIEW_MINUTES > cap || used + ANPD_REVIEW_MINUTES > minutes) { reviewsLeft++; return; }
+    const track = r.module.track;
+    items.push({
+      id: `${iso}:revisao:${r.key}`, kind: "revisao", track, module: r.module.id, subject: r.s.id, title: r.s.title,
+      stage: "revisao", reason: r.late > 0 ? `${r.rv.stage} atrasada há ${plural(r.late, "dia", "dias")}` : `${r.rv.stage} de hoje`,
+      minutes: ANPD_REVIEW_MINUTES, topicId: r.topic ? r.topic.id : "", reviewIdx: r.idx, done: false, doneAt: "", perf: null, pinned: false
+    });
+    reviewUsed += ANPD_REVIEW_MINUTES; used += ANPD_REVIEW_MINUTES; reviewMin[track] += ANPD_REVIEW_MINUTES;
+    taken.add(r.s.id);
+    if (sim) sim.used.add(r.key);
+  });
+
+  // 2. Orçamento de cada trilha com o que sobrou.
+  const left = Math.max(0, minutes - used);
+  const deficit = {};
+  ["t1", "t2", "t3"].forEach((t) => { deficit[t] = Math.max(0, minutes * share(t) - reviewMin[t] - keptMin[t]); });
+  const dsum = deficit.t1 + deficit.t2 + deficit.t3;
+  const budget = {};
+  ["t1", "t2", "t3"].forEach((t) => { budget[t] = dsum ? left * deficit[t] / dsum : left * share(t); });
+
+  const falling = anpdFallingModules(ctx);
+  const maxFreq = ctx.a.subjects.reduce((mx, s) => (s.freq !== null && s.freq > mx ? s.freq : mx), 0);
+  const extra = { sim, taken, falling, maxFreq };
+  const pool = {};
+  ["t1", "t2", "t3"].forEach((t) => { pool[t] = anpdCandidates(t, iso, ctx, extra); });
+  const fits = (c, room) => room >= Math.max(ANPD_MIN_BLOCK, c.minutes * 0.5);
+  const take = (c, room) => {
+    if (taken.has(c.subject.id)) return 0;
+    const it = anpdItemFromCandidate(c, iso);
+    it.minutes = Math.min(c.minutes, Math.max(ANPD_MIN_BLOCK, Math.floor(room / 5) * 5));
+    items.push(it); taken.add(c.subject.id); used += it.minutes;
+    if (sim) anpdSimAdvance(sim, c, iso);
+    return it.minutes;
+  };
+
+  ["t1", "t2", "t3"].forEach((t) => {
+    let room = budget[t];
+    // Cota de manutenção: o que já é dominado e está parado também entra (até 1 por trilha, com orçamento de 40 min ou mais).
+    const maint = pool[t].find((c) => c.reinforce === "manutencao");
+    if (maint && room >= 40 && fits(maint, room)) room -= take(maint, room);
+    pool[t].forEach((c) => {
+      if (room < ANPD_MIN_BLOCK || taken.has(c.subject.id) || !fits(c, room) || used >= minutes) return;
+      room -= take(c, Math.min(room, minutes - used));
+    });
+  });
+  // 3. Tempo que sobrou (trilha sem candidatos): melhores das outras.
+  const rest = ["t1", "t2", "t3"].flatMap((t) => pool[t]).sort((x, y) => y.score - x.score);
+  rest.forEach((c) => {
+    const room = minutes - used;
+    if (room < ANPD_MIN_BLOCK || taken.has(c.subject.id) || !fits(c, room)) return;
+    take(c, room);
+  });
+  return { items, reviewsLeft, reviewMinutes: reviewUsed };
+}
+
+function anpdSimNew() { return { stage: new Map(), touch: new Map(), reviews: [], used: new Set() }; }
+// Na previsão, o que foi planejado vira feito: o assunto anda uma etapa e agenda revisões.
+function anpdSimAdvance(sim, c, iso) {
+  const id = c.subject.id;
+  sim.touch.set(id, iso);
+  if (c.reinforce) return;
+  if (c.kind === "estudo") sim.stage.set(id, { kind: "recuperacao", stage: "reconhecimento", label: "" });
+  else if (c.kind === "recuperacao") sim.stage.set(id, { kind: "questoes", stage: "solidificacao", label: "" });
+  else if (c.kind === "questoes") {
+    sim.stage.set(id, { kind: "concluido", stage: "", label: "" });
+    STUDY_REVIEW_INTERVALS.forEach((d, i) => sim.reviews.push({ key: `v:${id}:${d}`, subject: id, due: addDaysIso(iso, d), idx: i, stage: "R" + d }));
+  }
+}
+
+// ---- Plano de hoje (gravado) ----
+function anpdPlanDay(iso) { return studiesState.anpd.plan[iso] || null; }
+
+function anpdItemDoneState(it, day, ctx) {
+  if (it.done) return { done: true, at: it.doneAt || day, perf: it.perf };
+  if (it.kind === "revisao") {
+    const topic = ctx.topics.get(it.topicId);
+    const rv = topic && topic.reviews[it.reviewIdx];
+    if (rv && rv.done) return { done: true, at: anpdLocalDate(rv.completedAt) || day, perf: null };
+    return { done: false };
+  }
+  const task = ctx.tasks.get(it.subject);
+  if (!task) return { done: false };
+  const on = (list) => (list || []).filter((x) => x.date === day);
+  const sum = (list) => { const t = list.reduce((a, x) => a + x.total, 0); return t ? { total: t, correct: list.reduce((a, x) => a + x.correct, 0) } : null; };
+  if (it.kind === "estudo" && it.stage === "conhecimento" && studyStageDone(task, "conhecimento")) return { done: true, at: day, perf: null };
+  if (it.kind === "recuperacao") {
+    const rec = on(task.recalls);
+    if (rec.length) return { done: true, at: day, perf: sum(rec) };
+    if (it.stage === "reconhecimento" && studyStageDone(task, "reconhecimento")) return { done: true, at: day, perf: null };
+  }
+  if (it.kind === "questoes") {
+    const qs = on(task.questions);
+    if (qs.length) return { done: true, at: day, perf: sum(qs) };
+    if (it.stage === "solidificacao" && studyStageDone(task, "solidificacao")) return { done: true, at: day, perf: null };
+  }
+  return { done: false };
+}
+
+// Atualiza no plano o que foi feito por qualquer caminho (cronograma, revisão, questões…).
+function anpdSyncPlan(ctx) {
+  ctx = ctx || anpdCtx();
+  let changed = false;
+  const from = addDaysIso(ctx.now, -35);
+  Object.entries(ctx.a.plan).forEach(([day, p]) => {
+    if (day < from || day > ctx.now) return;
+    p.items.forEach((it) => {
+      if (it.done) return;
+      const st = anpdItemDoneState(it, day, ctx);
+      if (st.done) { it.done = true; it.doneAt = st.at || day; if (st.perf) it.perf = st.perf; changed = true; }
+    });
+  });
+  return changed;
+}
+
+// Cria o plano de hoje, se ainda não existir. Devolve true se criou.
+function anpdEnsureToday() {
+  const a = studiesState.anpd;
+  const iso = today();
+  if (a.plan[iso]) return false;
+  const minutes = anpdMinutesOn(iso);
+  const ctx = anpdCtx();
+  const built = anpdBuildItems(iso, minutes, [], ctx, null);
+  a.plan[iso] = { minutes, createdAt: Date.now(), items: built.items };
+  return true;
+}
+
+// Refaz as atividades que ainda não foram feitas (as feitas e as fixadas ficam).
+function anpdRegenerateToday(minutes) {
+  const a = studiesState.anpd;
+  const iso = today();
+  const ctx = anpdCtx();
+  anpdSyncPlan(ctx);
+  const prev = a.plan[iso];
+  const total = minutes !== undefined ? minutes : (prev ? prev.minutes : anpdMinutesOn(iso));
+  const keep = prev ? prev.items.filter((it) => it.done || it.pinned) : [];
+  const ctx2 = anpdCtx();
+  const built = anpdBuildItems(iso, total, keep, ctx2, null);
+  a.plan[iso] = { minutes: total, createdAt: prev ? prev.createdAt : Date.now(), items: [...keep, ...built.items] };
+}
+
+// "Estudar hoje": põe um assunto no plano de hoje (no passo em que ele está).
+function anpdPinToday(subjectId, kindWanted) {
+  const a = studiesState.anpd;
+  const sub = a.subjects.find((s) => s.id === subjectId);
+  const module = sub && a.modules.find((m) => m.id === sub.module);
+  if (!sub || !module) return null;
+  const iso = today();
+  if (!a.plan[iso]) anpdEnsureToday();
+  const plan = a.plan[iso];
+  const existing = plan.items.find((it) => it.subject === sub.id && it.kind !== "revisao" && (!it.done || !kindWanted || it.kind === kindWanted));
+  if (existing) { existing.pinned = true; return existing; }
+  const ctx = anpdCtx();
+  const m = anpdSubjectMetrics(sub, iso, ctx);
+  const step = anpdNextStep(m.task, m.topic);
+  let kind = kindWanted || (["estudo", "recuperacao", "questoes"].includes(step.kind) ? step.kind : "questoes");
+  const stage = kindWanted ? (kind === "estudo" ? "conhecimento" : kind === "recuperacao" ? "reconhecimento" : "solidificacao") : (step.stage || "reforco");
+  const reinforce = !["estudo", "recuperacao", "questoes"].includes(step.kind) || (kindWanted && kindWanted !== step.kind);
+  const it = {
+    id: `${iso}:${kind}:${sub.id}`, kind, track: module.track, module: module.id, subject: sub.id, title: sub.title,
+    stage: reinforce ? "reforco" : stage, reason: "Escolhido por você para hoje", minutes: anpdItemMinutes(sub, module, kind, ""),
+    topicId: "", reviewIdx: 0, done: false, doneAt: "", perf: null, pinned: true
+  };
+  plan.items.push(it);
+  return it;
+}
+
+// ---- Conclusão das atividades ----
+function anpdMarkStage(task, key) {
+  const items = task.stages[key] || (task.stages[key] = []);
+  if (!items.length) items.push({ text: key === "conhecimento" ? "Estudo" : key === "reconhecimento" ? "Recuperação ativa" : "Resolver questões", done: true });
+  items.forEach((i) => { i.done = true; });
+}
+function anpdFinishItem(it, iso, perf) {
+  it.done = true; it.doneAt = iso || today();
+  if (perf) it.perf = perf;
+}
+function anpdPlanItem(itemId) {
+  for (const [day, p] of Object.entries(studiesState.anpd.plan)) {
+    const it = p.items.find((x) => x.id === itemId);
+    if (it) return { day, item: it };
+  }
+  return null;
+}
+// Estudo concluído: marca a etapa Conhecimento e o assunto segue para a recuperação ativa.
+function anpdCompleteStudy(itemId) {
+  const found = anpdPlanItem(itemId);
+  if (!found) return;
+  const sub = studiesState.anpd.subjects.find((s) => s.id === found.item.subject);
+  if (!sub) return;
+  const task = anpdEnsureTask(sub);
+  if (found.item.stage === "reforco") anpdFinishItem(found.item, today());
+  else { anpdMarkStage(task, "conhecimento"); anpdFinishItem(found.item, today()); }
+  onStudyStageItemChanged(task);
+}
+// Recuperação ativa registrada: total de pontos/cartões e quantos lembrou.
+function anpdRecordRecall(subjectId, total, correct, note, itemId, minutes) {
+  const sub = studiesState.anpd.subjects.find((s) => s.id === subjectId);
+  if (!sub) return false;
+  total = Math.round(Number(total) || 0); correct = Math.round(Number(correct) || 0);
+  if (total <= 0 || correct < 0 || correct > total) return false;
+  const task = anpdEnsureTask(sub);
+  task.recalls = [...(task.recalls || []), { date: today(), total, correct, note: String(note || "").slice(0, 400) }];
+  const found = itemId ? anpdPlanItem(itemId) : null;
+  if (found) {
+    anpdFinishItem(found.item, today(), { total, correct });
+    if (found.item.stage === "reconhecimento") anpdMarkStage(task, "reconhecimento");
+  } else {
+    if (studyStageDone(task, "conhecimento") && !studyStageDone(task, "reconhecimento")) anpdMarkStage(task, "reconhecimento");
+    if (minutes) anpdLogMinutes(sub, "recuperacao", minutes);
+  }
+  onStudyStageItemChanged(task);
+  return true;
+}
+// Questões resolvidas: contam no acerto do assunto e marcam o item de questões da Solidificação.
+function anpdRecordQuestions(subjectId, total, correct, note, itemId, minutes) {
+  const sub = studiesState.anpd.subjects.find((s) => s.id === subjectId);
+  if (!sub) return false;
+  total = Math.round(Number(total) || 0); correct = Math.round(Number(correct) || 0);
+  if (total <= 0 || correct < 0 || correct > total) return false;
+  const task = anpdEnsureTask(sub);
+  task.questions = [...(task.questions || []), { date: today(), total, correct, note: String(note || "").slice(0, 400) }];
+  const item = task.stages.solidificacao.find((i) => !i.done && /quest/i.test(i.text));
+  if (item) item.done = true;
+  const found = itemId ? anpdPlanItem(itemId) : null;
+  if (found) anpdFinishItem(found.item, today(), { total, correct });
+  else if (minutes) anpdLogMinutes(sub, "questoes", minutes);
+  onStudyStageItemChanged(task);
+  return true;
+}
+// Estudo fora do plano (registro avulso): minutos entram no tempo da trilha.
+function anpdLogMinutes(sub, kind, minutes) {
+  const module = studiesState.anpd.modules.find((m) => m.id === sub.module);
+  minutes = Math.round(Number(minutes) || 0);
+  if (!module || minutes <= 0) return;
+  studiesState.anpd.log.push({ id: makeId(), date: today(), track: module.track, subject: sub.id, kind, minutes });
+  if (studiesState.anpd.log.length > 500) studiesState.anpd.log.splice(0, studiesState.anpd.log.length - 500);
+}
+
+// ---- Tempo e progresso ----
+function anpdDoneItems(fromIso, toIso) {
+  const out = [];
+  Object.entries(studiesState.anpd.plan).forEach(([day, p]) => {
+    p.items.forEach((it) => { if (it.done && (it.doneAt || day) >= fromIso && (it.doneAt || day) <= toIso) out.push({ ...it, day: it.doneAt || day }); });
+  });
+  studiesState.anpd.log.forEach((l) => { if (l.date >= fromIso && l.date <= toIso) out.push({ track: l.track, minutes: l.minutes, kind: l.kind, day: l.date, subject: l.subject, extra: true }); });
+  return out;
+}
+function anpdTimeByTrack(fromIso, toIso) {
+  const res = { t1: { minutes: 0, count: 0 }, t2: { minutes: 0, count: 0 }, t3: { minutes: 0, count: 0 } };
+  anpdDoneItems(fromIso, toIso).forEach((it) => { res[it.track].minutes += it.minutes; res[it.track].count++; });
+  return res;
+}
+function anpdWeekStart(iso) {
+  const dow = anpdWeekdayOf(iso);
+  return addDaysIso(iso, -((dow + 6) % 7));
+}
+// Semana (segunda a domingo): minutos feitos, previstos e meta por dia.
+function anpdWeek(iso) {
+  const start = anpdWeekStart(iso);
+  const ctx = anpdCtx();
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const day = addDaysIso(start, i);
+    const done = anpdDoneItems(day, day).reduce((s, it) => s + it.minutes, 0);
+    const p = anpdPlanDay(day);
+    const target = p ? p.minutes : anpdMinutesOn(day);
+    days.push({ day, done, planned: p ? p.items.reduce((s, it) => s + it.minutes, 0) : 0, target, isPast: day < ctx.now, isToday: day === ctx.now });
+  }
+  return days;
+}
+
+// Previsão dos próximos dias (não grava nada). Supõe que o planejado de hoje será feito.
+function anpdProjection(count) {
+  const ctx = anpdCtx();
+  const sim = anpdSimNew();
+  const iso0 = ctx.now;
+  const todayPlan = anpdPlanDay(iso0);
+  const out = [];
+  // Hoje entra na simulação como feito, para o que vem depois partir do mesmo ponto.
+  if (todayPlan) {
+    todayPlan.items.forEach((it) => {
+      if (it.kind === "revisao") { sim.used.add(it.topicId + ":" + it.reviewIdx); return; }
+      const sub = ctx.a.subjects.find((s) => s.id === it.subject);
+      const module = sub && ctx.mods.get(sub.module);
+      if (!sub || !module || it.done) { if (it.done) sim.touch.set(it.subject, iso0); return; }
+      anpdSimAdvance(sim, { subject: sub, kind: it.kind, reinforce: it.stage === "reforco" ? "reforco" : "" }, iso0);
+    });
+  }
+  for (let i = 1; i <= count; i++) {
+    const iso = addDaysIso(iso0, i);
+    const minutes = anpdMinutesOn(iso);
+    if (!minutes) { out.push({ iso, minutes: 0, items: [], reviewsLeft: 0 }); continue; }
+    const built = anpdBuildItems(iso, minutes, [], ctx, sim);
+    out.push({ iso, minutes, items: built.items, reviewsLeft: built.reviewsLeft });
+  }
+  return out;
+}
+// ==================== Estudos · Preparação ANPD · Telas ====================
+// Abas: Painel geral · Proteção de Dados · Regulação e Administração ·
+// Conhecimentos Gerais · Mapas de Domínio · Revisões e Desempenho. As abas
+// antigas (Hoje, Cronograma, Atividades, Provas, Caderno) ficam em "Anteriores".
+const ANPD_TRACK_COLOR = { t1: "#d97706", t2: "#5b7f95", t3: "#a89a6b" };
+const ANPD_MAIN_TABS = ["panel", "t1", "t2", "t3", "maps", "anpdrev"];
+const ANPD_LEGACY_TABS = ["today", "schedule", "activities", "exams", "notebook"];
+const ANPD_STATUS_LABEL = { confirmado: "confirmado no edital", previsto: "previsto", complementar: "complementar" };
+const ANPD_PRIORITY_LABEL = { alta: "Alta", media: "Média", baixa: "Baixa" };
+const ANPD_WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const anpdOpenModules = new Set();
+let anpdMapsOnlyData = false;
+let anpdAllReviews = false;
+let anpdDialogSubmit = null;
+
+function anpdPrepare() {
+  let changed = anpdEnsureSeed();
+  if (anpdEnsureToday()) changed = true;
+  if (anpdSyncPlan()) changed = true;
+  if (changed) saveStudies();
+}
+function anpdTrack(id) { return studiesState.anpd.tracks.find((t) => t.id === id) || { id, name: id, short: id }; }
+const anpdPct = (v) => (v === null || v === undefined ? "—" : v + "%");
+const anpdLevel = (v) => (v >= 80 ? "hi" : v >= 60 ? "mid" : "lo");
+function anpdBar(v) {
+  return v === null || v === undefined ? `<span class="an-bar empty" aria-hidden="true"></span>` : `<span class="an-bar ${anpdLevel(v)}" aria-hidden="true"><i style="width:${Math.max(2, v)}%"></i></span>`;
+}
+function anpdDelta(d) { return d === null || d === undefined ? "sem base" : d === 0 ? "estável" : (d > 0 ? "+" : "") + d + " pts"; }
+function anpdDeltaClass(d) { return d === null || d === undefined || d === 0 ? "" : d > 0 ? "up" : "down"; }
+function anpdDot(track) { return `<i class="an-dot" style="background:${ANPD_TRACK_COLOR[track]}" aria-hidden="true"></i>`; }
+
+function renderAnpd() {
+  const panel = $("#studiesPanelAnpd");
+  if (!panel) return;
+  anpdPrepare();
+  const badge = $("#anpdRevBadge");
+  if (badge) {
+    const n = anpdReviewList().filter((r) => r.rv.dueDate <= today()).length;
+    badge.textContent = n; badge.classList.toggle("hidden", n === 0);
+  }
+  const tab = studiesTab;
+  panel.innerHTML = tab === "panel" ? anpdPanelHtml()
+    : tab === "maps" ? anpdMapsHtml()
+    : tab === "anpdrev" ? anpdReviewsHtml()
+    : anpdTrackHtml(tab);
+}
+
+// ---------------- Atividades do dia ----------------
+function anpdItemHtml(it, ctx) {
+  const mod = ctx.mods.get(it.module);
+  const topic = it.kind === "revisao" ? ctx.topics.get(it.topicId) : null;
+  let action = "";
+  if (!it.done) {
+    if (it.kind === "estudo") action = `<button type="button" class="hj-btn primary" data-an-act="study" data-id="${escapeHtml(it.id)}">Concluí o estudo</button><button type="button" class="hj-btn" data-an-act="open" data-sub="${escapeHtml(it.subject)}">Abrir</button>`;
+    else if (it.kind === "revisao") action = topic ? `<button type="button" class="hj-btn primary" data-an-act="review" data-topic="${escapeHtml(topic.id)}" data-idx="${it.reviewIdx}">Revisar</button>` : "";
+    else action = `<button type="button" class="hj-btn primary" data-an-act="perf" data-id="${escapeHtml(it.id)}">Registrar ${it.kind === "questoes" ? "questões" : "recuperação"}</button>`;
+  }
+  const perf = it.done && it.perf ? ` · ${it.perf.correct}/${it.perf.total}` : "";
+  return `<li class="an-item${it.done ? " done" : ""}">
+    ${anpdDot(it.track)}
+    <div class="an-item-main"><b>${escapeHtml(it.title)}</b><small>${escapeHtml(mod ? mod.name : "")} · ${ANPD_KIND_LABEL[it.kind]} · ${it.minutes} min${escapeHtml(perf)}${it.reason && !it.done ? " · " + escapeHtml(it.reason) : ""}</small></div>
+    <div class="an-actions">${it.done ? `<span class="an-check" title="Feito">✓</span>` : action}</div>
+  </li>`;
+}
+function anpdSortItems(items) {
+  const rank = (it) => (it.kind === "revisao" ? 0 : 1);
+  return items.slice().sort((a, b) => Number(a.done) - Number(b.done) || rank(a) - rank(b) || a.track.localeCompare(b.track));
+}
+
+function anpdTodayHtml(ctx, onlyTrack) {
+  const iso = ctx.now;
+  const plan = anpdPlanDay(iso);
+  const all = plan.items;
+  const items = onlyTrack ? all.filter((it) => it.track === onlyTrack) : all;
+  const planned = all.reduce((s, it) => s + it.minutes, 0);
+  const done = all.filter((it) => it.done).reduce((s, it) => s + it.minutes, 0);
+  const pct = planned ? Math.round((done / planned) * 100) : 0;
+  const dueLeft = anpdDueReviews(iso, ctx).filter((r) => !all.some((it) => it.id.endsWith(":revisao:" + r.key))).length;
+  const list = items.length
+    ? `<ul class="an-list">${anpdSortItems(items).map((it) => anpdItemHtml(it, ctx)).join("")}</ul>`
+    : `<p class="hj-empty">${plan.minutes ? "Nada pendente para hoje." : "Dia sem tempo reservado. Se quiser estudar mesmo assim, informe os minutos abaixo."}</p>`;
+  const head = onlyTrack
+    ? `<div class="hj-card-head"><h3>Hoje nesta trilha</h3><span>${items.filter((i) => i.done).length} de ${items.length} feitas</span></div>`
+    : `<div class="hj-card-head"><h3>Hoje</h3><span>${escapeHtml(formatMinutes(done))} de ${escapeHtml(formatMinutes(planned))} · ${plural(all.length, "atividade", "atividades")} em ${escapeHtml(formatMinutes(plan.minutes))} disponíveis</span></div>
+       <div class="hj-progress" aria-hidden="true"><i style="width:${pct}%"></i></div>`;
+  const foot = onlyTrack ? "" : `
+    <div class="an-foot">
+      <label class="an-inline">Tempo de hoje <input type="number" id="anpdTodayMinutes" min="0" max="720" step="15" value="${plan.minutes}" aria-label="Minutos disponíveis hoje" /> min</label>
+      <button type="button" class="hj-btn" data-an-act="regen">Refazer o que falta</button>
+      ${dueLeft ? `<small class="an-note">${plural(dueLeft, "revisão passa", "revisões passam")} para os próximos dias (espaço de revisões esgotado).</small>` : ""}
+    </div>`;
+  return `<section class="hj-card an-today">${head}${list}${foot}</section>`;
+}
+
+// ---------------- Painel geral ----------------
+function anpdPanelHtml() {
+  const ctx = anpdCtx();
+  const a = ctx.a;
+  const evo = anpdEvolution(ctx);
+  const overall = evo.now;
+  const confirmed = a.subjects.filter((s) => s.active && s.status === "confirmado").length;
+  const total = a.subjects.filter((s) => s.active).length;
+  const dateLabel = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
+  const head = `
+    <div class="studies-top">
+      <div class="studies-brand">
+        <span class="studies-r lg">r</span>
+        <div><h2>Preparação para a ANPD</h2>
+        <p>${escapeHtml(dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1))} · ${confirmed ? `${confirmed} de ${total} assuntos confirmados no edital` : "matriz preliminar, ainda não confirmada pelo edital"}</p></div>
+      </div>
+    </div>`;
+  return head + anpdTodayHtml(ctx) + `<div class="hj-grid">${anpdDistributionHtml(ctx)}${anpdReadinessHtml(evo, ctx)}</div>`
+    + anpdAttentionHtml(ctx) + anpdWeekHtml() + anpdProjectionHtml() + anpdConfigHtml();
+}
+
+function anpdDistributionHtml(ctx) {
+  const a = ctx.a;
+  const plan = anpdPlanDay(ctx.now);
+  const week = anpdTimeByTrack(addDaysIso(ctx.now, -6), ctx.now);
+  const shareSum = ["t1", "t2", "t3"].reduce((s, t) => s + a.config.timeShare[t], 0) || 1;
+  const rows = a.tracks.map((t) => {
+    const its = plan.items.filter((it) => it.track === t.id);
+    return { t, meta: Math.round((a.config.timeShare[t.id] / shareSum) * 100), min: its.reduce((s, it) => s + it.minutes, 0), n: its.length, rev: its.filter((it) => it.kind === "revisao").length, week: week[t.id] };
+  });
+  const totalMin = rows.reduce((s, r) => s + r.min, 0);
+  const stack = totalMin ? `<div class="an-stack" role="img" aria-label="Distribuição do tempo planejado hoje">${rows.map((r) => r.min ? `<i style="width:${(r.min / totalMin) * 100}%;background:${ANPD_TRACK_COLOR[r.t.id]}"></i>` : "").join("")}</div>` : `<div class="an-stack empty"></div>`;
+  return `<section class="hj-card">
+    <div class="hj-card-head"><h3>Tempo por trilha</h3><span>meta · hoje · últimos 7 dias</span></div>
+    ${stack}
+    <table class="an-table"><tbody>${rows.map((r) => `<tr>
+      <td>${anpdDot(r.t.id)}<b>${escapeHtml(r.t.short)}</b></td>
+      <td class="num">${r.meta}%</td>
+      <td class="num">${r.min ? escapeHtml(formatMinutes(r.min)) : "—"}<small> ${r.n ? plural(r.n, "atividade", "atividades") : ""}${r.rev ? ` (${r.rev} rev.)` : ""}</small></td>
+      <td class="num">${r.week.minutes ? escapeHtml(formatMinutes(r.week.minutes)) : "—"}</td>
+    </tr>`).join("")}</tbody></table>
+    <p class="an-note">As revisões ocupam um espaço próprio do dia (até ${a.config.reviewCapPct}%) e não contam como conteúdo novo.</p>
+  </section>`;
+}
+
+function anpdReadinessHtml(evo, ctx) {
+  const o = evo.now;
+  const cfg = ctx.a.config;
+  const big = o.ready
+    ? `<div class="an-big"><b>${o.value}%</b><span>nível geral de preparação</span></div>`
+    : `<div class="an-big muted"><b>—</b><span>nível geral ainda não calculado</span></div>`;
+  const why = o.ready ? "" : `<p class="an-note warn">Faltam dados suficientes em: ${o.lacking.map((t) => escapeHtml(t.short)).join(", ")}. O geral só aparece quando as três trilhas têm pelo menos ${cfg.minSubjects} assuntos avaliados e ${cfg.minCoveragePct}% da trilha coberta (registre questões, recuperações e revisões).</p>`;
+  const rows = o.tracks.map((t, i) => {
+    const e = evo.rows[i];
+    const tag = o.strongest && o.strongest.id === t.id ? `<em class="an-tag hi">mais forte</em>` : o.weakest && o.weakest.id === t.id ? `<em class="an-tag lo">mais fraca</em>` : "";
+    return `<tr data-an-tab="${t.id}" tabindex="0">
+      <td>${anpdDot(t.id)}<b>${escapeHtml(t.short)}</b> ${tag}<small>${t.nData} de ${t.nTotal} assuntos avaliados${t.domain !== null && !t.sufficient ? " · parcial" : ""}</small></td>
+      <td class="num">${t.domain === null ? "—" : `<span class="${t.sufficient ? "" : "dim"}">${t.domain}%</span>`}</td>
+      <td class="num"><small class="${anpdDeltaClass(e.d30)}">${anpdDelta(e.d30)}</small></td>
+      <td class="num"><small class="${anpdDeltaClass(e.d90)}">${anpdDelta(e.d90)}</small></td>
+    </tr>`;
+  }).join("");
+  const gap = o.ready && o.gap >= 25 ? `<p class="an-note warn">Atenção: ${escapeHtml(o.weakest.short)} está ${o.gap} pontos abaixo de ${escapeHtml(o.strongest.short)}. O geral não deve ser lido sozinho.</p>` : "";
+  return `<section class="hj-card an-ready">
+    <div class="hj-card-head"><h3>Preparação geral</h3><span>pesos ${["t1", "t2", "t3"].map((t) => cfg.readyWeight[t]).join(" / ")}</span></div>
+    ${big}${why}${gap}
+    <table class="an-table"><thead><tr><th>Trilha</th><th>Domínio</th><th>30 dias</th><th>90 dias</th></tr></thead><tbody>${rows}</tbody></table>
+    ${o.ready ? `<p class="an-note">Evolução do nível geral: <b class="${anpdDeltaClass(evo.overall30)}">${anpdDelta(evo.overall30)}</b> em 30 dias · <b class="${anpdDeltaClass(evo.overall90)}">${anpdDelta(evo.overall90)}</b> em 90 dias.</p>` : ""}
+  </section>`;
+}
+
+function anpdAttentionHtml(ctx) {
+  const list = anpdAttention(5, ctx);
+  if (!list.length) return `<section class="hj-card"><div class="hj-card-head"><h3>Precisam de atenção</h3></div><p class="hj-empty">Nenhum assunto com sinal de dificuldade ainda. Isso aparece conforme você registra questões, recuperações e revisões.</p></section>`;
+  return `<section class="hj-card">
+    <div class="hj-card-head"><h3>Precisam de atenção</h3><span>onde o desempenho pede reforço</span></div>
+    <ul class="hj-list">${list.map((r) => `<li><div><b>${anpdDot(r.track)}${escapeHtml(r.subject.title)}</b><small>${escapeHtml(r.module.name)} · ${escapeHtml(r.reasons.join(" · "))}</small></div>
+      <button type="button" class="hj-btn" data-an-act="pin" data-sub="${escapeHtml(r.subject.id)}">Estudar hoje</button></li>`).join("")}</ul>
+  </section>`;
+}
+
+function anpdWeekHtml() {
+  const week = anpdWeek(today());
+  const done = week.reduce((s, d) => s + d.done, 0);
+  const target = week.reduce((s, d) => s + Math.max(d.target, d.done), 0);
+  const maxV = Math.max(60, ...week.map((d) => Math.max(d.target, d.done)));
+  const pct = target ? Math.round((done / target) * 100) : 0;
+  const cols = week.map((d) => `<div class="an-day${d.isToday ? " today" : ""}${d.isPast ? " past" : ""}" title="${escapeHtml(formatDate(d.day))}: ${d.done} de ${d.target} min">
+      <span class="an-day-bar"><i class="goal" style="height:${(d.target / maxV) * 100}%"></i><i class="did" style="height:${(d.done / maxV) * 100}%"></i></span>
+      <small>${ANPD_WEEKDAYS[anpdWeekdayOf(d.day)]}</small><em>${d.done ? formatMinutes(d.done) : "·"}</em></div>`).join("");
+  return `<section class="hj-card"><div class="hj-card-head"><h3>Progresso da semana</h3><span>${escapeHtml(formatMinutes(done))} de ${escapeHtml(formatMinutes(target))} (${pct}%)</span></div>
+    <div class="an-week">${cols}</div></section>`;
+}
+
+function anpdProjectionHtml() {
+  const days = anpdProjection(6);
+  const rows = days.map((d) => {
+    const byTrack = ["t1", "t2", "t3"].map((t) => ({ t, min: d.items.filter((it) => it.track === t).reduce((s, it) => s + it.minutes, 0) }));
+    const rev = d.items.filter((it) => it.kind === "revisao").length;
+    return `<li><div><b>${escapeHtml(formatDate(d.iso))} · ${ANPD_WEEKDAYS[anpdWeekdayOf(d.iso)]}</b>
+      <small>${d.minutes ? `${plural(d.items.length, "atividade", "atividades")} em ${escapeHtml(formatMinutes(d.minutes))}${rev ? ` · ${plural(rev, "revisão", "revisões")}` : ""}` : "sem tempo reservado"}</small></div>
+      <div class="an-chips">${byTrack.filter((x) => x.min).map((x) => `<span class="an-chip" style="--c:${ANPD_TRACK_COLOR[x.t]}">${escapeHtml(anpdTrack(x.t).short.split(" ")[0])} ${x.min}′</span>`).join("")}</div></li>`;
+  }).join("");
+  return `<details class="hj-card an-fold"><summary><h3>Próximos dias</h3><span>previsão, supõe que o plano de hoje será feito</span></summary><ul class="hj-list">${rows}</ul></details>`;
+}
+
+function anpdConfigHtml() {
+  const a = studiesState.anpd;
+  const c = a.config;
+  const num = (id, v, min, max, step) => `<input type="number" id="${id}" value="${v}" min="${min}" max="${max}" step="${step || 1}" inputmode="numeric" />`;
+  return `<details class="hj-card an-fold" id="anpdConfig"><summary><h3>Ajustes</h3><span>tempo, pesos e cobertura mínima</span></summary>
+    <div class="an-config">
+      <fieldset><legend>Minutos disponíveis por dia</legend><div class="an-grid7">${ANPD_WEEKDAYS.map((n, d) => `<label>${n}${num("anpdMin" + d, c.minutesByWeekday[d], 0, 720, 15)}</label>`).join("")}</div></fieldset>
+      <fieldset><legend>Distribuição do tempo (%)</legend><div class="an-grid3">${a.tracks.map((t) => `<label>${escapeHtml(t.short)}${num("anpdShare" + t.id, c.timeShare[t.id], 0, 100)}</label>`).join("")}</div></fieldset>
+      <fieldset><legend>Peso de cada trilha no indicador geral (%)</legend><div class="an-grid3">${a.tracks.map((t) => `<label>${escapeHtml(t.short)}${num("anpdWeight" + t.id, c.readyWeight[t.id], 0, 100)}</label>`).join("")}</div></fieldset>
+      <fieldset><legend>Revisões e dados mínimos</legend><div class="an-grid3">
+        <label>Teto de revisões no dia (%)${num("anpdCap", c.reviewCapPct, 5, 70)}</label>
+        <label>Cobertura mínima da trilha (%)${num("anpdCov", c.minCoveragePct, 5, 100)}</label>
+        <label>Assuntos avaliados (mín.)${num("anpdMinSub", c.minSubjects, 1, 50)}</label></div></fieldset>
+      <fieldset><legend>Nomes das trilhas</legend><div class="an-grid3">${a.tracks.map((t) => `<label>${escapeHtml(t.id.toUpperCase())}<input type="text" id="anpdName${t.id}" value="${escapeHtml(t.short)}" maxlength="40" /></label>`).join("")}</div></fieldset>
+      <div class="an-foot"><button type="button" class="hj-btn primary" data-an-act="save-config">Salvar ajustes</button>
+        <button type="button" class="hj-btn" data-an-act="restore-seed">Restaurar assuntos excluídos da matriz</button></div>
+      <p class="an-note">A matriz de assuntos é uma previsão de preparação, não o programa oficial. Em cada trilha você pode adicionar, excluir e reordenar prioridades, marcar o que o edital confirmou e registrar mudanças na legislação.</p>
+    </div></details>`;
+}
+
+// ---------------- Trilha ----------------
+function anpdTrackHtml(trackId) {
+  const ctx = anpdCtx();
+  const t = anpdTrack(trackId);
+  const rep = anpdTrackReport(trackId, ctx.now, ctx);
+  const share = Math.round((ctx.a.config.timeShare[trackId] / (["t1", "t2", "t3"].reduce((s, k) => s + ctx.a.config.timeShare[k], 0) || 1)) * 100);
+  const dom = rep.domain === null ? `<b class="an-pill none">sem dados suficientes</b>` : `<b class="an-pill ${anpdLevel(rep.domain)}">${rep.domain}%${rep.sufficient ? "" : " · parcial"}</b>`;
+  const head = `<div class="studies-top"><div class="studies-brand"><span class="an-trackmark" style="background:${ANPD_TRACK_COLOR[trackId]}"></span>
+    <div><h2>${escapeHtml(t.name)}</h2><p>${share}% do tempo · ${plural(rep.nData, "assunto avaliado", "assuntos avaliados")} de ${rep.nTotal}</p></div></div>
+    <div class="studies-top-actions">${dom}<button type="button" class="hj-btn" data-an-act="add-mod" data-track="${trackId}">＋ Módulo</button></div></div>`;
+  const mods = rep.modules.map((mr) => {
+    const m = mr.module;
+    const open = anpdOpenModules.has(m.id);
+    const rows = mr.subjects.map(({ subject: s, m: met }) => anpdSubjectRowHtml(s, met, ctx)).join("");
+    return `<details class="an-module" data-an-mod="${escapeHtml(m.id)}"${open ? " open" : ""}>
+      <summary><span class="an-mod-name"><b>${escapeHtml(m.name)}</b><small>${escapeHtml(m.discipline || "")}${m.discipline ? " · " : ""}${mr.nData} de ${mr.nTotal} avaliados</small></span>
+        ${anpdBar(mr.domain)}<span class="an-mod-pct">${anpdPct(mr.domain)}</span></summary>
+      <ul class="an-subjects">${rows || `<li class="hj-empty">Sem assuntos neste módulo.</li>`}</ul>
+      <div class="an-mod-foot"><button type="button" class="hj-btn" data-an-act="add-sub" data-mod="${escapeHtml(m.id)}">＋ Assunto</button><button type="button" class="hj-btn" data-an-act="edit-mod" data-mod="${escapeHtml(m.id)}">Editar módulo</button></div>
+    </details>`;
+  }).join("");
+  const lawNote = trackId !== "t3" ? `<p class="an-note">Referências legais são pontos de partida: confira o texto vigente e registre alterações em "Editar" de cada assunto.</p>` : "";
+  return head + anpdTodayHtml(ctx, trackId) + `<section class="an-modules">${mods || `<p class="hj-empty">Nenhum módulo ativo nesta trilha.</p>`}</section>` + lawNote;
+}
+
+function anpdSubjectRowHtml(s, met, ctx) {
+  const step = anpdNextStep(met.task, met.topic);
+  const inPlan = (anpdPlanDay(ctx.now) || { items: [] }).items.some((it) => it.subject === s.id && it.kind !== "revisao");
+  const status = s.status === "confirmado" ? `<em class="an-tag hi">edital</em>` : s.status === "complementar" ? `<em class="an-tag">complementar</em>` : "";
+  const prio = s.priority === "alta" ? `<em class="an-tag warn">prioridade alta</em>` : "";
+  const dom = met.domain === null ? `<span class="an-dom none" title="Sem histórico suficiente para calcular">sem histórico</span>` : `<span class="an-dom ${anpdLevel(met.domain)}" title="Questões ${anpdPct(met.comps.q === null ? null : Math.round(met.comps.q))} · Recuperação ${anpdPct(met.comps.r === null ? null : Math.round(met.comps.r))} · Revisões ${anpdPct(met.comps.v === null ? null : Math.round(met.comps.v))} · Retenção ${anpdPct(met.comps.t === null ? null : Math.round(met.comps.t))}">${met.domain}%</span>`;
+  const ref = s.ref ? ` · ${escapeHtml(s.ref)}` : "";
+  const norm = s.norm.length ? ` · <span class="an-norm" title="${escapeHtml(s.norm.map((n) => formatDate(n.date) + ": " + n.note).join("\n"))}">⚖ ${plural(s.norm.length, "alteração", "alterações")}</span>` : "";
+  return `<li class="an-sub">
+    <div class="an-sub-main"><div class="an-sub-title"><b>${escapeHtml(s.title)}</b>${status}${prio}</div>
+      <small>${escapeHtml(step.label)}${ref}${norm}</small></div>
+    ${dom}
+    <div class="an-actions">
+      ${inPlan ? `<span class="an-check" title="Já está no plano de hoje">hoje ✓</span>` : `<button type="button" class="hj-btn" data-an-act="pin" data-sub="${escapeHtml(s.id)}">Hoje</button>`}
+      <button type="button" class="hj-btn" data-an-act="perf-new" data-sub="${escapeHtml(s.id)}">Registrar</button>
+      <button type="button" class="more-button" data-an-act="edit-sub" data-sub="${escapeHtml(s.id)}" aria-label="Editar ${escapeHtml(s.title)}">⋯</button>
+    </div></li>`;
+}
+
+// ---------------- Mapas de Domínio ----------------
+function anpdMapsHtml() {
+  const ctx = anpdCtx();
+  const titles = { t1: "Meu domínio em Proteção de Dados e Direito Digital", t2: "Meu domínio em Regulação, Administração e Direito Público", t3: "Meu domínio em Conhecimentos Gerais" };
+  const maps = ctx.a.tracks.map((t) => {
+    const rep = anpdTrackReport(t.id, ctx.now, ctx);
+    const global = rep.domain === null ? `<b class="an-pill none">sem dados suficientes</b>` : `<b class="an-pill ${anpdLevel(rep.domain)}">${rep.domain}%${rep.sufficient ? "" : " · parcial"}</b>`;
+    const mods = rep.modules.map((mr) => {
+      const subs = mr.subjects.filter(({ m }) => !anpdMapsOnlyData || m.domain !== null).map(({ subject: s, m }) => `
+        <li><span class="an-ms-title">${escapeHtml(s.title)}</span>${anpdBar(m.domain)}<span class="an-mod-pct">${m.domain === null ? "<small>sem histórico</small>" : m.domain + "%"}</span>
+        <small class="an-ms-comp">${m.domain === null ? "" : ["q", "r", "v", "t"].map((k) => `${{ q: "Quest.", r: "Recup.", v: "Rev.", t: "Ret." }[k]} ${m.comps[k] === null ? "—" : Math.round(m.comps[k])}`).join(" · ")}</small></li>`).join("");
+      return `<details class="an-module" data-an-mod="map:${escapeHtml(mr.module.id)}"${anpdOpenModules.has("map:" + mr.module.id) ? " open" : ""}>
+        <summary><span class="an-mod-name"><b>${escapeHtml(mr.module.name)}</b><small>${mr.nData} de ${mr.nTotal} assuntos com dados</small></span>${anpdBar(mr.domain)}<span class="an-mod-pct">${mr.domain === null ? "<small>sem dados</small>" : mr.domain + "%"}</span></summary>
+        <ul class="an-map-subjects">${subs || `<li class="hj-empty">Nenhum assunto com dados neste módulo.</li>`}</ul></details>`;
+    }).join("");
+    return `<section class="hj-card an-map">
+      <div class="hj-card-head"><h3>${anpdDot(t.id)}${escapeHtml(titles[t.id] || t.name)}</h3>${global}</div>
+      <p class="an-note">${rep.nData} de ${rep.nTotal} assuntos com histórico suficiente (${Math.round(rep.coverage * 100)}% da trilha por peso)${rep.sufficient ? "" : " · domínio parcial: ainda abaixo do mínimo para valer como indicador da trilha"}.</p>
+      ${mods}</section>`;
+  }).join("");
+  const how = `<details class="hj-card an-fold"><summary><h3>Como o domínio é calculado</h3><span>metodologia</span></summary>
+    <p class="an-note">Cada assunto combina quatro componentes: <b>Questões e aplicação prática 40%</b> (acerto, mínimo de ${ANPD_MIN_ITEMS} questões), <b>Recuperação ativa 25%</b> (acerto em flashcards e resumos de memória, mínimo de ${ANPD_MIN_ITEMS} itens), <b>Desempenho nas revisões 25%</b> (bem = 100, mais ou menos = 60, fui mal = 20) e <b>Retenção ao longo do tempo 10%</b> (revisões de 7 dias ou mais, reduzida por revisão atrasada ou por muito tempo sem revisar). Registros recentes pesam mais (meia-vida de 90 dias). Só há percentual com pelo menos 2 componentes com dados; os pesos dos que faltam são redistribuídos entre os existentes. O domínio de módulo e de trilha é a média dos assuntos que têm dados, ponderada pela prioridade (e pelo peso do módulo). Assuntos sem histórico ficam sem percentual e não entram na média.</p></details>`;
+  const bar = `<div class="an-maps-bar"><label class="an-inline"><input type="checkbox" id="anpdOnlyData"${anpdMapsOnlyData ? " checked" : ""} /> Mostrar só assuntos com dados</label></div>`;
+  return bar + maps + how;
+}
+
+// ---------------- Revisões e desempenho ----------------
+function anpdReviewList() {
+  const ctx = anpdCtx();
+  const bySub = new Map();
+  ctx.tasks.forEach((task, sid) => { if (task.reviewTopicId) bySub.set(task.reviewTopicId, sid); });
+  const subjects = new Map(ctx.a.subjects.map((s) => [s.id, s]));
+  return reviewEntries((r) => !r.done && r.dueDate <= addDaysIso(ctx.now, 7))
+    .filter(({ topic, review }) => bySub.has(topic.id) && subjects.get(bySub.get(topic.id)) && subjects.get(bySub.get(topic.id)).active && topic.reviews.find((x) => !x.done) === review)
+    .map(({ topic, review, stageIndex }) => ({ topic, rv: review, idx: stageIndex, sub: subjects.get(bySub.get(topic.id)), module: ctx.mods.get(subjects.get(bySub.get(topic.id)).module) }));
+}
+
+function anpdReviewsHtml() {
+  const ctx = anpdCtx();
+  const now = ctx.now;
+  const list = anpdReviewList();
+  const late = list.filter((r) => r.rv.dueDate < now), todayList = list.filter((r) => r.rv.dueDate === now), soon = list.filter((r) => r.rv.dueDate > now);
+  const shown = anpdAllReviews ? list : list.slice(0, 8);
+  const rows = shown.map((r) => `<li class="${r.rv.dueDate < now ? "late" : ""}"><div><b>${r.module ? anpdDot(r.module.track) : ""}${escapeHtml(r.sub.title)}</b>
+    <small>${escapeHtml(r.module ? r.module.name : "")} · ${escapeHtml(r.rv.stage)} · ${r.rv.dueDate < now ? "atrasada desde " + escapeHtml(formatDate(r.rv.dueDate)) : r.rv.dueDate === now ? "hoje" : escapeHtml(formatDate(r.rv.dueDate))}</small></div>
+    ${r.rv.dueDate <= now ? `<button type="button" class="hj-btn primary" data-an-act="review" data-topic="${escapeHtml(r.topic.id)}" data-idx="${r.idx}">Revisar</button>` : `<button type="button" class="hj-btn" data-an-act="review" data-topic="${escapeHtml(r.topic.id)}" data-idx="${r.idx}">Adiantar</button>`}</li>`).join("");
+  const revCard = `<section class="hj-card"><div class="hj-card-head"><h3>Revisões</h3><span>${late.length} atrasadas · ${todayList.length} hoje · ${soon.length} nos próximos 7 dias</span></div>
+    ${rows ? `<ul class="hj-list">${rows}</ul>` : `<p class="hj-empty">Nenhuma revisão marcada. As revisões (1, 7, 15, 30 e 60 dias) entram quando as três etapas de um assunto terminam.</p>`}
+    ${list.length > 8 ? `<button type="button" class="hj-btn" data-an-act="more-reviews">${anpdAllReviews ? "Mostrar menos" : `Ver todas (${list.length})`}</button>` : ""}</section>`;
+
+  // Onde estou errando
+  const subs = ctx.a.subjects.filter((s) => s.active).map((s) => ({ s, m: anpdSubjectMetrics(s, now, ctx) }));
+  const weak = subs.filter((x) => x.m.accQ !== null).sort((x, y) => x.m.accQ - y.m.accQ).slice(0, 5);
+  const falling = [...anpdFallingModules(ctx).entries()].map(([id, d]) => ({ module: ctx.mods.get(id), d })).filter((x) => x.module);
+  const notes = [];
+  ctx.tasks.forEach((task, sid) => {
+    (task.questions || []).forEach((q) => { if (q.note) notes.push({ date: q.date, title: task.title, tag: `questões ${q.correct}/${q.total}`, note: q.note }); });
+    (task.recalls || []).forEach((q) => { if (q.note) notes.push({ date: q.date, title: task.title, tag: `recuperação ${q.correct}/${q.total}`, note: q.note }); });
+    (task.errors || []).forEach((e) => notes.push({ date: e.date, title: task.title, tag: e.tag, note: e.note }));
+  });
+  notes.sort((x, y) => y.date.localeCompare(x.date));
+  const errCard = `<section class="hj-card"><div class="hj-card-head"><h3>Onde estou errando</h3><span>menor acerto em questões</span></div>
+    ${weak.length ? `<ul class="hj-list">${weak.map(({ s, m }) => `<li><div><b>${s.id ? "" : ""}${escapeHtml(s.title)}</b><small>${escapeHtml(ctx.mods.get(s.module) ? ctx.mods.get(s.module).name : "")} · ${m.nQ} questões</small></div><span class="an-dom ${anpdLevel(Math.round(m.accQ))}">${Math.round(m.accQ)}%</span></li>`).join("")}</ul>` : `<p class="hj-empty">Registre pelo menos ${ANPD_MIN_ITEMS} questões em um assunto para ele aparecer aqui.</p>`}
+    ${falling.length ? `<p class="an-note warn">Desempenho em queda: ${falling.map((f) => `${escapeHtml(f.module.name)} (${f.d} pts)`).join(", ")}. O plano aumenta a frequência desses módulos.</p>` : ""}
+    ${notes.length ? `<details class="an-errs"><summary>Caderno de erros (${notes.length})</summary><ul class="study-errors">${notes.slice(0, 12).map((n) => `<li><div class="study-errors-head"><b>${escapeHtml(n.title)}</b><span>${escapeHtml(n.tag)} · ${escapeHtml(formatDate(n.date))}</span></div><p>${escapeHtml(n.note)}</p></li>`).join("")}</ul></details>` : ""}</section>`;
+
+  // Últimos registros e tempo
+  const recs = [];
+  ctx.tasks.forEach((task) => {
+    (task.questions || []).forEach((q) => recs.push({ date: q.date, title: task.title, kind: "Questões", q }));
+    (task.recalls || []).forEach((q) => recs.push({ date: q.date, title: task.title, kind: "Recuperação", q }));
+  });
+  recs.sort((x, y) => y.date.localeCompare(x.date));
+  const recCard = `<section class="hj-card"><div class="hj-card-head"><h3>Desempenho registrado</h3><button type="button" class="hj-btn primary" data-an-act="perf-new">＋ Registrar questões ou recuperação</button></div>
+    ${recs.length ? `<ul class="hj-list">${recs.slice(0, 6).map((r) => `<li><div><b>${escapeHtml(r.title)}</b><small>${r.kind} · ${escapeHtml(formatDate(r.date))}</small></div><span class="an-dom ${anpdLevel(Math.round((r.q.correct / r.q.total) * 100))}">${r.q.correct}/${r.q.total}</span></li>`).join("")}</ul>` : `<p class="hj-empty">Nada registrado ainda. O domínio só existe a partir do que você registra aqui, nas atividades do dia e nas revisões.</p>`}</section>`;
+  const t7 = anpdTimeByTrack(addDaysIso(now, -6), now), t30 = anpdTimeByTrack(addDaysIso(now, -29), now);
+  const maxT = Math.max(1, ...["t1", "t2", "t3"].map((t) => t30[t].minutes));
+  const timeCard = `<section class="hj-card"><div class="hj-card-head"><h3>Tempo dedicado</h3><span>7 e 30 dias</span></div>
+    <ul class="an-time">${ctx.a.tracks.map((t) => `<li>${anpdDot(t.id)}<b>${escapeHtml(t.short)}</b><span class="an-bar"><i style="width:${(t30[t.id].minutes / maxT) * 100}%;background:${ANPD_TRACK_COLOR[t.id]}"></i></span><small>${escapeHtml(formatMinutes(t7[t.id].minutes))} · ${escapeHtml(formatMinutes(t30[t.id].minutes))}</small></li>`).join("")}</ul></section>`;
+  const head = `<div class="studies-top"><div class="studies-brand"><span class="studies-r lg">r</span><div><h2>Revisões e desempenho</h2><p>O que revisar, onde você erra e quanto tempo dedica a cada área.</p></div></div></div>`;
+  return head + revCard + `<div class="hj-grid">${errCard}${recCard}</div>` + timeCard;
+}
+
+// ---------------- Diálogos ----------------
+function anpdOpenDialog(title, body, onSubmit, { submit = "Salvar", extra = "" } = {}) {
+  const backdrop = $("#anpdDialogBackdrop");
+  const box = $("#anpdDialog");
+  if (!backdrop || !box) return;
+  anpdDialogSubmit = onSubmit;
+  box.innerHTML = `<div class="modal-header"><h2>${escapeHtml(title)}</h2><button class="icon-button" type="button" data-an-close aria-label="Fechar">×</button></div>
+    <form id="anpdDialogForm" class="an-form">${body}<div class="modal-actions an-modal-actions">${extra}<span class="an-spacer"></span><button class="secondary-button" type="button" data-an-close>Cancelar</button><button class="primary-button" type="submit">${escapeHtml(submit)}</button></div></form>`;
+  backdrop.classList.remove("hidden");
+  setTimeout(() => box.querySelector("input, select, textarea")?.focus(), 30);
+}
+function anpdCloseDialog() {
+  $("#anpdDialogBackdrop")?.classList.add("hidden");
+  anpdDialogSubmit = null;
+}
+const anpdField = (label, control, hint) => `<label class="an-field">${label}${control}${hint ? `<small>${hint}</small>` : ""}</label>`;
+const anpdOptions = (list, current) => list.map(([v, l]) => `<option value="${escapeHtml(v)}"${String(v) === String(current) ? " selected" : ""}>${escapeHtml(l)}</option>`).join("");
+const anpdVal = (form, name) => (form.elements[name] ? form.elements[name].value : "");
+
+function anpdOpenSubjectDialog(subId, moduleId) {
+  const a = studiesState.anpd;
+  const sub = subId ? a.subjects.find((s) => s.id === subId) : null;
+  const mod = a.modules.find((m) => m.id === (sub ? sub.module : moduleId));
+  if (!mod) return;
+  const linked = sub ? studiesState.tasks.find((t) => t.anpdSubject === sub.id) : null;
+  const free = studiesState.tasks.filter((t) => !t.anpdSubject && t.kind !== "juris").sort((x, y) => x.title.localeCompare(y.title, "pt-BR"));
+  const body = `
+    ${anpdField("Assunto", `<input name="title" required maxlength="200" value="${escapeHtml(sub ? sub.title : "")}" />`)}
+    ${anpdField("Referência normativa", `<input name="ref" maxlength="300" value="${escapeHtml(sub ? sub.ref : "")}" placeholder="Lei, artigo, resolução ou guia (só o que você conferiu)" />`)}
+    <div class="an-row3">
+      ${anpdField("Situação no edital", `<select name="status">${anpdOptions(anpdStatuses().map((k) => [k, ANPD_STATUS_LABEL[k]]), sub ? sub.status : "previsto")}</select>`)}
+      ${anpdField("Prioridade", `<select name="priority">${anpdOptions(anpdPriorities().map((k) => [k, ANPD_PRIORITY_LABEL[k]]), sub ? sub.priority : "media")}</select>`)}
+      ${anpdField("Dificuldade", `<select name="difficulty">${anpdOptions([[1, "Baixa"], [2, "Média"], [3, "Alta"]], sub ? sub.difficulty : 2)}</select>`)}
+    </div>
+    <div class="an-row3">
+      ${anpdField("Tempo de estudo (min)", `<input name="minutes" type="number" min="0" max="240" step="5" value="${sub && sub.minutes ? sub.minutes : ""}" placeholder="automático" />`)}
+      ${anpdField("Questões já cobradas", `<input name="freq" type="number" min="0" max="999" value="${sub && sub.freq !== null ? sub.freq : ""}" placeholder="não sei" />`, "só se você tiver o dado")}
+    </div>
+    ${sub ? (linked ? `<p class="an-note">Histórico ligado a: <b>${escapeHtml(linked.title)}</b></p>` : anpdField("Aproveitar um assunto já estudado", `<select name="link"><option value="">— não vincular —</option>${free.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml((studiesSubjectName(t.subject) || "Sem matéria") + " · " + t.title)}</option>`).join("")}</select>`, "leva as questões e revisões dele para este assunto")) : ""}
+    ${sub ? `<div class="an-field"><span>Alterações normativas</span>${sub.norm.length ? `<ul class="an-normlist">${sub.norm.map((n) => `<li><b>${escapeHtml(formatDate(n.date))}</b> ${escapeHtml(n.note)}</li>`).join("")}</ul>` : `<small>Nenhuma registrada.</small>`}
+      <div class="an-row3"><input name="normDate" type="date" value="${today()}" /><input name="normNote" class="an-span2" maxlength="400" placeholder="Nova alteração (ex.: nova redação do art. X)" /></div></div>` : ""}`;
+  const del = sub ? `<button type="button" class="delete-button" data-an-act="del-sub" data-sub="${escapeHtml(sub.id)}">Excluir</button>` : "";
+  anpdOpenDialog(sub ? "Editar assunto" : `Novo assunto em ${mod.name}`, body, (form) => {
+    const title = anpdVal(form, "title").trim();
+    if (!title) return false;
+    const data = {
+      title, ref: anpdVal(form, "ref").trim(), status: anpdVal(form, "status"), priority: anpdVal(form, "priority"),
+      difficulty: Number(anpdVal(form, "difficulty")) || 2, minutes: Number(anpdVal(form, "minutes")) || 0,
+      freq: anpdVal(form, "freq") === "" ? null : Math.max(0, Math.round(Number(anpdVal(form, "freq")) || 0))
+    };
+    let target = sub;
+    if (target) Object.assign(target, data);
+    else {
+      const order = a.subjects.filter((s) => s.module === mod.id).reduce((mx, s) => Math.max(mx, s.order), -1) + 1;
+      target = { id: makeId(), module: mod.id, norm: [], order, active: true, ...data };
+      a.subjects.push(target);
+    }
+    const note = anpdVal(form, "normNote").trim();
+    if (note) target.norm.push({ date: anpdVal(form, "normDate") || today(), note: note.slice(0, 400) });
+    const link = anpdVal(form, "link");
+    if (link) { const t = studiesState.tasks.find((x) => x.id === link && !x.anpdSubject); if (t) t.anpdSubject = target.id; }
+    const task = studiesState.tasks.find((t) => t.anpdSubject === target.id);
+    if (task) task.title = target.title;
+    anpdOpenModules.add(mod.id);
+    return true;
+  }, { extra: del });
+}
+
+function anpdOpenModuleDialog(modId, trackId) {
+  const a = studiesState.anpd;
+  const mod = modId ? a.modules.find((m) => m.id === modId) : null;
+  const body = `
+    ${anpdField("Módulo ou disciplina", `<input name="name" required maxlength="120" value="${escapeHtml(mod ? mod.name : "")}" />`)}
+    ${anpdField("Disciplina", `<input name="discipline" maxlength="80" value="${escapeHtml(mod ? mod.discipline : "")}" placeholder="Ex.: Direito Administrativo" />`)}
+    <div class="an-row3">
+      ${anpdField("Peso no domínio da trilha (1 a 5)", `<input name="weight" type="number" min="1" max="5" value="${mod ? mod.weight : 3}" />`)}
+      <label class="an-field an-check-field"><input name="active" type="checkbox"${!mod || mod.active ? " checked" : ""} /> Módulo ativo</label>
+    </div>`;
+  const del = mod ? `<button type="button" class="delete-button" data-an-act="del-mod" data-mod="${escapeHtml(mod.id)}">Excluir</button>` : "";
+  anpdOpenDialog(mod ? "Editar módulo" : `Novo módulo em ${anpdTrack(trackId).short}`, body, (form) => {
+    const name = anpdVal(form, "name").trim();
+    if (!name) return false;
+    const data = { name, discipline: anpdVal(form, "discipline").trim(), weight: Math.min(5, Math.max(1, Math.round(Number(anpdVal(form, "weight")) || 3))), active: form.elements.active.checked };
+    if (mod) Object.assign(mod, data);
+    else a.modules.push({ id: makeId(), track: trackId, order: a.modules.filter((m) => m.track === trackId).reduce((mx, m) => Math.max(mx, m.order), -1) + 1, ...data });
+    return true;
+  }, { extra: del });
+}
+
+// Registro de questões ou recuperação ativa (do plano do dia ou avulso).
+function anpdOpenPerfDialog({ subjectId = "", itemId = "", kind = "questoes" } = {}) {
+  const ctx = anpdCtx();
+  const found = itemId ? anpdPlanItem(itemId) : null;
+  if (found) { subjectId = found.item.subject; kind = found.item.kind; }
+  const fixed = subjectId ? ctx.a.subjects.find((s) => s.id === subjectId) : null;
+  const options = ctx.a.tracks.map((t) => `<optgroup label="${escapeHtml(t.short)}">${anpdActiveModules(t.id, ctx).map((m) => anpdModuleSubjects(m.id, ctx).map((s) => `<option value="${escapeHtml(s.id)}"${s.id === subjectId ? " selected" : ""}>${escapeHtml(m.name + " · " + s.title)}</option>`).join("")).join("")}</optgroup>`).join("");
+  const body = `
+    ${fixed ? `<p class="an-note"><b>${escapeHtml(fixed.title)}</b></p><input type="hidden" name="subject" value="${escapeHtml(fixed.id)}" />` : anpdField("Assunto", `<select name="subject" required><option value="">Escolha…</option>${options}</select>`)}
+    ${found ? `<input type="hidden" name="kind" value="${kind}" />` : anpdField("O que você fez", `<select name="kind">${anpdOptions([["questoes", "Questões resolvidas"], ["recuperacao", "Recuperação ativa (flashcards, resumo de memória)"]], kind)}</select>`)}
+    <div class="an-row3">
+      ${anpdField(kind === "recuperacao" ? "Itens revisados" : "Feitas", `<input name="total" type="number" min="1" max="500" required inputmode="numeric" />`)}
+      ${anpdField(kind === "recuperacao" ? "Lembrados" : "Certas", `<input name="correct" type="number" min="0" max="500" required inputmode="numeric" />`)}
+      ${found ? "" : anpdField("Tempo (min)", `<input name="minutes" type="number" min="0" max="480" step="5" placeholder="opcional" />`)}
+    </div>
+    ${anpdField("O que você errou ou esqueceu? (opcional, vai para o caderno de erros)", `<textarea name="note" maxlength="400"></textarea>`)}`;
+  anpdOpenDialog(kind === "recuperacao" ? "Registrar recuperação ativa" : "Registrar desempenho", body, (form) => {
+    const sid = anpdVal(form, "subject");
+    const k = anpdVal(form, "kind") || kind;
+    const ok = k === "recuperacao"
+      ? anpdRecordRecall(sid, anpdVal(form, "total"), anpdVal(form, "correct"), anpdVal(form, "note"), itemId, Number(anpdVal(form, "minutes")))
+      : anpdRecordQuestions(sid, anpdVal(form, "total"), anpdVal(form, "correct"), anpdVal(form, "note"), itemId, Number(anpdVal(form, "minutes")));
+    if (!ok) { showToast("Confira os números: as certas não podem passar das feitas."); return false; }
+    showToast("Desempenho registrado. O Mapa de Domínio foi atualizado.");
+    return "saved";
+  });
+}
+
+function anpdReadConfig() {
+  const a = studiesState.anpd;
+  const n = (id, dflt) => { const v = Number($("#" + id)?.value); return Number.isFinite(v) ? v : dflt; };
+  const c = a.config;
+  c.minutesByWeekday = c.minutesByWeekday.map((v, d) => Math.max(0, Math.min(720, Math.round(n("anpdMin" + d, v)))));
+  ["t1", "t2", "t3"].forEach((t) => {
+    c.timeShare[t] = Math.max(0, Math.min(100, n("anpdShare" + t, c.timeShare[t])));
+    c.readyWeight[t] = Math.max(0, Math.min(100, n("anpdWeight" + t, c.readyWeight[t])));
+    const name = ($("#anpdName" + t)?.value || "").trim();
+    const tr = a.tracks.find((x) => x.id === t);
+    if (name && tr) tr.short = name.slice(0, 40);
+  });
+  c.reviewCapPct = Math.max(5, Math.min(70, Math.round(n("anpdCap", c.reviewCapPct))));
+  c.minCoveragePct = Math.max(5, Math.min(100, Math.round(n("anpdCov", c.minCoveragePct))));
+  c.minSubjects = Math.max(1, Math.min(50, Math.round(n("anpdMinSub", c.minSubjects))));
+  if (!["t1", "t2", "t3"].some((t) => c.timeShare[t] > 0)) c.timeShare = anpdDefaultConfig().timeShare;
+  if (!["t1", "t2", "t3"].some((t) => c.readyWeight[t] > 0)) c.readyWeight = anpdDefaultConfig().readyWeight;
+}
+
+// ---------------- Eventos ----------------
+function anpdAfterChange(message) {
+  saveStudies();
+  renderStudies();
+  if (message) showToast(message);
+}
+function onAnpdClick(e) {
+  const tabRow = e.target.closest("[data-an-tab]");
+  const el = e.target.closest("[data-an-act]");
+  if (!el && tabRow) return setStudiesTab(tabRow.dataset.anTab);
+  if (!el) return;
+  const d = el.dataset;
+  const a = studiesState.anpd;
+  switch (d.anAct) {
+    case "study": return anpdCompleteStudy(d.id);
+    case "perf": return anpdOpenPerfDialog({ itemId: d.id });
+    case "perf-new": return anpdOpenPerfDialog({ subjectId: d.sub || "" });
+    case "review": return openCompleteReviewModal(d.topic, Number(d.idx));
+    case "open": {
+      const sub = a.subjects.find((s) => s.id === d.sub);
+      if (sub) openStudiesModal(anpdEnsureTask(sub));
+      return;
+    }
+    case "pin": {
+      const it = anpdPinToday(d.sub);
+      return anpdAfterChange(it ? `"${it.title}" entrou no plano de hoje.` : "");
+    }
+    case "regen": return (anpdRegenerateToday(), anpdAfterChange("Plano de hoje atualizado: o que já foi feito ficou."));
+    case "more-reviews": anpdAllReviews = !anpdAllReviews; return renderStudies();
+    case "edit-sub": return anpdOpenSubjectDialog(d.sub);
+    case "add-sub": return anpdOpenSubjectDialog("", d.mod);
+    case "edit-mod": return anpdOpenModuleDialog(d.mod);
+    case "add-mod": return anpdOpenModuleDialog("", d.track);
+    case "del-sub": {
+      const sub = a.subjects.find((s) => s.id === d.sub);
+      if (!sub || !confirm(`Excluir "${sub.title}" da matriz? O histórico de estudo (questões e revisões) continua guardado em Estudos › Anteriores.`)) return;
+      a.subjects = a.subjects.filter((s) => s.id !== sub.id);
+      if (!a.removed.includes(sub.id)) a.removed.push(sub.id);
+      a.plan && Object.values(a.plan).forEach((p) => { p.items = p.items.filter((it) => it.done || it.subject !== sub.id); });
+      anpdCloseDialog();
+      return anpdAfterChange("Assunto excluído da matriz.");
+    }
+    case "del-mod": {
+      const mod = a.modules.find((m) => m.id === d.mod);
+      const subs = a.subjects.filter((s) => s.module === d.mod);
+      if (!mod || !confirm(`Excluir o módulo "${mod.name}" e seus ${plural(subs.length, "assunto", "assuntos")} da matriz? O histórico de estudo continua guardado. Para só esconder, desmarque "Módulo ativo".`)) return;
+      subs.forEach((s) => { if (!a.removed.includes(s.id)) a.removed.push(s.id); });
+      if (!a.removed.includes(mod.id)) a.removed.push(mod.id);
+      a.subjects = a.subjects.filter((s) => s.module !== mod.id);
+      a.modules = a.modules.filter((m) => m.id !== mod.id);
+      anpdCloseDialog();
+      return anpdAfterChange("Módulo excluído da matriz.");
+    }
+    case "save-config": {
+      anpdReadConfig();
+      anpdRegenerateToday(a.config.minutesByWeekday[anpdWeekdayOf(today())]);
+      return anpdAfterChange("Ajustes salvos e plano de hoje refeito (o que já foi feito ficou).");
+    }
+    case "restore-seed": {
+      a.removed = [];
+      anpdEnsureSeed();
+      return anpdAfterChange("Assuntos da matriz inicial restaurados.");
+    }
+  }
+}
+
+function initAnpdPlatform() {
+  const panel = $("#studiesPanelAnpd");
+  if (!panel) return;
+  panel.addEventListener("click", onAnpdClick);
+  panel.addEventListener("keydown", (e) => {
+    const row = e.target.closest("tr[data-an-tab]");
+    if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); setStudiesTab(row.dataset.anTab); }
+  });
+  panel.addEventListener("change", (e) => {
+    if (e.target.id === "anpdOnlyData") { anpdMapsOnlyData = e.target.checked; renderStudies(); }
+    if (e.target.id === "anpdTodayMinutes") {
+      const v = Math.max(0, Math.min(720, Math.round(Number(e.target.value) || 0)));
+      anpdRegenerateToday(v);
+      anpdAfterChange("Plano de hoje refeito para " + formatMinutes(v) + ".");
+    }
+  });
+  // <details> não propaga "toggle": a captura guarda quais módulos estão abertos.
+  panel.addEventListener("toggle", (e) => {
+    const id = e.target.dataset && e.target.dataset.anMod;
+    if (!id) return;
+    if (e.target.open) anpdOpenModules.add(id); else anpdOpenModules.delete(id);
+  }, true);
+  const backdrop = $("#anpdDialogBackdrop");
+  backdrop?.addEventListener("click", (e) => {
+    if (e.target === backdrop || e.target.closest("[data-an-close]")) return anpdCloseDialog();
+    const del = e.target.closest("[data-an-act]");
+    if (del) onAnpdClick(e);
+  });
+  $("#anpdDialog")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!anpdDialogSubmit) return;
+    const result = anpdDialogSubmit(e.target);
+    if (!result) return;
+    anpdCloseDialog();
+    if (result === "saved") { renderStudies(); return; }
+    anpdAfterChange("Salvo.");
+  });
+}
+initAnpdPlatform();
 // ---- Finanças · Investimentos & Metas ----
 // Investimentos (reserva de emergência, desafio e os criados) ficam fora dos
 // meses, como as dívidas: cada um guarda quanto já tem, a meta, quanto pretende

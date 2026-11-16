@@ -320,14 +320,25 @@
         <!-- Aba Estudos (r amarelo) -->
         <section class="studies-section hidden" id="studiesSection" aria-label="Aba estudos">
           <div class="studies-tabs" id="studiesTabs" role="tablist">
-            <button type="button" class="studies-tab active" data-studies-tab="today" role="tab">☀️ Hoje <b class="count-badge hidden" id="reviewsTabBadge">0</b></button>
-            <button type="button" class="studies-tab" data-studies-tab="schedule" role="tab">🗓 Cronograma</button>
-            <button type="button" class="studies-tab" data-studies-tab="activities" role="tab">📚 Atividades</button>
-            <button type="button" class="studies-tab" data-studies-tab="exams" role="tab">📝 Provas</button>
-            <button type="button" class="studies-tab" data-studies-tab="notebook" role="tab">📒 Caderno</button>
+            <button type="button" class="studies-tab active" data-studies-tab="panel" role="tab">🏠 Painel geral</button>
+            <button type="button" class="studies-tab" data-studies-tab="t1" role="tab">🔐 Proteção de Dados</button>
+            <button type="button" class="studies-tab" data-studies-tab="t2" role="tab">🏛 Regulação e Administração</button>
+            <button type="button" class="studies-tab" data-studies-tab="t3" role="tab">📖 Conhecimentos Gerais</button>
+            <button type="button" class="studies-tab" data-studies-tab="maps" role="tab">🗺 Mapas de Domínio</button>
+            <button type="button" class="studies-tab" data-studies-tab="anpdrev" role="tab">🔁 Revisões e Desempenho <b class="count-badge hidden" id="anpdRevBadge">0</b></button>
+            <button type="button" class="studies-tab" data-studies-tab="legacy" role="tab">🗂 Anteriores</button>
+          </div>
+          <div class="studies-subtabs hidden" id="studiesLegacyTabs" role="group" aria-label="Abas anteriores dos Estudos">
+            <button type="button" data-studies-tab="today" aria-pressed="false">☀️ Hoje <b class="count-badge hidden" id="reviewsTabBadge">0</b></button>
+            <button type="button" data-studies-tab="schedule" aria-pressed="false">🗓 Cronograma</button>
+            <button type="button" data-studies-tab="activities" aria-pressed="false">📚 Atividades</button>
+            <button type="button" data-studies-tab="exams" aria-pressed="false">📝 Provas</button>
+            <button type="button" data-studies-tab="notebook" aria-pressed="false">📒 Caderno</button>
           </div>
 
-          <div class="studies-panel" id="studiesPanelToday"></div>
+          <div class="studies-panel" id="studiesPanelAnpd"></div>
+
+          <div class="studies-panel hidden" id="studiesPanelToday"></div>
 
           <div class="studies-panel hidden" id="studiesPanelSchedule"></div>
 
@@ -1408,6 +1419,10 @@
           </div>
         </form>
       </section>
+    </div>
+
+    <div class="modal-backdrop hidden" id="anpdDialogBackdrop">
+      <section class="task-modal anpd-dialog" id="anpdDialog" role="dialog" aria-modal="true"></section>
     </div>
 
     <div class="modal-backdrop hidden" id="studyQuestionsBackdrop">
