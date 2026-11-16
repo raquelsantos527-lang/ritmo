@@ -12537,7 +12537,9 @@ function renderWeather(data) {
     card.className = "weather-day";
     // "AAAA-MM-DD" com new Date() vira meia-noite UTC, que no Brasil ainda é o
     // dia anterior: o dia da semana saía um dia atrasado.
-    const date = dateOfIsoSafe(day.date);
+    // A função do servidor manda "AAAA-MM-DDT12:00:00": só os 10 primeiros
+    // caracteres são a data (com a hora, o dia virava 1 e todo card dizia "dom").
+    const date = dateOfIsoSafe(String(day.date || "").slice(0, 10));
     const label = index === 0 ? "Hoje" : new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(date).replace(".", "");
     card.innerHTML = '<strong></strong><span class="weather-day-icon"></span><div class="weather-day-temp"><b></b> / <span></span>°</div><small class="weather-day-rain"></small>';
     card.querySelector("strong").textContent = label;
