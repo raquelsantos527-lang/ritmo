@@ -190,10 +190,18 @@ function routineStudyPanel(pieces = []) {
   // não se repetem embaixo.
   body.insertAdjacentHTML("beforeend", scheduleRoutineHtml());
   const inSchedule = scheduleTodayTaskIds();
-  // Itens de outros assuntos trazidos para hoje, ainda sem bloco.
-  const brought = pieces.filter((p) => p.kind === "item" && !p.slot && p.task.date !== today() && !inSchedule.has(p.task.id));
-  if (brought.length) body.insertAdjacentHTML("beforeend", `<div class="sp-list">${brought.map((p) => studyPieceHtml(p, { moveTo: routineBlocksFor(today()) })).join("")}</div>`);
-  renderStudiesList(body, { skip: inSchedule });
+  // Atividades dos outros assuntos de hoje, ainda sem bloco: ficam aqui no
+  // mesmo quadro do cronograma (cada uma arrasta para um bloco), sem um cartão
+  // à parte por assunto.
+  const brought = pieces.filter((p) => p.kind === "item" && !p.slot && !inSchedule.has(p.task.id));
+  if (brought.length) {
+    body.insertAdjacentHTML("beforeend", `<div class="cr-today crt-routine">
+      <div class="day-studies-head"><span aria-hidden="true">📘</span> <strong>Outras atividades de hoje</strong></div>
+      <div class="sp-list">${brought.map((p) => studyPieceHtml(p, { moveTo: routineBlocksFor(today()) })).join("")}</div></div>`);
+  }
+  // Só assunto sem nenhuma atividade cadastrada ainda precisa do cartão.
+  const withItems = new Set(studiesState.tasks.filter((t) => STUDY_STAGE_KEYS.some((k) => (t.stages[k] || []).length)).map((t) => t.id));
+  renderStudiesList(body, { skip: new Set([...inSchedule, ...withItems]) });
   renderReviewsList(body);
   if (!body.children.length) body.innerHTML = `<p class="rt-empty">Nada de estudo marcado para hoje.</p>`;
   return panel;

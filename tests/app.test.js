@@ -481,7 +481,7 @@ test("Próximos dias: cada dia com os blocos da rotina, quanto está cheio, band
   }
 });
 
-test("Estudo na rotina: 'Desmembrar no Trabalho' manda cada item pendente do assunto para o bloco Trabalho", async () => {
+test("Estudo na rotina: os itens do assunto de hoje são atividades soltas no quadro do cronograma, sem cartão à parte", async () => {
   const app = await loadApp();
   try {
     await app.login("A");
@@ -499,33 +499,22 @@ test("Estudo na rotina: 'Desmembrar no Trabalho' manda cada item pendente do ass
     s.saveStudies();
     const doc = app.document;
     doc.querySelector('.nav-item[data-view="today"]').click();
-    const hasWork = s.routineBlocksFor(todayIso).some((b) => b.id === "trabalho");
-    const btn = doc.querySelector(".rt-study .sp-split");
-    if (!hasWork) {
-      assert.equal(btn, null, "fim de semana não tem bloco Trabalho");
-      return;
-    }
-    assert.match(btn.textContent, /Desmembrar no Trabalho \(3\)/);
-    btn.click();
-    const work = doc.querySelector('.rt-block[data-block="trabalho"]');
-    const titles = Array.from(work.querySelectorAll(".sp-piece .sp-title"), (el) => el.textContent.trim());
-    assert.equal(titles.length, 3, "cada item vira uma atividade separada");
+    assert.equal(doc.querySelector(".rt-study .study-task"), null, "sem o cartão laranja por assunto");
+    assert.equal(doc.querySelector(".rt-study .sp-split"), null, "sem botão de desmembrar");
+    const titles = Array.from(doc.querySelectorAll('.rt-study [data-piece^="i|lic|"] .sp-title'), (el) => el.textContent.trim());
+    assert.equal(titles.length, 4, "cada item é uma atividade separada");
     assert.ok(titles.some((t) => /Videoaula/.test(t)) && titles.some((t) => /Resumo/.test(t)) && titles.some((t) => /Questões/.test(t)));
-    assert.ok(!titles.some((t) => /Ler art\. 75/.test(t)), "item já feito não vai");
-    assert.equal(doc.querySelector(".rt-study .sp-split"), null, "botão some quando não sobra item no cartão");
-    assert.match(doc.querySelector(".rt-study .sp-away").textContent, /3 itens já estão nos blocos/);
 
-    // Atalhos no item: um toque troca de bloco; "Estudo" devolve ao cartão.
+    // Atalhos no item: um toque leva para o bloco; "Estudo" devolve ao quadro.
     const resumo = 'i|lic|reconhecimento|0';
-    const chips = Array.from(doc.querySelectorAll(`[data-piece-move="${resumo}"]`), (b) => b.textContent);
-    assert.deepEqual(chips, ["Manhã", "Noite", "Estudo"], "sem o bloco em que já está");
     doc.querySelector(`[data-piece-move="${resumo}"][data-piece-to="noite"]`).click();
     assert.equal(s.studiesState.tasks[0].stages.reconhecimento[0].slot, "noite");
     assert.match(doc.querySelector('.rt-block[data-block="noite"]').textContent, /Resumo/);
-    assert.ok(!doc.querySelector('.rt-block[data-block="trabalho"]').textContent.includes("Resumo"));
+    const chips = Array.from(doc.querySelectorAll(`[data-piece-move="${resumo}"]`), (b) => b.textContent);
+    assert.ok(chips.includes("Estudo") && !chips.includes("Noite"), "sem o bloco em que já está");
     doc.querySelector(`[data-piece-move="${resumo}"][data-piece-to=""]`).click();
     assert.equal(s.studiesState.tasks[0].stages.reconhecimento[0].slot, undefined);
-    assert.ok(doc.querySelector(`.rt-study [data-piece="${resumo}"]`), "volta ao cartão do assunto");
+    assert.ok(doc.querySelector(`.rt-study [data-piece="${resumo}"]`), "volta ao quadro do estudo");
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
@@ -562,7 +551,6 @@ test("Estudo na rotina: cada item e revisão vai para um bloco, ganha horário e
     const block = doc.querySelector(`.rt-block[data-block="${first}"]`);
     assert.match(block.querySelector(".sp-piece").textContent, /06:30[\s\S]*Ler art\. 75/);
     assert.deepEqual(rows().length, 1, "sai do cartão do assunto");
-    assert.match(doc.querySelector(".rt-study .sp-away").textContent, /1 item já está num bloco/);
 
     // Revisão para o mesmo bloco.
     s.moveStudyPiece("r|t|0", todayIso, first);
@@ -579,7 +567,7 @@ test("Estudo na rotina: cada item e revisão vai para um bloco, ganha horário e
     const night = s.routineBlocksFor(iso(2)).some((b) => b.id === "noite") ? "noite" : "manha";
     s.moveStudyPiece("i|lic|conhecimento|1", iso(2), night);
     assert.equal(s.studiesState.tasks[0].stages.conhecimento[1].date, iso(2));
-    assert.match(doc.querySelector(".rt-study .sp-away").textContent, /1 item foi para outro dia/);
+    assert.ok(!doc.querySelector('.rt-study [data-piece="i|lic|conhecimento|1"]'), "sai de hoje");
     doc.querySelector('.nav-item[data-view="week"]').click();
     assert.match(doc.querySelector(`[data-wp-zone="${iso(2)}|${night}"]`).textContent, /Resumo/);
 
