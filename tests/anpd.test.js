@@ -459,3 +459,60 @@ test("Hoje: o quadro 'Estudo de hoje' mostra o cronograma da ANPD e dá para enc
     assert.deepEqual(app.errors, []);
   } finally { app.close(); }
 });
+
+test("Hoje: bloco do cronograma arrasta para um bloco, ganha horário livre e pode ir para amanhã", async () => {
+  const app = await loadApp({ now: MONDAY });
+  try {
+    const s = await openStudies(app);
+    app.document.querySelector('.nav-item[data-view="today"]').click();
+    await wait(30);
+    const doc = app.document;
+    const day = () => s.studiesState.anpd.plan[iso(app)];
+    const [first, second] = day().items;
+    // arrastar para o bloco Manhã
+    const row = doc.querySelector(`.rt-study [data-an-drag="${first.id}"]`);
+    assert.ok(row, "bloco pendente é arrastável");
+    const drag = (type, el) => { const ev = new app.window.Event(type, { bubbles: true, cancelable: true }); ev.dataTransfer = { setData() {}, getData: () => "", effectAllowed: "", dropEffect: "" }; el.dispatchEvent(ev); };
+    drag("dragstart", row);
+    drag("drop", doc.querySelector('.rt-block[data-block="manha"] .rt-body'));
+    assert.equal(day().items.find((x) => x.id === first.id).slot, "manha");
+    // horário livre: 19:30 cai dentro de Noite (18:30–22:30)
+    const input = doc.querySelector(`[data-an-time="${second.id}"]`);
+    input.value = "19:30";
+    input.dispatchEvent(new app.window.Event("change", { bubbles: true }));
+    const timed = day().items.find((x) => x.id === second.id);
+    assert.equal(timed.time, "19:30");
+    assert.equal(timed.slot, "noite");
+    // amanhã
+    const before = day().items.length;
+    doc.querySelector(`[data-an-tomorrow="${second.id}"]`).click();
+    assert.equal(day().items.length, before - 1);
+    const next = s.studiesState.anpd.plan[iso(app, 1)];
+    assert.ok(next && next.carry, "amanhã guarda a atividade adiada");
+    assert.equal(next.items.length, 1);
+    assert.equal(next.items[0].subject, second.subject);
+    assert.equal(next.items[0].slot, "");
+    assert.equal(next.items[0].time, "");
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});
+
+test("Hoje: plano de um dia só com atividades adiadas é completado quando o dia chega", async () => {
+  const app = await loadApp({ now: MONDAY });
+  try {
+    const s = await openStudies(app);
+    const a = s.studiesState.anpd;
+    const today = iso(app);
+    const it = a.plan[today].items[0];
+    s.anpdMoveToTomorrow(it.id);
+    const tomorrow = iso(app, 1);
+    // finge que amanhã virou hoje
+    const real = a.plan[tomorrow];
+    delete a.plan[today];
+    a.plan[today] = real;
+    assert.equal(s.anpdEnsureToday(), true);
+    assert.ok(!a.plan[today].carry);
+    assert.ok(a.plan[today].items.some((x) => x.subject === it.subject), "a adiada continua");
+    assert.ok(a.plan[today].items.length > 1, "o resto do plano foi montado em volta");
+  } finally { app.close(); }
+});

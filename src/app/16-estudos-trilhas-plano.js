@@ -306,12 +306,46 @@ function anpdSyncPlan(ctx) {
 function anpdEnsureToday() {
   const a = studiesState.anpd;
   const iso = today();
-  if (a.plan[iso]) return false;
+  const prev = a.plan[iso];
+  if (prev && !prev.carry) return false;
+  // Dia que só tinha atividades adiadas: elas ficam e o resto do plano é montado em volta.
+  const keep = prev ? prev.items : [];
   const minutes = anpdMinutesOn(iso);
   const ctx = anpdCtx();
-  const built = anpdBuildItems(iso, minutes, [], ctx, null);
-  a.plan[iso] = { minutes, createdAt: Date.now(), items: built.items };
+  const built = anpdBuildItems(iso, minutes, keep, ctx, null);
+  a.plan[iso] = { minutes, createdAt: prev ? prev.createdAt : Date.now(), items: [...keep, ...built.items] };
   return true;
+}
+
+// ---- Horário e adiamento de uma atividade de hoje ----
+// Horário dentro de um bloco do dia (manhã, trabalho, noite…) já põe a
+// atividade nele; fora dos blocos ela fica no quadro do estudo, com a hora.
+function anpdSetItemTime(id, time) {
+  const plan = anpdPlanDay(today());
+  const it = plan && plan.items.find((x) => x.id === id);
+  if (!it) return null;
+  it.time = /^([01]\d|2[0-3]):[0-5]\d$/.test(time || "") ? time : "";
+  if (it.time) {
+    const s = typeof suggestTaskSlot === "function" ? suggestTaskSlot({ time: it.time, date: today() }) : { id: "livre" };
+    it.slot = s.id !== "livre" ? s.id : "";
+  }
+  return it;
+}
+// Manda uma atividade pendente de hoje para o dia seguinte (sem bloco nem
+// horário). Devolve o item no novo dia, ou null.
+function anpdMoveToTomorrow(id) {
+  const a = studiesState.anpd;
+  const iso = today();
+  const plan = a.plan[iso];
+  const it = plan && plan.items.find((x) => x.id === id);
+  if (!it || it.done) return null;
+  const next = addDaysIso(iso, 1);
+  plan.items = plan.items.filter((x) => x !== it);
+  const dest = a.plan[next] || (a.plan[next] = { minutes: anpdMinutesOn(next), createdAt: Date.now(), items: [], carry: true });
+  const moved = { ...it, id: it.id.startsWith(iso + ":") ? next + it.id.slice(iso.length) : `${next}:${it.kind}:${it.subject}`, slot: "", time: "", pinned: true };
+  const same = dest.items.find((x) => x.id === moved.id);
+  if (!same) dest.items.push(moved);
+  return same || moved;
 }
 
 // Refaz as atividades que ainda não foram feitas (as feitas e as fixadas ficam).
@@ -335,7 +369,7 @@ function anpdPinToday(subjectId, kindWanted) {
   const module = sub && a.modules.find((m) => m.id === sub.module);
   if (!sub || !module) return null;
   const iso = today();
-  if (!a.plan[iso]) anpdEnsureToday();
+  if (!a.plan[iso] || a.plan[iso].carry) anpdEnsureToday();
   const plan = a.plan[iso];
   const existing = plan.items.find((it) => it.subject === sub.id && it.kind !== "revisao" && (!it.done || !kindWanted || it.kind === kindWanted));
   if (existing) { existing.pinned = true; return existing; }
@@ -480,8 +514,10 @@ function anpdProjection(count) {
     const iso = addDaysIso(iso0, i);
     const minutes = anpdMinutesOn(iso);
     if (!minutes) { out.push({ iso, minutes: 0, items: [], reviewsLeft: 0 }); continue; }
-    const built = anpdBuildItems(iso, minutes, [], ctx, sim);
-    out.push({ iso, minutes, items: built.items, reviewsLeft: built.reviewsLeft });
+    const planned = anpdPlanDay(iso);
+    const kept = planned && planned.carry ? planned.items : [];
+    const built = anpdBuildItems(iso, minutes, kept, ctx, sim);
+    out.push({ iso, minutes, items: [...kept, ...built.items], reviewsLeft: built.reviewsLeft });
   }
   return out;
 }

@@ -101,9 +101,12 @@ function normalizeAnpd(raw) {
       perf: it && it.perf && Number(it.perf.total) > 0 ? { total: Math.round(Number(it.perf.total)), correct: Math.min(Math.round(Number(it.perf.total)), Math.max(0, Math.round(Number(it.perf.correct) || 0))) } : null,
       pinned: Boolean(it && it.pinned),
       // Parte do dia escolhida na tela Hoje (manhã, trabalho, tarde, noite); "" = sem bloco.
-      slot: ["manha", "trabalho", "tarde", "noite"].includes(it && it.slot) ? it.slot : ""
+      slot: ["manha", "trabalho", "tarde", "noite"].includes(it && it.slot) ? it.slot : "",
+      // Horário livre escolhido na tela Hoje (HH:MM); "" = sem horário.
+      time: /^([01]\d|2[0-3]):[0-5]\d$/.test(it && it.time) ? it.time : ""
     })).filter((it) => it.id);
-    plan[day] = { minutes: Math.round(num(p.minutes, 0, 1440, 0)), createdAt: Number(p.createdAt) || Date.now(), items };
+    // `carry`: dia que só tem atividades adiadas de outro dia; o resto do plano é montado quando o dia chegar.
+    plan[day] = { minutes: Math.round(num(p.minutes, 0, 1440, 0)), createdAt: Number(p.createdAt) || Date.now(), items, ...(p.carry ? { carry: true } : {}) };
   });
   // Estudo feito fora do plano (registro avulso de desempenho): { date, subject, track, minutes, kind }.
   const log = (Array.isArray(r.log) ? r.log : []).map((l) => ({

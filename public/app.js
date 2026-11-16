@@ -851,9 +851,12 @@ function normalizeAnpd(raw) {
       perf: it && it.perf && Number(it.perf.total) > 0 ? { total: Math.round(Number(it.perf.total)), correct: Math.min(Math.round(Number(it.perf.total)), Math.max(0, Math.round(Number(it.perf.correct) || 0))) } : null,
       pinned: Boolean(it && it.pinned),
       // Parte do dia escolhida na tela Hoje (manhã, trabalho, tarde, noite); "" = sem bloco.
-      slot: ["manha", "trabalho", "tarde", "noite"].includes(it && it.slot) ? it.slot : ""
+      slot: ["manha", "trabalho", "tarde", "noite"].includes(it && it.slot) ? it.slot : "",
+      // Horário livre escolhido na tela Hoje (HH:MM); "" = sem horário.
+      time: /^([01]\d|2[0-3]):[0-5]\d$/.test(it && it.time) ? it.time : ""
     })).filter((it) => it.id);
-    plan[day] = { minutes: Math.round(num(p.minutes, 0, 1440, 0)), createdAt: Number(p.createdAt) || Date.now(), items };
+    // `carry`: dia que só tem atividades adiadas de outro dia; o resto do plano é montado quando o dia chegar.
+    plan[day] = { minutes: Math.round(num(p.minutes, 0, 1440, 0)), createdAt: Number(p.createdAt) || Date.now(), items, ...(p.carry ? { carry: true } : {}) };
   });
   // Estudo feito fora do plano (registro avulso de desempenho): { date, subject, track, minutes, kind }.
   const log = (Array.isArray(r.log) ? r.log : []).map((l) => ({
@@ -9691,12 +9694,46 @@ function anpdSyncPlan(ctx) {
 function anpdEnsureToday() {
   const a = studiesState.anpd;
   const iso = today();
-  if (a.plan[iso]) return false;
+  const prev = a.plan[iso];
+  if (prev && !prev.carry) return false;
+  // Dia que só tinha atividades adiadas: elas ficam e o resto do plano é montado em volta.
+  const keep = prev ? prev.items : [];
   const minutes = anpdMinutesOn(iso);
   const ctx = anpdCtx();
-  const built = anpdBuildItems(iso, minutes, [], ctx, null);
-  a.plan[iso] = { minutes, createdAt: Date.now(), items: built.items };
+  const built = anpdBuildItems(iso, minutes, keep, ctx, null);
+  a.plan[iso] = { minutes, createdAt: prev ? prev.createdAt : Date.now(), items: [...keep, ...built.items] };
   return true;
+}
+
+// ---- Horário e adiamento de uma atividade de hoje ----
+// Horário dentro de um bloco do dia (manhã, trabalho, noite…) já põe a
+// atividade nele; fora dos blocos ela fica no quadro do estudo, com a hora.
+function anpdSetItemTime(id, time) {
+  const plan = anpdPlanDay(today());
+  const it = plan && plan.items.find((x) => x.id === id);
+  if (!it) return null;
+  it.time = /^([01]\d|2[0-3]):[0-5]\d$/.test(time || "") ? time : "";
+  if (it.time) {
+    const s = typeof suggestTaskSlot === "function" ? suggestTaskSlot({ time: it.time, date: today() }) : { id: "livre" };
+    it.slot = s.id !== "livre" ? s.id : "";
+  }
+  return it;
+}
+// Manda uma atividade pendente de hoje para o dia seguinte (sem bloco nem
+// horário). Devolve o item no novo dia, ou null.
+function anpdMoveToTomorrow(id) {
+  const a = studiesState.anpd;
+  const iso = today();
+  const plan = a.plan[iso];
+  const it = plan && plan.items.find((x) => x.id === id);
+  if (!it || it.done) return null;
+  const next = addDaysIso(iso, 1);
+  plan.items = plan.items.filter((x) => x !== it);
+  const dest = a.plan[next] || (a.plan[next] = { minutes: anpdMinutesOn(next), createdAt: Date.now(), items: [], carry: true });
+  const moved = { ...it, id: it.id.startsWith(iso + ":") ? next + it.id.slice(iso.length) : `${next}:${it.kind}:${it.subject}`, slot: "", time: "", pinned: true };
+  const same = dest.items.find((x) => x.id === moved.id);
+  if (!same) dest.items.push(moved);
+  return same || moved;
 }
 
 // Refaz as atividades que ainda não foram feitas (as feitas e as fixadas ficam).
@@ -9720,7 +9757,7 @@ function anpdPinToday(subjectId, kindWanted) {
   const module = sub && a.modules.find((m) => m.id === sub.module);
   if (!sub || !module) return null;
   const iso = today();
-  if (!a.plan[iso]) anpdEnsureToday();
+  if (!a.plan[iso] || a.plan[iso].carry) anpdEnsureToday();
   const plan = a.plan[iso];
   const existing = plan.items.find((it) => it.subject === sub.id && it.kind !== "revisao" && (!it.done || !kindWanted || it.kind === kindWanted));
   if (existing) { existing.pinned = true; return existing; }
@@ -9865,8 +9902,10 @@ function anpdProjection(count) {
     const iso = addDaysIso(iso0, i);
     const minutes = anpdMinutesOn(iso);
     if (!minutes) { out.push({ iso, minutes: 0, items: [], reviewsLeft: 0 }); continue; }
-    const built = anpdBuildItems(iso, minutes, [], ctx, sim);
-    out.push({ iso, minutes, items: built.items, reviewsLeft: built.reviewsLeft });
+    const planned = anpdPlanDay(iso);
+    const kept = planned && planned.carry ? planned.items : [];
+    const built = anpdBuildItems(iso, minutes, kept, ctx, sim);
+    out.push({ iso, minutes, items: [...kept, ...built.items], reviewsLeft: built.reviewsLeft });
   }
   return out;
 }
@@ -9936,7 +9975,8 @@ function anpdItemHtml(it, ctx) {
 }
 function anpdSortItems(items) {
   const rank = (it) => (it.kind === "revisao" ? 0 : 1);
-  return items.slice().sort((a, b) => Number(a.done) - Number(b.done) || rank(a) - rank(b) || a.track.localeCompare(b.track));
+  const time = (it) => it.time || "99:99";
+  return items.slice().sort((a, b) => Number(a.done) - Number(b.done) || time(a).localeCompare(time(b)) || rank(a) - rank(b) || a.track.localeCompare(b.track));
 }
 
 function anpdTodayHtml(ctx, onlyTrack) {
@@ -10363,6 +10403,11 @@ function anpdAfterChange(message) {
 function onAnpdClick(e) {
   const tabRow = e.target.closest("[data-an-tab]");
   const slotBtn = e.target.closest("[data-an-slot]");
+  const tomorrowBtn = e.target.closest("[data-an-tomorrow]");
+  if (tomorrowBtn) {
+    const it = anpdMoveToTomorrow(tomorrowBtn.dataset.anTomorrow);
+    return anpdAfterChange(it ? `"${it.title}" foi para amanhã.` : "");
+  }
   if (slotBtn) {
     const it = anpdSetItemSlot(slotBtn.dataset.id, slotBtn.dataset.anSlot);
     return anpdAfterChange(it && it.slot ? `"${it.title}" foi para ${anpdSlotName(it.slot)}.` : "");
@@ -10437,6 +10482,18 @@ function anpdSetItemSlot(id, slot) {
   it.slot = it.slot === slot ? "" : slot;
   return it;
 }
+// Soltar num bloco põe a atividade nele (e tira a hora se ela não cabe no bloco).
+function anpdAssignSlot(id, slot) {
+  const plan = anpdPlanDay(today());
+  const it = plan && plan.items.find((x) => x.id === id);
+  if (!it) return null;
+  it.slot = slot;
+  if (it.time) {
+    const b = routineBlocksFor(today()).find((x) => x.id === slot);
+    if (!slot || (b && !(it.time >= b.start && it.time < b.end))) it.time = "";
+  }
+  return it;
+}
 function anpdActionHtml(it, ctx) {
   const topic = it.kind === "revisao" ? ctx.topics.get(it.topicId) : null;
   if (it.kind === "estudo") return `data-an-act="study" data-id="${escapeHtml(it.id)}"`;
@@ -10448,15 +10505,21 @@ function anpdRoutineItemHtml(it, ctx, blocks, { compact = false } = {}) {
   const mod = ctx.mods.get(it.module);
   const act = it.done ? "" : anpdActionHtml(it, ctx);
   const perf = it.done && it.perf ? ` · ${it.perf.correct}/${it.perf.total}` : "";
+  const id = escapeHtml(it.id);
   const chips = it.done || compact ? "" : `<div class="rt-chips">${blocks.map((b) =>
-    `<button type="button" class="rt-${b.id}${it.slot === b.id ? " on" : ""}" data-an-slot="${b.id}" data-id="${escapeHtml(it.id)}" aria-pressed="${it.slot === b.id}">${escapeHtml(b.short)}</button>`).join("")}</div>`;
-  return `<li class="crt-block an-rt t-${it.track}${it.done ? " done" : ""}">
+    `<button type="button" class="rt-${b.id}${it.slot === b.id ? " on" : ""}" data-an-slot="${b.id}" data-id="${id}" aria-pressed="${it.slot === b.id}">${escapeHtml(b.short)}</button>`).join("")}</div>`;
+  // Horário livre (qualquer hora do dia) e adiar para amanhã.
+  const when = it.done ? "" : `<div class="an-when">
+      <label>⏰ <input type="time" data-an-time="${id}" value="${escapeHtml(it.time || "")}" aria-label="Horário de ${escapeHtml(it.title)}" /></label>
+      <button type="button" class="rt-mini an-tomorrow" data-an-tomorrow="${id}" title="Remarcar para amanhã" aria-label="Remarcar ${escapeHtml(it.title)} para amanhã">Amanhã ›</button>
+    </div>`;
+  return `<li class="crt-block an-rt t-${it.track}${it.done ? " done" : ""}"${it.done ? "" : ` draggable="true" data-an-drag="${id}"`}>
     <button type="button" class="cr-check" ${act} aria-pressed="${it.done}" aria-label="${it.done ? "Feito" : "Registrar"}: ${escapeHtml(it.title)}"${act ? "" : " disabled"}>✓</button>
     <div class="crt-body">
-      <small>${escapeHtml(ANPD_KIND_LABEL[it.kind])} · ${it.minutes} min${escapeHtml(perf)}${mod ? " · " + escapeHtml(mod.name) : ""}</small>
+      <small>${it.time && !it.done ? `<span class="an-time">${escapeHtml(it.time)}</span> · ` : ""}${escapeHtml(ANPD_KIND_LABEL[it.kind])} · ${it.minutes} min${escapeHtml(perf)}${mod ? " · " + escapeHtml(mod.name) : ""}</small>
       <b>${escapeHtml(it.title)}</b>
       ${it.reason && !it.done ? `<small class="an-note">${escapeHtml(it.reason)}</small>` : ""}
-      ${chips}
+      ${chips}${when}
     </div>
   </li>`;
 }
@@ -10473,7 +10536,7 @@ function anpdRoutineHtml() {
   const done = items.filter((i) => i.done).length;
   return `<div class="cr-today crt-routine">
     <div class="day-studies-head"><span aria-hidden="true">🗓</span> <strong>Cronograma de hoje</strong><span class="crt-count">${done} de ${plural(items.length, "bloco", "blocos")}</span></div>
-    <p class="crt-hint">Toque em Manhã, Trabalho ou Noite para marcar quando fazer. O ✓ abre o registro do que foi estudado.</p>
+    <p class="crt-hint">Arraste um bloco para Manhã, Trabalho ou Noite, ou escolha a hora no ⏰. Não deu? Toque em Amanhã. O ✓ abre o registro do que foi estudado.</p>
     <ol class="crt-list">${items.map((it) => anpdRoutineItemHtml(it, ctx, blocks)).join("")}</ol>
   </div>`;
 }
@@ -10494,7 +10557,54 @@ function initAnpdPlatform() {
   // Tela Hoje: o quadro "Estudo de hoje" e os blocos usam os mesmos botões.
   document.addEventListener("click", (e) => {
     if (e.target.closest("#studiesPanelAnpd")) return;
-    if (e.target.closest(".rt-study, .rt-block") && e.target.closest("[data-an-act], [data-an-slot]")) onAnpdClick(e);
+    if (e.target.closest(".rt-study, .rt-block") && e.target.closest("[data-an-act], [data-an-slot], [data-an-tomorrow]")) onAnpdClick(e);
+  });
+  // Horário livre: vale também para quem não usa arrastar.
+  document.addEventListener("change", (e) => {
+    const input = e.target.closest && e.target.closest("[data-an-time]");
+    if (!input) return;
+    const it = anpdSetItemTime(input.dataset.anTime, input.value);
+    anpdAfterChange(it && it.time ? `"${it.title}" às ${it.time}${it.slot ? ", em " + anpdSlotName(it.slot) : ""}.` : "");
+  });
+  // Arrastar um bloco do cronograma para Manhã/Trabalho/Noite (ou de volta ao quadro).
+  let dragId = null;
+  const clearDrop = () => document.querySelectorAll(".an-drop").forEach((n) => n.classList.remove("an-drop"));
+  const dropTarget = (el) => {
+    if (!dragId || !el || !el.closest || !routineUsesLayout()) return null;
+    const block = el.closest(".rt-block");
+    if (block) return { el: block, slot: block.dataset.block };
+    const study = el.closest(".rt-study");
+    return study ? { el: study, slot: "" } : null;
+  };
+  document.addEventListener("dragstart", (e) => {
+    const row = e.target.closest && e.target.closest("[data-an-drag]");
+    if (!row) return;
+    dragId = row.dataset.anDrag;
+    row.classList.add("dragging");
+    e.dataTransfer.setData("application/x-ritmo-an", dragId);
+    e.dataTransfer.effectAllowed = "move";
+  });
+  document.addEventListener("dragover", (e) => {
+    const t = dropTarget(e.target);
+    if (!t) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (!t.el.classList.contains("an-drop")) { clearDrop(); t.el.classList.add("an-drop"); }
+  });
+  document.addEventListener("drop", (e) => {
+    const t = dropTarget(e.target);
+    const id = dragId;
+    dragId = null;
+    clearDrop();
+    if (!t || !id) return;
+    e.preventDefault();
+    const it = anpdAssignSlot(id, t.slot);
+    anpdAfterChange(it ? (it.slot ? `"${it.title}" foi para ${anpdSlotName(it.slot)}.` : `"${it.title}" voltou para o quadro do estudo.`) : "");
+  });
+  document.addEventListener("dragend", () => {
+    document.querySelectorAll("[data-an-drag].dragging").forEach((n) => n.classList.remove("dragging"));
+    dragId = null;
+    clearDrop();
   });
   panel.addEventListener("keydown", (e) => {
     const row = e.target.closest("tr[data-an-tab]");

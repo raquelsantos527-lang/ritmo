@@ -2570,3 +2570,10 @@ body.beauty-body .topbar .eyebrow { color: var(--rose); }
 .beauty-r { background: #a52e65 !important; color: #fff; }
 .studies-top-actions .new-month-btn { background: #ad7229; box-shadow: none; }
 .studies-top-actions .new-month-btn:hover { background: #8e5d1f; }
+/* Cronograma ANPD no Hoje: arrastar, horário livre e adiar para amanhã */
+.crt-block[data-an-drag] { cursor: grab; }
+.an-when { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.an-when label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #8a87a0; }
+.an-when input[type="time"] { font: 600 12px "Work Sans", sans-serif; border: 1px solid #e3d9c6; border-radius: 8px; padding: 2px 6px; background: #fff; color: #2d2a3e; min-height: 28px; }
+.an-time { font-weight: 700; color: #5b4bc4; }
+.an-drop { outline: 2px dashed #5b4bc4; outline-offset: 2px; border-radius: 14px; }
