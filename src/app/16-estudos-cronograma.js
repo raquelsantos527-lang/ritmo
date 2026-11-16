@@ -816,11 +816,17 @@ function scheduleTodayState() {
   const done = counted.filter((n) => scheduleBlockDone(blocks[n - 1], iso, n));
   return { iso, blocks, counted, done };
 }
-// Assuntos cujas atividades de hoje já estão num bloco do cronograma (o Hoje
-// não repete o cartão deles).
+// Assuntos que o cronograma de hoje já cuida: o Hoje não repete o cartão deles
+// (era um segundo "cronograma" em paralelo, com os mesmos assuntos). Entram os
+// que têm bloco hoje e todos os assuntos das provas do cronograma, mesmo os de
+// atividades em outros dias: esses aparecem no dia deles, nos blocos.
 function scheduleTodayTaskIds() {
   const st = scheduleTodayState();
-  return new Set(st ? st.blocks.filter((b) => !b.movedTo && b.stage && b.taskId).map((b) => b.taskId) : []);
+  if (!st) return new Set();
+  const ids = new Set(st.blocks.filter((b) => !b.movedTo && b.taskId).map((b) => b.taskId));
+  const plans = new Set(studiesState.schedule.tracks.map((t) => t.planId));
+  studiesState.tasks.forEach((t) => { if (plans.has(t.planId)) ids.add(t.id); });
+  return ids;
 }
 // ---- Etapas do cronograma e revisões ----
 // No cronograma uma atividade já vale o bloco da etapa; então o tema fica

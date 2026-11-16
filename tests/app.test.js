@@ -1925,6 +1925,12 @@ test("Cronograma no Hoje: os blocos do dia aparecem no Estudo de hoje e marcar l
     const covered = Array.from(s.scheduleTodayTaskIds());
     const cards = Array.from(list.querySelectorAll(".study-task .task-name"), (n) => n.textContent);
     covered.forEach((id) => assert.ok(!cards.includes(s.studiesState.tasks.find((t) => t.id === id).title), "sem cartão repetido"));
+    // Todo assunto das provas do cronograma é do cronograma, mesmo o que tem data
+    // de hoje mas atividades em outros dias: não vira um segundo cartão em paralelo.
+    const planIds = new Set(s.studiesState.schedule.tracks.map((t) => t.planId));
+    const own = s.studiesState.tasks.filter((t) => planIds.has(t.planId));
+    assert.ok(own.every((t) => covered.includes(t.id)), "o cronograma é dono dos assuntos das provas dele");
+    assert.equal(list.querySelectorAll(".study-task").length, 0, "nenhum cartão de estudo em paralelo ao cronograma");
 
     // Atividade marcada no Hoje vale o bloco no cronograma.
     const n = blocks.findIndex((b) => b.stage) + 1;
@@ -1981,7 +1987,7 @@ test("Cronograma no Hoje: os blocos do dia aparecem no Estudo de hoje e marcar l
 
     // "Revisões do dia" conta sozinho quando as revisões de hoje foram feitas.
     const rv = { kind: "review", taskId: "", title: "Revisões do dia" };
-    s.studiesState.reviewTopics.push({ id: "rt1", title: "X", subject: "", reviews: [{ stage: "R1", dayOffset: 1, dueDate: iso, done: true, completedAt: Date.now() }] });
+    s.studiesState.reviewTopics.push({ id: "rt1", title: "X", subject: "", reviews: [{ stage: "R1", dayOffset: 1, dueDate: iso, done: true, completedAt: app.window.Date.now() }] });
     assert.equal(s.scheduleBlockDone(rv, iso, 99), true);
     s.studiesState.reviewTopics[0].reviews.push({ stage: "R7", dayOffset: 7, dueDate: iso, done: false, completedAt: null });
     assert.equal(s.scheduleBlockDone(rv, iso, 99), false);
