@@ -437,6 +437,35 @@ test("ANPD: previsão dos próximos dias não grava nada e respeita o tempo de c
   } finally { app.close(); }
 });
 
+test("ANPD: o que não foi feito hoje passa para amanhã na previsão e no dia seguinte, sem acumular", async () => {
+  const app = await loadApp({ now: MONDAY });
+  try {
+    const s = await openStudies(app);
+    const a = s.studiesState.anpd;
+    const today = iso(app);
+    const pending = a.plan[today].items.filter((x) => x.kind !== "revisao" && !x.done);
+    assert.ok(pending.length >= 2);
+    const before = JSON.stringify(a.plan);
+    const days = s.anpdProjection(3);
+    assert.equal(JSON.stringify(a.plan), before, "previsão não grava");
+    const first = days[0];
+    assert.ok(pending.some((p) => first.items.some((it) => it.subject === p.subject && it.pinned)), "o que ficou vai para amanhã");
+    assert.ok(first.items.reduce((x, it) => x + it.minutes, 0) <= first.minutes, "amanhã respeita o tempo");
+    // Dia seguinte de verdade: o que ficou de ontem entra primeiro e não duplica.
+    const tomorrow = iso(app, 1);
+    a.plan[tomorrow] = { minutes: 180, createdAt: 0, items: [], carry: true };
+    delete a.plan[today];
+    a.plan[today] = a.plan[tomorrow];
+    delete a.plan[tomorrow];
+    a.plan[iso(app, -1)] = { minutes: 180, createdAt: 0, items: pending.map((p) => ({ ...p, id: iso(app, -1) + ":" + p.kind + ":" + p.subject })) };
+    assert.equal(s.anpdEnsureToday(), true);
+    const subjects = a.plan[today].items.map((x) => x.subject);
+    assert.equal(new Set(subjects).size, subjects.length);
+    assert.ok(pending.some((p) => subjects.includes(p.subject)), "o de ontem veio para hoje");
+    assert.ok(a.plan[today].items.reduce((x, it) => x + it.minutes, 0) <= a.plan[today].minutes);
+  } finally { app.close(); }
+});
+
 test("Hoje: o quadro 'Estudo de hoje' mostra o cronograma da ANPD e dá para encaixar um item no bloco", async () => {
   const app = await loadApp({ now: MONDAY });
   try {

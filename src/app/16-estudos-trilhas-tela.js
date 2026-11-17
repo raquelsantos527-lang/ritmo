@@ -188,15 +188,22 @@ function anpdWeekHtml() {
 }
 
 function anpdProjectionHtml() {
-  const days = anpdProjection(6);
+  const days = anpdProjection(7);
+  const ctx = anpdCtx();
   const rows = days.map((d) => {
     const byTrack = ["t1", "t2", "t3"].map((t) => ({ t, min: d.items.filter((it) => it.track === t).reduce((s, it) => s + it.minutes, 0) }));
     const rev = d.items.filter((it) => it.kind === "revisao").length;
-    return `<li><div><b>${escapeHtml(formatDate(d.iso))} · ${ANPD_WEEKDAYS[anpdWeekdayOf(d.iso)]}</b>
-      <small>${d.minutes ? `${plural(d.items.length, "atividade", "atividades")} em ${escapeHtml(formatMinutes(d.minutes))}${rev ? ` · ${plural(rev, "revisão", "revisões")}` : ""}` : "sem tempo reservado"}</small></div>
-      <div class="an-chips">${byTrack.filter((x) => x.min).map((x) => `<span class="an-chip" style="--c:${ANPD_TRACK_COLOR[x.t]}">${escapeHtml(anpdTrack(x.t).short.split(" ")[0])} ${x.min}′</span>`).join("")}</div></li>`;
+    const label = d.iso === addDaysIso(today(), 1) ? "Amanhã" : formatDate(d.iso);
+    const items = d.items.map((it) => {
+      const mod = ctx.mods.get(it.module);
+      return `<li class="an-pj-item${it.pinned ? " carried" : ""}">${anpdDot(it.track)}<span><b>${escapeHtml(it.title)}</b><small>${escapeHtml(ANPD_KIND_LABEL[it.kind] || "")} · ${it.minutes} min${mod ? " · " + escapeHtml(mod.name) : ""}${it.pinned && it.reason ? " · " + escapeHtml(it.reason) : ""}</small></span></li>`;
+    }).join("");
+    return `<li class="an-pj-day"><div class="an-pj-head"><div><b>${escapeHtml(label)} · ${ANPD_WEEKDAYS[anpdWeekdayOf(d.iso)]}</b>
+      <small>${d.minutes ? `${plural(d.items.length, "atividade", "atividades")} em ${escapeHtml(formatMinutes(d.minutes))}${rev ? ` · ${plural(rev, "revisão", "revisões")}` : ""}${d.reviewsLeft ? ` · ${plural(d.reviewsLeft, "revisão espera", "revisões esperam")} vaga` : ""}` : "sem tempo reservado"}</small></div>
+      <div class="an-chips">${byTrack.filter((x) => x.min).map((x) => `<span class="an-chip" style="--c:${ANPD_TRACK_COLOR[x.t]}">${escapeHtml(anpdTrack(x.t).short.split(" ")[0])} ${x.min}′</span>`).join("")}</div></div>
+      ${items ? `<ul class="an-pj-items">${items}</ul>` : ""}</li>`;
   }).join("");
-  return `<details class="hj-card an-fold"><summary><h3>Próximos dias</h3><span>previsão, supõe que o plano de hoje será feito</span></summary><ul class="hj-list">${rows}</ul></details>`;
+  return `<details class="hj-card an-fold"><summary><h3>Próximos dias</h3><span>previsão: o que não for feito hoje passa para amanhã</span></summary><ul class="hj-list an-pj">${rows}</ul></details>`;
 }
 
 function anpdConfigHtml() {
