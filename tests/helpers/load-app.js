@@ -32,7 +32,7 @@ const EXPOSE = `
   fifthBusinessDay, financeCycleKeyOf, financeCycleBounds, financeDueDate, autoEntrada, financeSplitTotals, financeSplitOn, buildFinancePushReminders,
   investmentProjection, normalizeFinance, goalStatus, investmentsSummary, renderInvestments, openInvestContribModal, currentMonthKey, addMonthsToKey,
   mergeValue, itemIdentity, stableStringify, loadSyncBase, pendingDocs,
-  reviewsForView, addEditalPack, EDITAL_PACKS, studyTrail, studySubjectGroups, get studiesTab() { return studiesTab; }, setStudiesTab, get calSelectedDate() { return calSelectedDate; }, set calSelectedDate(v) { calSelectedDate = v; },
+  reviewsForView, addEditalPack, EDITAL_PACKS, studyTrail, studyTrailLabel, studySubjectGroups, get studiesTab() { return studiesTab; }, setStudiesTab, get calSelectedDate() { return calSelectedDate; }, set calSelectedDate(v) { calSelectedDate = v; },
   SYNCED_DOC_IDS, BACKUP_SECTIONS, STATE_ROW_ID, FINANCE_ROW_ID,
   createStudySchedule, scheduleDayBlocks, schedulePhases, replanStudySchedule, addDaysIso,
   scheduleTracks, scheduleSubjectOrder, scheduleNextStudyDay, scheduleCountedBlocks, scheduleMovableTasks, normalizeStudySchedule, deleteExam,

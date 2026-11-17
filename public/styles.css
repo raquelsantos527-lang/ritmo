@@ -2292,6 +2292,10 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .cr-block.moved { opacity: .6; border-style: dashed; }
 .cr-cell.moved { opacity: .55; text-decoration: line-through; }
 .cr-cell + .cr-cell { margin-top: 6px; }
+.cr-list-day { padding: 10px 0; border-bottom: 1px solid #f3ead8; }
+.cr-list-day.today { background: #fffbeb; border-radius: 10px; padding: 10px; }
+.cr-list-day h4 { margin: 0 0 6px; font-size: 13px; color: #1d1b2e; }
+.cr-list-blocks { list-style: none; margin: 0; padding: 0; font-size: 12.5px; }
 
 /* Finanças · duas entradas (só na conta da Raquel) */
 .fin-income-total { display: none; }

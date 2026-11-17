@@ -53,11 +53,15 @@ function studyTrail(task, topic) {
   return { cells, kind, stageIndex, next, current, juris };
 }
 function studyTaskStageKeys(task) {
-  return task && task.kind === "juris" ? ["conhecimento"] : STUDY_STAGE_KEYS;
+  if (task && task.kind === "juris") return ["conhecimento"];
+  // Assunto sem etapas: uma bolinha só (estudar).
+  if (task && !STUDY_STAGE_KEYS.some((k) => (task.stages[k] || []).length)) return ["conhecimento"];
+  return STUDY_STAGE_KEYS;
 }
 
 function studyTrailLabel(trail) {
   if (trail.kind === "stage" && trail.juris) return "Leitura do julgado";
+  if (trail.kind === "stage" && trail.cells.filter((c) => c.type === "stage").length === 1) return "A estudar";
   if (trail.kind === "stage") return `Etapa ${trail.stageIndex + 1} de 3 · ${studyStageTitle(STUDY_STAGE_KEYS[trail.stageIndex]).replace(/^\d\.\s*/, "")}`;
   if (trail.kind === "ready") return "Etapas concluídas · sem revisão agendada";
   if (trail.kind === "mastered") return "Dominado · todas as revisões feitas";
@@ -169,13 +173,13 @@ function onStudyTaskCheck(task) {
     studyRerender();
     return;
   }
-  if (studyTaskReviewTopic(task)) {
-    task.done = true;
-    saveStudies();
-    studyRerender();
-    return;
-  }
-  openStudyCompleteModal(task, false);
+  // Concluído, o assunto vai direto para as revisões (R1, R7, R15, R30 e R60).
+  const had = studyTaskReviewTopic(task);
+  task.done = true;
+  if (!had) sendStudyTaskToReview(task);
+  saveStudies();
+  studyRerender();
+  if (!had) showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.`);
 }
 // Item de etapa marcado: se era o último, o assunto (ou julgado) é concluído e
 // as revisões R1, R7, R15, R30 e R60 entram sozinhas.
