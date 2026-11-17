@@ -252,7 +252,7 @@ test("ANPD: recomendação equilibra domínio baixo, manutenção e queda de des
   } finally { app.close(); }
 });
 
-test("ANPD: concluir estudo, recuperação ativa e questões percorre as etapas e agenda as revisões", async () => {
+test("ANPD: concluir o estudo já agenda as revisões; recuperação e questões fecham o assunto", async () => {
   const app = await loadApp({ now: MONDAY });
   try {
     const s = await openStudies(app);
@@ -265,6 +265,11 @@ test("ANPD: concluir estudo, recuperação ativa e questões percorre as etapas 
     assert.ok(task && task.stages.conhecimento.every((i) => i.done));
     assert.equal(task.date, "", "não entra no Seu dia sem querer");
     assert.equal(s.anpdPlanDay(iso(app)).items.find((x) => x.id === it.id).done, true);
+    // Concluir o estudo já agenda R1, R7, R15, R30 e R60 (a partir de hoje).
+    const topic0 = s.studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId);
+    assert.ok(topic0, "revisões agendadas ao concluir o estudo");
+    assert.equal(topic0.studyDate, iso(app));
+    assert.equal(task.done, false, "recuperação e questões continuam no plano");
     // Dia seguinte (simulado pelo plano): recuperação ativa.
     const rec = s.anpdPinToday(sid, "recuperacao");
     assert.equal(rec.kind, "recuperacao");
@@ -272,11 +277,13 @@ test("ANPD: concluir estudo, recuperação ativa e questões percorre as etapas 
     assert.deepEqual(JSON.parse(JSON.stringify(task.recalls.map((r) => [r.total, r.correct]))), [[10, 7]]);
     assert.ok(task.stages.reconhecimento.every((i) => i.done));
     assert.ok(!s.anpdRecordRecall(sid, 5, 9), "certas não passam das feitas");
-    // Questões: a última etapa agenda R1, R7, R15, R30 e R60 sozinha.
+    // Questões: fecham o assunto, sem criar um segundo jogo de revisões.
     const q = s.anpdPinToday(sid, "questoes");
     assert.ok(s.anpdRecordQuestions(sid, 12, 9, "", q.id));
     assert.equal(task.done, true);
     const topic = s.studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId);
+    assert.equal(topic, topic0);
+    assert.equal(s.studiesState.reviewTopics.filter((t) => t.title === task.title).length, 1);
     assert.deepEqual(Array.from(topic.reviews, (r) => r.stage), ["R1", "R7", "R15", "R30", "R60"]);
     const m = s.anpdSubjectMetrics(s.studiesState.anpd.subjects.find((x) => x.id === sid), undefined, s.anpdCtx());
     assert.equal(m.comps.q, 75);
@@ -514,5 +521,27 @@ test("Hoje: plano de um dia só com atividades adiadas é completado quando o di
     assert.ok(!a.plan[today].carry);
     assert.ok(a.plan[today].items.some((x) => x.subject === it.subject), "a adiada continua");
     assert.ok(a.plan[today].items.length > 1, "o resto do plano foi montado em volta");
+  } finally { app.close(); }
+});
+
+test("ANPD: estudo concluído antes da regra nova ganha as revisões a partir do dia do estudo", async () => {
+  const app = await loadApp({ now: MONDAY });
+  try {
+    const s = await openStudies(app);
+    const sid = "t1.m5.s1";
+    const it = s.anpdPinToday(sid);
+    const sub = s.studiesState.anpd.subjects.find((x) => x.id === sid);
+    const task = s.anpdEnsureTask(sub);
+    // Como ficava antes: etapa Conhecimento feita, item do plano feito, sem revisões.
+    task.stages.conhecimento.forEach((i) => { i.done = true; });
+    it.done = true; it.doneAt = s.addDaysIso(iso(app), -2);
+    assert.equal(task.reviewTopicId, "");
+    s.anpdPrepare();
+    const topic = s.studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId);
+    assert.ok(topic);
+    assert.equal(topic.studyDate, s.addDaysIso(iso(app), -2));
+    s.anpdPrepare();
+    assert.equal(s.studiesState.reviewTopics.filter((t) => t.title === task.title).length, 1, "não duplica");
+    assert.deepEqual(app.errors, []);
   } finally { app.close(); }
 });

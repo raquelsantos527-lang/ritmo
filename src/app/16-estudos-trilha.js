@@ -90,10 +90,9 @@ function studyStagesRecap(task) {
   }).filter(Boolean).join("\n");
 }
 
-function sendStudyTaskToReview(task) {
+function sendStudyTaskToReview(task, studyDate = today()) {
   const existing = studyTaskReviewTopic(task);
   if (existing) return existing;
-  const studyDate = today();
   const topic = {
     id: makeId(),
     subject: studiesSubjectName(task.subject) || (task.kind === "juris" ? "Jurisprudência" : "Geral"),
@@ -185,6 +184,9 @@ function onStudyStageItemChanged(task) {
   if (finished) {
     task.done = true;
     sendStudyTaskToReview(task);
+  } else if (!task.done && studyTaskReviewTopic(task) && studyTaskAllStagesDone(task)) {
+    // Revisões já agendadas (ANPD agenda ao concluir o estudo): só fecha o assunto.
+    task.done = true;
   }
   saveStudies();
   studyRerender();

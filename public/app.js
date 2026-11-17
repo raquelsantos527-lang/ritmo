@@ -8997,10 +8997,9 @@ function studyStagesRecap(task) {
   }).filter(Boolean).join("\n");
 }
 
-function sendStudyTaskToReview(task) {
+function sendStudyTaskToReview(task, studyDate = today()) {
   const existing = studyTaskReviewTopic(task);
   if (existing) return existing;
-  const studyDate = today();
   const topic = {
     id: makeId(),
     subject: studiesSubjectName(task.subject) || (task.kind === "juris" ? "Jurisprudência" : "Geral"),
@@ -9092,6 +9091,9 @@ function onStudyStageItemChanged(task) {
   if (finished) {
     task.done = true;
     sendStudyTaskToReview(task);
+  } else if (!task.done && studyTaskReviewTopic(task) && studyTaskAllStagesDone(task)) {
+    // Revisões já agendadas (ANPD agenda ao concluir o estudo): só fecha o assunto.
+    task.done = true;
   }
   saveStudies();
   studyRerender();
@@ -9637,12 +9639,12 @@ function anpdSimAdvance(sim, c, iso) {
   const id = c.subject.id;
   sim.touch.set(id, iso);
   if (c.reinforce) return;
-  if (c.kind === "estudo") sim.stage.set(id, { kind: "recuperacao", stage: "reconhecimento", label: "" });
-  else if (c.kind === "recuperacao") sim.stage.set(id, { kind: "questoes", stage: "solidificacao", label: "" });
-  else if (c.kind === "questoes") {
-    sim.stage.set(id, { kind: "concluido", stage: "", label: "" });
-    STUDY_REVIEW_INTERVALS.forEach((d, i) => sim.reviews.push({ key: `v:${id}:${d}`, subject: id, due: addDaysIso(iso, d), idx: i, stage: "R" + d }));
-  }
+  if (c.kind === "estudo") {
+    sim.stage.set(id, { kind: "recuperacao", stage: "reconhecimento", label: "" });
+    // Concluir o estudo já agenda as revisões (ver anpdCompleteStudy).
+    if (c.stage === "conhecimento") STUDY_REVIEW_INTERVALS.forEach((d, i) => sim.reviews.push({ key: `v:${id}:${d}`, subject: id, due: addDaysIso(iso, d), idx: i, stage: "R" + d }));
+  } else if (c.kind === "recuperacao") sim.stage.set(id, { kind: "questoes", stage: "solidificacao", label: "" });
+  else if (c.kind === "questoes") sim.stage.set(id, { kind: "concluido", stage: "", label: "" });
 }
 
 // ---- Plano de hoje (gravado) ----
@@ -9793,7 +9795,9 @@ function anpdPlanItem(itemId) {
   }
   return null;
 }
-// Estudo concluído: marca a etapa Conhecimento e o assunto segue para a recuperação ativa.
+// Estudo concluído: marca a etapa Conhecimento e já agenda as revisões
+// (R1, R7, R15, R30 e R60) a partir de hoje. A recuperação ativa e as questões
+// continuam aparecendo no plano, mas não seguram mais as revisões.
 function anpdCompleteStudy(itemId) {
   const found = anpdPlanItem(itemId);
   if (!found) return;
@@ -9802,7 +9806,31 @@ function anpdCompleteStudy(itemId) {
   const task = anpdEnsureTask(sub);
   if (found.item.stage === "reforco") anpdFinishItem(found.item, today());
   else { anpdMarkStage(task, "conhecimento"); anpdFinishItem(found.item, today()); }
+  const scheduled = !studyTaskReviewTopic(task);
+  if (scheduled) sendStudyTaskToReview(task);
   onStudyStageItemChanged(task);
+  if (scheduled) showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.`);
+}
+// Assuntos da matriz com o estudo feito antes desta regra e sem revisões:
+// agenda a partir do dia em que o estudo foi concluído.
+function anpdBackfillReviews() {
+  const a = studiesState.anpd;
+  let changed = false;
+  a.subjects.forEach((sub) => {
+    const task = studiesState.tasks.find((t) => t.anpdSubject === sub.id);
+    if (!task || studyTaskReviewTopic(task) || !studyStageDone(task, "conhecimento")) return;
+    if (!(task.stages.conhecimento || []).length && !task.done) return;
+    let day = "";
+    Object.entries(a.plan).forEach(([d, p]) => p.items.forEach((it) => {
+      if (it.subject === sub.id && it.kind === "estudo" && it.done) {
+        const at = it.doneAt || d;
+        if (!day || at < day) day = at;
+      }
+    }));
+    sendStudyTaskToReview(task, day || today());
+    changed = true;
+  });
+  return changed;
 }
 // Recuperação ativa registrada: total de pontos/cartões e quantos lembrou.
 function anpdRecordRecall(subjectId, total, correct, note, itemId, minutes) {
@@ -9928,6 +9956,7 @@ function anpdPrepare() {
   let changed = anpdEnsureSeed();
   if (anpdEnsureToday()) changed = true;
   if (anpdSyncPlan()) changed = true;
+  if (anpdBackfillReviews()) changed = true;
   if (changed) saveStudies();
 }
 function anpdTrack(id) { return studiesState.anpd.tracks.find((t) => t.id === id) || { id, name: id, short: id }; }
@@ -10221,7 +10250,7 @@ function anpdReviewsHtml() {
     <small>${escapeHtml(r.module ? r.module.name : "")} · ${escapeHtml(r.rv.stage)} · ${r.rv.dueDate < now ? "atrasada desde " + escapeHtml(formatDate(r.rv.dueDate)) : r.rv.dueDate === now ? "hoje" : escapeHtml(formatDate(r.rv.dueDate))}</small></div>
     ${r.rv.dueDate <= now ? `<button type="button" class="hj-btn primary" data-an-act="review" data-topic="${escapeHtml(r.topic.id)}" data-idx="${r.idx}">Revisar</button>` : `<button type="button" class="hj-btn" data-an-act="review" data-topic="${escapeHtml(r.topic.id)}" data-idx="${r.idx}">Adiantar</button>`}</li>`).join("");
   const revCard = `<section class="hj-card"><div class="hj-card-head"><h3>Revisões</h3><span>${late.length} atrasadas · ${todayList.length} hoje · ${soon.length} nos próximos 7 dias</span></div>
-    ${rows ? `<ul class="hj-list">${rows}</ul>` : `<p class="hj-empty">Nenhuma revisão marcada. As revisões (1, 7, 15, 30 e 60 dias) entram quando as três etapas de um assunto terminam.</p>`}
+    ${rows ? `<ul class="hj-list">${rows}</ul>` : `<p class="hj-empty">Nenhuma revisão marcada. As revisões (1, 7, 15, 30 e 60 dias) entram assim que você conclui o estudo de um assunto.</p>`}
     ${list.length > 8 ? `<button type="button" class="hj-btn" data-an-act="more-reviews">${anpdAllReviews ? "Mostrar menos" : `Ver todas (${list.length})`}</button>` : ""}</section>`;
 
   // Onde estou errando

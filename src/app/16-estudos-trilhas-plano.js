@@ -249,12 +249,12 @@ function anpdSimAdvance(sim, c, iso) {
   const id = c.subject.id;
   sim.touch.set(id, iso);
   if (c.reinforce) return;
-  if (c.kind === "estudo") sim.stage.set(id, { kind: "recuperacao", stage: "reconhecimento", label: "" });
-  else if (c.kind === "recuperacao") sim.stage.set(id, { kind: "questoes", stage: "solidificacao", label: "" });
-  else if (c.kind === "questoes") {
-    sim.stage.set(id, { kind: "concluido", stage: "", label: "" });
-    STUDY_REVIEW_INTERVALS.forEach((d, i) => sim.reviews.push({ key: `v:${id}:${d}`, subject: id, due: addDaysIso(iso, d), idx: i, stage: "R" + d }));
-  }
+  if (c.kind === "estudo") {
+    sim.stage.set(id, { kind: "recuperacao", stage: "reconhecimento", label: "" });
+    // Concluir o estudo já agenda as revisões (ver anpdCompleteStudy).
+    if (c.stage === "conhecimento") STUDY_REVIEW_INTERVALS.forEach((d, i) => sim.reviews.push({ key: `v:${id}:${d}`, subject: id, due: addDaysIso(iso, d), idx: i, stage: "R" + d }));
+  } else if (c.kind === "recuperacao") sim.stage.set(id, { kind: "questoes", stage: "solidificacao", label: "" });
+  else if (c.kind === "questoes") sim.stage.set(id, { kind: "concluido", stage: "", label: "" });
 }
 
 // ---- Plano de hoje (gravado) ----
@@ -405,7 +405,9 @@ function anpdPlanItem(itemId) {
   }
   return null;
 }
-// Estudo concluído: marca a etapa Conhecimento e o assunto segue para a recuperação ativa.
+// Estudo concluído: marca a etapa Conhecimento e já agenda as revisões
+// (R1, R7, R15, R30 e R60) a partir de hoje. A recuperação ativa e as questões
+// continuam aparecendo no plano, mas não seguram mais as revisões.
 function anpdCompleteStudy(itemId) {
   const found = anpdPlanItem(itemId);
   if (!found) return;
@@ -414,7 +416,31 @@ function anpdCompleteStudy(itemId) {
   const task = anpdEnsureTask(sub);
   if (found.item.stage === "reforco") anpdFinishItem(found.item, today());
   else { anpdMarkStage(task, "conhecimento"); anpdFinishItem(found.item, today()); }
+  const scheduled = !studyTaskReviewTopic(task);
+  if (scheduled) sendStudyTaskToReview(task);
   onStudyStageItemChanged(task);
+  if (scheduled) showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.`);
+}
+// Assuntos da matriz com o estudo feito antes desta regra e sem revisões:
+// agenda a partir do dia em que o estudo foi concluído.
+function anpdBackfillReviews() {
+  const a = studiesState.anpd;
+  let changed = false;
+  a.subjects.forEach((sub) => {
+    const task = studiesState.tasks.find((t) => t.anpdSubject === sub.id);
+    if (!task || studyTaskReviewTopic(task) || !studyStageDone(task, "conhecimento")) return;
+    if (!(task.stages.conhecimento || []).length && !task.done) return;
+    let day = "";
+    Object.entries(a.plan).forEach(([d, p]) => p.items.forEach((it) => {
+      if (it.subject === sub.id && it.kind === "estudo" && it.done) {
+        const at = it.doneAt || d;
+        if (!day || at < day) day = at;
+      }
+    }));
+    sendStudyTaskToReview(task, day || today());
+    changed = true;
+  });
+  return changed;
 }
 // Recuperação ativa registrada: total de pontos/cartões e quantos lembrou.
 function anpdRecordRecall(subjectId, total, correct, note, itemId, minutes) {

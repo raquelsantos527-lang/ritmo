@@ -17,6 +17,7 @@ function anpdPrepare() {
   let changed = anpdEnsureSeed();
   if (anpdEnsureToday()) changed = true;
   if (anpdSyncPlan()) changed = true;
+  if (anpdBackfillReviews()) changed = true;
   if (changed) saveStudies();
 }
 function anpdTrack(id) { return studiesState.anpd.tracks.find((t) => t.id === id) || { id, name: id, short: id }; }
@@ -310,7 +311,7 @@ function anpdReviewsHtml() {
     <small>${escapeHtml(r.module ? r.module.name : "")} · ${escapeHtml(r.rv.stage)} · ${r.rv.dueDate < now ? "atrasada desde " + escapeHtml(formatDate(r.rv.dueDate)) : r.rv.dueDate === now ? "hoje" : escapeHtml(formatDate(r.rv.dueDate))}</small></div>
     ${r.rv.dueDate <= now ? `<button type="button" class="hj-btn primary" data-an-act="review" data-topic="${escapeHtml(r.topic.id)}" data-idx="${r.idx}">Revisar</button>` : `<button type="button" class="hj-btn" data-an-act="review" data-topic="${escapeHtml(r.topic.id)}" data-idx="${r.idx}">Adiantar</button>`}</li>`).join("");
   const revCard = `<section class="hj-card"><div class="hj-card-head"><h3>Revisões</h3><span>${late.length} atrasadas · ${todayList.length} hoje · ${soon.length} nos próximos 7 dias</span></div>
-    ${rows ? `<ul class="hj-list">${rows}</ul>` : `<p class="hj-empty">Nenhuma revisão marcada. As revisões (1, 7, 15, 30 e 60 dias) entram quando as três etapas de um assunto terminam.</p>`}
+    ${rows ? `<ul class="hj-list">${rows}</ul>` : `<p class="hj-empty">Nenhuma revisão marcada. As revisões (1, 7, 15, 30 e 60 dias) entram assim que você conclui o estudo de um assunto.</p>`}
     ${list.length > 8 ? `<button type="button" class="hj-btn" data-an-act="more-reviews">${anpdAllReviews ? "Mostrar menos" : `Ver todas (${list.length})`}</button>` : ""}</section>`;
 
   // Onde estou errando
