@@ -741,6 +741,23 @@ function scheduleWeekHtml(iso) {
     <div class="cr-week"><table><thead><tr><th>Dia</th><th>Bloco 1</th><th>Bloco 2</th><th>Bloco 3</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
+// Lista corrida dos próximos 14 dias, um cartão por dia com os blocos em ordem.
+function scheduleListHtml() {
+  const start = today();
+  const cell = (b) => `<li class="cr-cell t-${b.track}${b.movedTo ? " moved" : ""}">${b.movedTo ? `<small>foi para ${escapeHtml(formatShortDateBR(b.movedTo).slice(0, 5))}</small> ` : b.movedFrom ? "<small>reagendado</small> " : ""}${b.stage ? `<small>${escapeHtml(scheduleStageText(b.stage))}</small> ` : ""}${escapeHtml(b.title)}</li>`;
+  const days = Array.from({ length: 14 }, (_, i) => addDaysIso(start, i)).map((d) => {
+    const blocks = scheduleDayBlocks(d);
+    const phase = schedulePhaseOn(d);
+    if (!phase) return "";
+    const label = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "short" }).format(dateOfIsoSafe(d));
+    const body = schedulePaused(d) ? `<p class="cr-note">⏸ Pausado</p>`
+      : blocks.length ? `<ul class="cr-list-blocks">${blocks.map(cell).join("")}</ul>`
+      : `<p class="cr-note">${/^exam/.test(phase.key) ? "📝 Prova " + escapeHtml(phase.main.short) : "—"}</p>`;
+    return `<div class="cr-list-day${d === start ? " today" : ""}"><h4>${escapeHtml(label.charAt(0).toUpperCase() + label.slice(1))}${d === start ? " · hoje" : ""}</h4>${body}</div>`;
+  }).join("");
+  return days || `<p class="hj-empty">O cronograma terminou. Boa prova! 🎉</p>`;
+}
+
 function schedulePhasesHtml() {
   if (isMixSchedule()) return mixPhasesHtml();
   const iso = today();
@@ -791,10 +808,10 @@ function renderStudySchedule() {
   }
   const iso = scheduleDate || today();
   const behind = scheduleBehind();
-  const views = [["day", "Dia"], ["week", "Semana"], ["phases", "Fases"], ["edit", "Editar"]];
+  const views = [["day", "Dia"], ["week", "Semana"], ["list", "Próximos"], ["phases", "Fases"], ["edit", "Editar"]];
   panel.innerHTML = head + scheduleExamCardsHtml() + (isMixSchedule() ? flowPaceHtml() : "") + `
     <div class="cr-views" role="tablist">${views.map(([k, l]) => `<button type="button" role="tab" data-cr-view="${k}" aria-selected="${scheduleView === k}">${l}</button>`).join("")}</div>
-    <section class="hj-card">${scheduleView === "week" ? scheduleWeekHtml(iso) : scheduleView === "phases" ? schedulePhasesHtml() : scheduleView === "edit" ? scheduleEditHtml() : scheduleDayHtml(iso)}</section>
+    <section class="hj-card">${scheduleView === "week" ? scheduleWeekHtml(iso) : scheduleView === "list" ? scheduleListHtml() : scheduleView === "phases" ? schedulePhasesHtml() : scheduleView === "edit" ? scheduleEditHtml() : scheduleDayHtml(iso)}</section>
     <div class="cr-actions">
       ${behind ? `<button type="button" class="hj-btn primary" data-cr-replan>Replanejar ${plural(behind, "tema atrasado", "temas atrasados")}</button>` : ""}
       <button type="button" class="exam-link" data-cr-edital>Ver os editais</button>

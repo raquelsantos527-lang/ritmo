@@ -159,13 +159,17 @@ function defaultStudiesState() {
 
 const STUDY_STAGE_KEYS = ["conhecimento", "reconhecimento", "solidificacao"];
 
-// Itens com que todo assunto novo nasce (campo rápido, edital e plano).
+// Itens dos temas de edital e do cronograma (os blocos do cronograma usam as etapas).
 function defaultStudyStages() {
   return {
     conhecimento: [{ text: "Assistir videoaula / leitura", done: false }],
     reconhecimento: [{ text: "Fazer resumo ou flashcards", done: false }],
     solidificacao: [{ text: "Resolver questões", done: false }]
   };
+}
+// Assunto criado à mão nasce sem etapas: é só estudar, marcar e ele vai para as revisões.
+function emptyStudyStages() {
+  return { conhecimento: [], reconhecimento: [], solidificacao: [] };
 }
 
 // Onde o item/revisão fica na rotina (ver 18-rotina-estudo.js): dia, bloco e

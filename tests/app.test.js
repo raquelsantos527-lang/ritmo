@@ -782,15 +782,12 @@ test("Plano de estudos: distribui os tópicos do edital até a prova, marca atra
     s.replanStudyPlan(r.plan);
     assert.equal(s.studyPlanStatus(r.plan).behind, 0);
 
-    // Concluir pelo botão da tarefa abre a janela; "Concluir e agendar" cria as revisões.
+    // Concluir pelo botão da tarefa manda direto para as revisões (sem janela).
     app.document.querySelector('.nav-item[data-view="studies"]').click();
     s.setStudiesTab("tasks");
     const before = s.studiesState.reviewTopics.length;
     const card = [...app.document.querySelectorAll(".study-task-top")].find((el) => el.textContent.includes("Teoria do crime"));
     card.querySelector(".check-button").click();
-    assert.ok(!app.document.querySelector("#studyCompleteBackdrop").classList.contains("hidden"), "janela de concluir abre");
-    assert.equal(s.studiesState.reviewTopics.length, before, "nada muda antes de escolher");
-    app.document.querySelector("#studyCompleteSchedule").click();
     assert.equal(s.studiesState.reviewTopics.length, before + 1);
     assert.equal(s.studiesState.reviewTopics[0].title, "Teoria do crime");
     assert.deepEqual(app.errors, []);
@@ -1159,7 +1156,7 @@ test("Revisões entram sozinhas em Hoje, na semana e no Calendário, e dá para 
   }
 });
 
-test("Trilha: assunto nasce com as 3 etapas e, ao terminar a última, as revisões entram sozinhas", async () => {
+test("Trilha: assunto novo nasce sem etapas e, ao marcar, vai direto para as revisões", async () => {
   const app = await loadApp();
   try {
     await app.login("A");
@@ -1170,42 +1167,25 @@ test("Trilha: assunto nasce com as 3 etapas e, ao terminar a última, as revisõ
     doc.querySelector("#studiesQuickInput").value = "Licitações: contratação direta";
     doc.querySelector("#studiesQuickAddBtn").click();
     const task = s.studiesState.tasks.find((t) => t.title === "Licitações: contratação direta");
-    assert.deepEqual(["conhecimento", "reconhecimento", "solidificacao"].map((k) => task.stages[k].length), [1, 1, 1]);
+    assert.deepEqual(["conhecimento", "reconhecimento", "solidificacao"].map((k) => task.stages[k].length), [0, 0, 0]);
+    assert.equal(s.studyTrailLabel(s.studyTrail(task, null)), "A estudar");
 
-    // O cartão mostra só os itens da etapa atual; marcar o último agenda as revisões.
-    for (let i = 0; i < 3; i++) {
-      const card = [...doc.querySelectorAll(".study-task")].find((el) => el.textContent.includes("contratação direta"));
-      assert.equal(card.querySelectorAll(".study-stage-item-row input").length, 1, "só a etapa atual");
-      card.querySelector(".study-stage-item-row input").click();
-    }
-    assert.ok(doc.querySelector("#studyCompleteBackdrop").classList.contains("hidden"), "sem janela no caminho normal");
+    // Marcar como estudado cria R1, R7, R15, R30 e R60, sem janela.
+    let card = [...doc.querySelectorAll(".study-task")].find((el) => el.textContent.includes("contratação direta"));
+    card.querySelector(".check-button").click();
+    assert.ok(doc.querySelector("#studyCompleteBackdrop").classList.contains("hidden"), "sem janela");
     assert.equal(task.done, true);
     const topic = s.studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId);
     assert.ok(topic, "revisões criadas");
-    assert.equal(topic.reviews.length, 5);
-    assert.ok(topic.notes.includes("Resolver questões"), "resumo das etapas vai junto");
+    assert.deepEqual(Array.from(topic.reviews, (r) => r.stage), ["R1", "R7", "R15", "R30", "R60"]);
     assert.equal(s.studyTrail(task, topic).kind, "review");
-
-    // Concluir pelo check antes de terminar as etapas: janela com "Só concluir".
-    doc.querySelector("#studiesQuickInput").value = "Terceiro setor";
-    doc.querySelector("#studiesQuickAddBtn").click();
-    const other = s.studiesState.tasks.find((t) => t.title === "Terceiro setor");
-    let card = [...doc.querySelectorAll(".study-task")].find((el) => el.textContent.includes("Terceiro setor"));
-    card.querySelector(".check-button").click();
-    assert.ok(!doc.querySelector("#studyCompleteBackdrop").classList.contains("hidden"));
-    doc.querySelector("#studyCompleteOnly").click();
-    assert.equal(other.done, true);
-    assert.ok(!other.reviewTopicId, "sem revisão");
-    card = [...doc.querySelectorAll(".study-task")].find((el) => el.textContent.includes("Terceiro setor"));
-    card.querySelector('[data-act="send-review"]').click();
-    assert.ok(s.studiesState.reviewTopics.some((t) => t.id === other.reviewTopicId));
 
     // Excluir o assunto leva as revisões dele.
     app.window.confirm = () => true;
-    card = [...doc.querySelectorAll(".study-task")].find((el) => el.textContent.includes("Terceiro setor"));
+    card = [...doc.querySelectorAll(".study-task")].find((el) => el.textContent.includes("contratação direta"));
     card.querySelector('[data-act="delete"]').click();
-    assert.ok(!s.studiesState.tasks.includes(other));
-    assert.ok(!s.studiesState.reviewTopics.some((t) => t.id === other.reviewTopicId));
+    assert.ok(!s.studiesState.tasks.includes(task));
+    assert.ok(!s.studiesState.reviewTopics.some((t) => t.id === task.reviewTopicId));
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
@@ -1981,7 +1961,7 @@ test("Cronograma no Hoje: os blocos do dia aparecem no Estudo de hoje e marcar l
 
     // "Revisões do dia" conta sozinho quando as revisões de hoje foram feitas.
     const rv = { kind: "review", taskId: "", title: "Revisões do dia" };
-    s.studiesState.reviewTopics.push({ id: "rt1", title: "X", subject: "", reviews: [{ stage: "R1", dayOffset: 1, dueDate: iso, done: true, completedAt: Date.now() }] });
+    s.studiesState.reviewTopics.push({ id: "rt1", title: "X", subject: "", reviews: [{ stage: "R1", dayOffset: 1, dueDate: iso, done: true, completedAt: new Date(iso + "T12:00:00").getTime() }] });
     assert.equal(s.scheduleBlockDone(rv, iso, 99), true);
     s.studiesState.reviewTopics[0].reviews.push({ stage: "R7", dayOffset: 7, dueDate: iso, done: false, completedAt: null });
     assert.equal(s.scheduleBlockDone(rv, iso, 99), false);
