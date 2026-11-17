@@ -275,15 +275,6 @@ function openStudiesModal(task) {
   const extra = $("#studiesTaskExtra");
   if (extra) extra.innerHTML = task ? studyTaskHistoryHtml(task) : "";
 
-  document.querySelectorAll(".studies-stage-block").forEach((block) => {
-    const stage = block.dataset.stage;
-    const container = block.querySelector(".studies-stage-items");
-    container.innerHTML = "";
-    const items = task ? (task.stages[stage] || []) : defaultStudyStages()[stage];
-    items.forEach((it) => appendStudyStageItem(container, it.text, it.done, studyPieceWhen(it)));
-    if (container.children.length === 0) appendStudyStageItem(container, "", false);
-  });
-
   backdrop.classList.remove("hidden");
 }
 
@@ -298,34 +289,6 @@ function studyTaskHistoryHtml(task) {
   return parts.join("");
 }
 
-function appendStudyStageItem(container, text, done, when) {
-  const row = document.createElement("div");
-  row.className = "study-stage-modal-item";
-  // Dia/bloco/horário marcados na rotina continuam ao salvar o assunto.
-  if (when && Object.keys(when).length) row.dataset.when = JSON.stringify(when);
-  row.innerHTML = `
-    <input type="checkbox" class="study-stage-cb" ${done ? "checked" : ""} title="Marcar como concluído" />
-    <input type="text" class="study-stage-txt" maxlength="120" placeholder="Item da etapa..." value="${(text || "").replace(/"/g, "&quot;")}" />
-    <button type="button" class="study-stage-remove" title="Remover item">×</button>
-  `;
-  row.querySelector(".study-stage-remove").addEventListener("click", () => row.remove());
-  container.appendChild(row);
-}
-
-function collectStudiesModalData() {
-  const stages = {};
-  document.querySelectorAll(".studies-stage-block").forEach((block) => {
-    const stage = block.dataset.stage;
-    const items = [];
-    block.querySelectorAll(".study-stage-modal-item").forEach((r) => {
-      const txt = r.querySelector(".study-stage-txt").value.trim();
-      if (txt) items.push({ text: txt, done: r.querySelector(".study-stage-cb").checked, ...(r.dataset.when ? JSON.parse(r.dataset.when) : {}) });
-    });
-    stages[stage] = items;
-  });
-  return stages;
-}
-
 function submitStudiesTask(e) {
   e.preventDefault();
   const id = $("#studiesTaskId").value;
@@ -335,12 +298,11 @@ function submitStudiesTask(e) {
   const date = $("#studiesTaskDate").value || "";
   const examId = $("#studiesTaskExam") ? $("#studiesTaskExam").value : "";
   const notes = $("#studiesTaskNotes").value.trim().slice(0, 3000);
-  const stages = collectStudiesModalData();
   let task = id && studiesState.tasks.find((x) => x.id === id);
   if (task) {
-    Object.assign(task, { title, subject, date, examId, notes, stages });
+    Object.assign(task, { title, subject, date, examId, notes });
   } else {
-    task = { id: makeId(), title, subject, date, examId, notes, done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", questions: [], stages };
+    task = { id: makeId(), title, subject, date, examId, notes, done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", questions: [], stages: emptyStudyStages() };
     studiesState.tasks.push(task);
   }
   const topic = studyTaskReviewTopic(task);
@@ -380,13 +342,13 @@ function addQuickStudyTask() {
     done: false,
     createdAt: Date.now(),
     planId: "", reviewTopicId: "", notes: "", questions: [],
-    stages: defaultStudyStages()
+    stages: emptyStudyStages()
   });
   input.value = "";
   saveStudies();
   renderStudies();
   renderCalendar();
-  showToast(`"${title}" criado com as 3 etapas. Toque em ⋯ para ajustar os itens ou marcar um dia.`);
+  showToast(`"${title}" criado. Marque quando estudar: ele vai sozinho para as revisões.`);
 }
 
 function setStudiesTab(tab, sub) {
@@ -423,9 +385,6 @@ function initStudiesScreen() {
   $("#cancelStudiesModalBtn")?.addEventListener("click", closeStudiesModal);
   $("#studiesModalBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudiesModal(); });
   $("#studiesTaskForm")?.addEventListener("submit", submitStudiesTask);
-  $$(".add-study-item").forEach((btn) => {
-    btn.addEventListener("click", () => appendStudyStageItem(btn.closest(".studies-stage-block").querySelector(".studies-stage-items"), "", false));
-  });
   $("#deleteStudiesTaskBtn")?.addEventListener("click", () => {
     const id = $("#studiesTaskId").value;
     if (id && deleteStudyTask(id)) closeStudiesModal();

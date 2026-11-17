@@ -430,13 +430,17 @@ function defaultStudiesState() {
 
 const STUDY_STAGE_KEYS = ["conhecimento", "reconhecimento", "solidificacao"];
 
-// Itens com que todo assunto novo nasce (campo rápido, edital e plano).
+// Itens dos temas de edital e do cronograma (os blocos do cronograma usam as etapas).
 function defaultStudyStages() {
   return {
     conhecimento: [{ text: "Assistir videoaula / leitura", done: false }],
     reconhecimento: [{ text: "Fazer resumo ou flashcards", done: false }],
     solidificacao: [{ text: "Resolver questões", done: false }]
   };
+}
+// Assunto criado à mão nasce sem etapas: é só estudar, marcar e ele vai para as revisões.
+function emptyStudyStages() {
+  return { conhecimento: [], reconhecimento: [], solidificacao: [] };
 }
 
 // Onde o item/revisão fica na rotina (ver 18-rotina-estudo.js): dia, bloco e
@@ -5135,15 +5139,6 @@ function openStudiesModal(task) {
   const extra = $("#studiesTaskExtra");
   if (extra) extra.innerHTML = task ? studyTaskHistoryHtml(task) : "";
 
-  document.querySelectorAll(".studies-stage-block").forEach((block) => {
-    const stage = block.dataset.stage;
-    const container = block.querySelector(".studies-stage-items");
-    container.innerHTML = "";
-    const items = task ? (task.stages[stage] || []) : defaultStudyStages()[stage];
-    items.forEach((it) => appendStudyStageItem(container, it.text, it.done, studyPieceWhen(it)));
-    if (container.children.length === 0) appendStudyStageItem(container, "", false);
-  });
-
   backdrop.classList.remove("hidden");
 }
 
@@ -5158,34 +5153,6 @@ function studyTaskHistoryHtml(task) {
   return parts.join("");
 }
 
-function appendStudyStageItem(container, text, done, when) {
-  const row = document.createElement("div");
-  row.className = "study-stage-modal-item";
-  // Dia/bloco/horário marcados na rotina continuam ao salvar o assunto.
-  if (when && Object.keys(when).length) row.dataset.when = JSON.stringify(when);
-  row.innerHTML = `
-    <input type="checkbox" class="study-stage-cb" ${done ? "checked" : ""} title="Marcar como concluído" />
-    <input type="text" class="study-stage-txt" maxlength="120" placeholder="Item da etapa..." value="${(text || "").replace(/"/g, "&quot;")}" />
-    <button type="button" class="study-stage-remove" title="Remover item">×</button>
-  `;
-  row.querySelector(".study-stage-remove").addEventListener("click", () => row.remove());
-  container.appendChild(row);
-}
-
-function collectStudiesModalData() {
-  const stages = {};
-  document.querySelectorAll(".studies-stage-block").forEach((block) => {
-    const stage = block.dataset.stage;
-    const items = [];
-    block.querySelectorAll(".study-stage-modal-item").forEach((r) => {
-      const txt = r.querySelector(".study-stage-txt").value.trim();
-      if (txt) items.push({ text: txt, done: r.querySelector(".study-stage-cb").checked, ...(r.dataset.when ? JSON.parse(r.dataset.when) : {}) });
-    });
-    stages[stage] = items;
-  });
-  return stages;
-}
-
 function submitStudiesTask(e) {
   e.preventDefault();
   const id = $("#studiesTaskId").value;
@@ -5195,12 +5162,11 @@ function submitStudiesTask(e) {
   const date = $("#studiesTaskDate").value || "";
   const examId = $("#studiesTaskExam") ? $("#studiesTaskExam").value : "";
   const notes = $("#studiesTaskNotes").value.trim().slice(0, 3000);
-  const stages = collectStudiesModalData();
   let task = id && studiesState.tasks.find((x) => x.id === id);
   if (task) {
-    Object.assign(task, { title, subject, date, examId, notes, stages });
+    Object.assign(task, { title, subject, date, examId, notes });
   } else {
-    task = { id: makeId(), title, subject, date, examId, notes, done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", questions: [], stages };
+    task = { id: makeId(), title, subject, date, examId, notes, done: false, createdAt: Date.now(), planId: "", reviewTopicId: "", questions: [], stages: emptyStudyStages() };
     studiesState.tasks.push(task);
   }
   const topic = studyTaskReviewTopic(task);
@@ -5240,13 +5206,13 @@ function addQuickStudyTask() {
     done: false,
     createdAt: Date.now(),
     planId: "", reviewTopicId: "", notes: "", questions: [],
-    stages: defaultStudyStages()
+    stages: emptyStudyStages()
   });
   input.value = "";
   saveStudies();
   renderStudies();
   renderCalendar();
-  showToast(`"${title}" criado com as 3 etapas. Toque em ⋯ para ajustar os itens ou marcar um dia.`);
+  showToast(`"${title}" criado. Marque quando estudar: ele vai sozinho para as revisões.`);
 }
 
 function setStudiesTab(tab, sub) {
@@ -5283,9 +5249,6 @@ function initStudiesScreen() {
   $("#cancelStudiesModalBtn")?.addEventListener("click", closeStudiesModal);
   $("#studiesModalBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudiesModal(); });
   $("#studiesTaskForm")?.addEventListener("submit", submitStudiesTask);
-  $$(".add-study-item").forEach((btn) => {
-    btn.addEventListener("click", () => appendStudyStageItem(btn.closest(".studies-stage-block").querySelector(".studies-stage-items"), "", false));
-  });
   $("#deleteStudiesTaskBtn")?.addEventListener("click", () => {
     const id = $("#studiesTaskId").value;
     if (id && deleteStudyTask(id)) closeStudiesModal();
@@ -7544,6 +7507,23 @@ function scheduleWeekHtml(iso) {
     <div class="cr-week"><table><thead><tr><th>Dia</th><th>Bloco 1</th><th>Bloco 2</th><th>Bloco 3</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
+// Lista corrida dos próximos 14 dias, um cartão por dia com os blocos em ordem.
+function scheduleListHtml() {
+  const start = today();
+  const cell = (b) => `<li class="cr-cell t-${b.track}${b.movedTo ? " moved" : ""}">${b.movedTo ? `<small>foi para ${escapeHtml(formatShortDateBR(b.movedTo).slice(0, 5))}</small> ` : b.movedFrom ? "<small>reagendado</small> " : ""}${b.stage ? `<small>${escapeHtml(scheduleStageText(b.stage))}</small> ` : ""}${escapeHtml(b.title)}</li>`;
+  const days = Array.from({ length: 14 }, (_, i) => addDaysIso(start, i)).map((d) => {
+    const blocks = scheduleDayBlocks(d);
+    const phase = schedulePhaseOn(d);
+    if (!phase) return "";
+    const label = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "short" }).format(dateOfIsoSafe(d));
+    const body = schedulePaused(d) ? `<p class="cr-note">⏸ Pausado</p>`
+      : blocks.length ? `<ul class="cr-list-blocks">${blocks.map(cell).join("")}</ul>`
+      : `<p class="cr-note">${/^exam/.test(phase.key) ? "📝 Prova " + escapeHtml(phase.main.short) : "—"}</p>`;
+    return `<div class="cr-list-day${d === start ? " today" : ""}"><h4>${escapeHtml(label.charAt(0).toUpperCase() + label.slice(1))}${d === start ? " · hoje" : ""}</h4>${body}</div>`;
+  }).join("");
+  return days || `<p class="hj-empty">O cronograma terminou. Boa prova! 🎉</p>`;
+}
+
 function schedulePhasesHtml() {
   if (isMixSchedule()) return mixPhasesHtml();
   const iso = today();
@@ -7594,10 +7574,10 @@ function renderStudySchedule() {
   }
   const iso = scheduleDate || today();
   const behind = scheduleBehind();
-  const views = [["day", "Dia"], ["week", "Semana"], ["phases", "Fases"], ["edit", "Editar"]];
+  const views = [["day", "Dia"], ["week", "Semana"], ["list", "Próximos"], ["phases", "Fases"], ["edit", "Editar"]];
   panel.innerHTML = head + scheduleExamCardsHtml() + (isMixSchedule() ? flowPaceHtml() : "") + `
     <div class="cr-views" role="tablist">${views.map(([k, l]) => `<button type="button" role="tab" data-cr-view="${k}" aria-selected="${scheduleView === k}">${l}</button>`).join("")}</div>
-    <section class="hj-card">${scheduleView === "week" ? scheduleWeekHtml(iso) : scheduleView === "phases" ? schedulePhasesHtml() : scheduleView === "edit" ? scheduleEditHtml() : scheduleDayHtml(iso)}</section>
+    <section class="hj-card">${scheduleView === "week" ? scheduleWeekHtml(iso) : scheduleView === "list" ? scheduleListHtml() : scheduleView === "phases" ? schedulePhasesHtml() : scheduleView === "edit" ? scheduleEditHtml() : scheduleDayHtml(iso)}</section>
     <div class="cr-actions">
       ${behind ? `<button type="button" class="hj-btn primary" data-cr-replan>Replanejar ${plural(behind, "tema atrasado", "temas atrasados")}</button>` : ""}
       <button type="button" class="exam-link" data-cr-edital>Ver os editais</button>
@@ -8960,11 +8940,15 @@ function studyTrail(task, topic) {
   return { cells, kind, stageIndex, next, current, juris };
 }
 function studyTaskStageKeys(task) {
-  return task && task.kind === "juris" ? ["conhecimento"] : STUDY_STAGE_KEYS;
+  if (task && task.kind === "juris") return ["conhecimento"];
+  // Assunto sem etapas: uma bolinha só (estudar).
+  if (task && !STUDY_STAGE_KEYS.some((k) => (task.stages[k] || []).length)) return ["conhecimento"];
+  return STUDY_STAGE_KEYS;
 }
 
 function studyTrailLabel(trail) {
   if (trail.kind === "stage" && trail.juris) return "Leitura do julgado";
+  if (trail.kind === "stage" && trail.cells.filter((c) => c.type === "stage").length === 1) return "A estudar";
   if (trail.kind === "stage") return `Etapa ${trail.stageIndex + 1} de 3 · ${studyStageTitle(STUDY_STAGE_KEYS[trail.stageIndex]).replace(/^\d\.\s*/, "")}`;
   if (trail.kind === "ready") return "Etapas concluídas · sem revisão agendada";
   if (trail.kind === "mastered") return "Dominado · todas as revisões feitas";
@@ -9075,13 +9059,13 @@ function onStudyTaskCheck(task) {
     studyRerender();
     return;
   }
-  if (studyTaskReviewTopic(task)) {
-    task.done = true;
-    saveStudies();
-    studyRerender();
-    return;
-  }
-  openStudyCompleteModal(task, false);
+  // Concluído, o assunto vai direto para as revisões (R1, R7, R15, R30 e R60).
+  const had = studyTaskReviewTopic(task);
+  task.done = true;
+  if (!had) sendStudyTaskToReview(task);
+  saveStudies();
+  studyRerender();
+  if (!had) showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.`);
 }
 // Item de etapa marcado: se era o último, o assunto (ou julgado) é concluído e
 // as revisões R1, R7, R15, R30 e R60 entram sozinhas.
@@ -9692,6 +9676,27 @@ function anpdSyncPlan(ctx) {
   return changed;
 }
 
+// O que ficou por fazer em um dia passa sozinho para o dia seguinte, sem
+// acumular: só o dia anterior conta e o total respeita o tempo do novo dia.
+// Revisões ficam de fora (voltam atrasadas pelo próprio agendamento) e o que
+// não couber reaparece pelo ritmo normal do plano.
+function anpdCarryItems(items, minutes, toIso) {
+  const out = [];
+  let used = 0;
+  (items || []).forEach((it) => {
+    if (it.done || it.kind === "revisao" || !it.subject) return;
+    const left = minutes - used;
+    if (left < ANPD_MIN_BLOCK) return;
+    const mins = Math.min(it.minutes, Math.floor(left / 5) * 5);
+    if (mins < ANPD_MIN_BLOCK) return;
+    const fromIso = (it.id || "").slice(0, 10);
+    out.push({ ...it, id: `${toIso}:${it.kind}:${it.subject}`, minutes: mins, slot: "", time: "", pinned: true, done: false, doneAt: "", perf: null,
+      reason: `ficou de ${/^d{4}-d{2}-d{2}$/.test(fromIso) ? formatDate(fromIso) : "antes"}` });
+    used += mins;
+  });
+  return out;
+}
+
 // Cria o plano de hoje, se ainda não existir. Devolve true se criou.
 function anpdEnsureToday() {
   const a = studiesState.anpd;
@@ -9699,9 +9704,18 @@ function anpdEnsureToday() {
   const prev = a.plan[iso];
   if (prev && !prev.carry) return false;
   // Dia que só tinha atividades adiadas: elas ficam e o resto do plano é montado em volta.
-  const keep = prev ? prev.items : [];
   const minutes = anpdMinutesOn(iso);
   const ctx = anpdCtx();
+  anpdSyncPlan(ctx);
+  const keep = prev ? [...prev.items] : [];
+  // O que o último dia com plano deixou por fazer vem para hoje (atrasa, não acumula).
+  const lastDay = Object.keys(a.plan).filter((d) => d < iso).sort().pop();
+  if (lastDay) {
+    const used = keep.reduce((s, x) => s + x.minutes, 0);
+    anpdCarryItems(a.plan[lastDay].items, minutes - used, iso).forEach((c) => {
+      if (!keep.some((x) => x.subject === c.subject)) keep.push(c);
+    });
+  }
   const built = anpdBuildItems(iso, minutes, keep, ctx, null);
   a.plan[iso] = { minutes, createdAt: prev ? prev.createdAt : Date.now(), items: [...keep, ...built.items] };
   return true;
@@ -9916,22 +9930,32 @@ function anpdProjection(count) {
   const iso0 = ctx.now;
   const todayPlan = anpdPlanDay(iso0);
   const out = [];
-  // Hoje entra na simulação como feito, para o que vem depois partir do mesmo ponto.
+  const advance = (it, day) => {
+    if (it.kind === "revisao") { sim.used.add(it.topicId + ":" + it.reviewIdx); return; }
+    const sub = ctx.a.subjects.find((s) => s.id === it.subject);
+    const module = sub && ctx.mods.get(sub.module);
+    if (!sub || !module) return;
+    anpdSimAdvance(sim, { subject: sub, kind: it.kind, reinforce: it.stage === "reforco" ? "reforco" : "" }, day);
+  };
+  // O que já foi feito hoje conta; o que não for feito passa para amanhã (atrasa, não acumula).
+  let carried = [];
   if (todayPlan) {
     todayPlan.items.forEach((it) => {
-      if (it.kind === "revisao") { sim.used.add(it.topicId + ":" + it.reviewIdx); return; }
-      const sub = ctx.a.subjects.find((s) => s.id === it.subject);
-      const module = sub && ctx.mods.get(sub.module);
-      if (!sub || !module || it.done) { if (it.done) sim.touch.set(it.subject, iso0); return; }
-      anpdSimAdvance(sim, { subject: sub, kind: it.kind, reinforce: it.stage === "reforco" ? "reforco" : "" }, iso0);
+      if (it.done && it.kind !== "revisao") sim.touch.set(it.subject, iso0);
     });
+    carried = todayPlan.items;
   }
   for (let i = 1; i <= count; i++) {
     const iso = addDaysIso(iso0, i);
     const minutes = anpdMinutesOn(iso);
     if (!minutes) { out.push({ iso, minutes: 0, items: [], reviewsLeft: 0 }); continue; }
     const planned = anpdPlanDay(iso);
-    const kept = planned && planned.carry ? planned.items : [];
+    let kept = planned && planned.carry ? [...planned.items] : [];
+    if (i === 1) {
+      const used = kept.reduce((s, x) => s + x.minutes, 0);
+      anpdCarryItems(carried, minutes - used, iso).forEach((c) => { if (!kept.some((x) => x.subject === c.subject)) kept.push(c); });
+    }
+    kept.forEach((it) => advance(it, iso));
     const built = anpdBuildItems(iso, minutes, kept, ctx, sim);
     out.push({ iso, minutes, items: [...kept, ...built.items], reviewsLeft: built.reviewsLeft });
   }
@@ -10128,15 +10152,22 @@ function anpdWeekHtml() {
 }
 
 function anpdProjectionHtml() {
-  const days = anpdProjection(6);
+  const days = anpdProjection(7);
+  const ctx = anpdCtx();
   const rows = days.map((d) => {
     const byTrack = ["t1", "t2", "t3"].map((t) => ({ t, min: d.items.filter((it) => it.track === t).reduce((s, it) => s + it.minutes, 0) }));
     const rev = d.items.filter((it) => it.kind === "revisao").length;
-    return `<li><div><b>${escapeHtml(formatDate(d.iso))} · ${ANPD_WEEKDAYS[anpdWeekdayOf(d.iso)]}</b>
-      <small>${d.minutes ? `${plural(d.items.length, "atividade", "atividades")} em ${escapeHtml(formatMinutes(d.minutes))}${rev ? ` · ${plural(rev, "revisão", "revisões")}` : ""}` : "sem tempo reservado"}</small></div>
-      <div class="an-chips">${byTrack.filter((x) => x.min).map((x) => `<span class="an-chip" style="--c:${ANPD_TRACK_COLOR[x.t]}">${escapeHtml(anpdTrack(x.t).short.split(" ")[0])} ${x.min}′</span>`).join("")}</div></li>`;
+    const label = d.iso === addDaysIso(today(), 1) ? "Amanhã" : formatDate(d.iso);
+    const items = d.items.map((it) => {
+      const mod = ctx.mods.get(it.module);
+      return `<li class="an-pj-item${it.pinned ? " carried" : ""}">${anpdDot(it.track)}<span><b>${escapeHtml(it.title)}</b><small>${escapeHtml(ANPD_KIND_LABEL[it.kind] || "")} · ${it.minutes} min${mod ? " · " + escapeHtml(mod.name) : ""}${it.pinned && it.reason ? " · " + escapeHtml(it.reason) : ""}</small></span></li>`;
+    }).join("");
+    return `<li class="an-pj-day"><div class="an-pj-head"><div><b>${escapeHtml(label)} · ${ANPD_WEEKDAYS[anpdWeekdayOf(d.iso)]}</b>
+      <small>${d.minutes ? `${plural(d.items.length, "atividade", "atividades")} em ${escapeHtml(formatMinutes(d.minutes))}${rev ? ` · ${plural(rev, "revisão", "revisões")}` : ""}${d.reviewsLeft ? ` · ${plural(d.reviewsLeft, "revisão espera", "revisões esperam")} vaga` : ""}` : "sem tempo reservado"}</small></div>
+      <div class="an-chips">${byTrack.filter((x) => x.min).map((x) => `<span class="an-chip" style="--c:${ANPD_TRACK_COLOR[x.t]}">${escapeHtml(anpdTrack(x.t).short.split(" ")[0])} ${x.min}′</span>`).join("")}</div></div>
+      ${items ? `<ul class="an-pj-items">${items}</ul>` : ""}</li>`;
   }).join("");
-  return `<details class="hj-card an-fold"><summary><h3>Próximos dias</h3><span>previsão, supõe que o plano de hoje será feito</span></summary><ul class="hj-list">${rows}</ul></details>`;
+  return `<details class="hj-card an-fold"><summary><h3>Próximos dias</h3><span>previsão: o que não for feito hoje passa para amanhã</span></summary><ul class="hj-list an-pj">${rows}</ul></details>`;
 }
 
 function anpdConfigHtml() {

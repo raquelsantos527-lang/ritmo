@@ -302,6 +302,27 @@ function anpdSyncPlan(ctx) {
   return changed;
 }
 
+// O que ficou por fazer em um dia passa sozinho para o dia seguinte, sem
+// acumular: só o dia anterior conta e o total respeita o tempo do novo dia.
+// Revisões ficam de fora (voltam atrasadas pelo próprio agendamento) e o que
+// não couber reaparece pelo ritmo normal do plano.
+function anpdCarryItems(items, minutes, toIso) {
+  const out = [];
+  let used = 0;
+  (items || []).forEach((it) => {
+    if (it.done || it.kind === "revisao" || !it.subject) return;
+    const left = minutes - used;
+    if (left < ANPD_MIN_BLOCK) return;
+    const mins = Math.min(it.minutes, Math.floor(left / 5) * 5);
+    if (mins < ANPD_MIN_BLOCK) return;
+    const fromIso = (it.id || "").slice(0, 10);
+    out.push({ ...it, id: `${toIso}:${it.kind}:${it.subject}`, minutes: mins, slot: "", time: "", pinned: true, done: false, doneAt: "", perf: null,
+      reason: `ficou de ${/^d{4}-d{2}-d{2}$/.test(fromIso) ? formatDate(fromIso) : "antes"}` });
+    used += mins;
+  });
+  return out;
+}
+
 // Cria o plano de hoje, se ainda não existir. Devolve true se criou.
 function anpdEnsureToday() {
   const a = studiesState.anpd;
@@ -309,9 +330,18 @@ function anpdEnsureToday() {
   const prev = a.plan[iso];
   if (prev && !prev.carry) return false;
   // Dia que só tinha atividades adiadas: elas ficam e o resto do plano é montado em volta.
-  const keep = prev ? prev.items : [];
   const minutes = anpdMinutesOn(iso);
   const ctx = anpdCtx();
+  anpdSyncPlan(ctx);
+  const keep = prev ? [...prev.items] : [];
+  // O que o último dia com plano deixou por fazer vem para hoje (atrasa, não acumula).
+  const lastDay = Object.keys(a.plan).filter((d) => d < iso).sort().pop();
+  if (lastDay) {
+    const used = keep.reduce((s, x) => s + x.minutes, 0);
+    anpdCarryItems(a.plan[lastDay].items, minutes - used, iso).forEach((c) => {
+      if (!keep.some((x) => x.subject === c.subject)) keep.push(c);
+    });
+  }
   const built = anpdBuildItems(iso, minutes, keep, ctx, null);
   a.plan[iso] = { minutes, createdAt: prev ? prev.createdAt : Date.now(), items: [...keep, ...built.items] };
   return true;
@@ -526,22 +556,32 @@ function anpdProjection(count) {
   const iso0 = ctx.now;
   const todayPlan = anpdPlanDay(iso0);
   const out = [];
-  // Hoje entra na simulação como feito, para o que vem depois partir do mesmo ponto.
+  const advance = (it, day) => {
+    if (it.kind === "revisao") { sim.used.add(it.topicId + ":" + it.reviewIdx); return; }
+    const sub = ctx.a.subjects.find((s) => s.id === it.subject);
+    const module = sub && ctx.mods.get(sub.module);
+    if (!sub || !module) return;
+    anpdSimAdvance(sim, { subject: sub, kind: it.kind, reinforce: it.stage === "reforco" ? "reforco" : "" }, day);
+  };
+  // O que já foi feito hoje conta; o que não for feito passa para amanhã (atrasa, não acumula).
+  let carried = [];
   if (todayPlan) {
     todayPlan.items.forEach((it) => {
-      if (it.kind === "revisao") { sim.used.add(it.topicId + ":" + it.reviewIdx); return; }
-      const sub = ctx.a.subjects.find((s) => s.id === it.subject);
-      const module = sub && ctx.mods.get(sub.module);
-      if (!sub || !module || it.done) { if (it.done) sim.touch.set(it.subject, iso0); return; }
-      anpdSimAdvance(sim, { subject: sub, kind: it.kind, reinforce: it.stage === "reforco" ? "reforco" : "" }, iso0);
+      if (it.done && it.kind !== "revisao") sim.touch.set(it.subject, iso0);
     });
+    carried = todayPlan.items;
   }
   for (let i = 1; i <= count; i++) {
     const iso = addDaysIso(iso0, i);
     const minutes = anpdMinutesOn(iso);
     if (!minutes) { out.push({ iso, minutes: 0, items: [], reviewsLeft: 0 }); continue; }
     const planned = anpdPlanDay(iso);
-    const kept = planned && planned.carry ? planned.items : [];
+    let kept = planned && planned.carry ? [...planned.items] : [];
+    if (i === 1) {
+      const used = kept.reduce((s, x) => s + x.minutes, 0);
+      anpdCarryItems(carried, minutes - used, iso).forEach((c) => { if (!kept.some((x) => x.subject === c.subject)) kept.push(c); });
+    }
+    kept.forEach((it) => advance(it, iso));
     const built = anpdBuildItems(iso, minutes, kept, ctx, sim);
     out.push({ iso, minutes, items: [...kept, ...built.items], reviewsLeft: built.reviewsLeft });
   }
