@@ -5,7 +5,8 @@
 // a janela só aparece ao concluir um assunto pelo check antes de terminar as
 // etapas) e o "Fui mal" da revisão, que devolve o assunto para a
 // Solidificação. O julgado (kind "juris") tem uma etapa só, a Leitura.
-const STUDY_REVIEW_INTERVALS = [1, 7, 15, 30, 60];
+// Sem o R1 (dia seguinte): a primeira revisão é 7 dias depois do estudo.
+const STUDY_REVIEW_INTERVALS = [7, 15, 30, 60];
 let studyCompleteTaskId = null;
 let studyCompleteFromStage = false;
 
@@ -157,7 +158,7 @@ function confirmStudyComplete(schedule) {
   if (schedule) sendStudyTaskToReview(task);
   saveStudies();
   studyRerender();
-  showToast(schedule ? "Assunto concluído. As revisões R1, R7, R15, R30 e R60 estão agendadas." : "Assunto concluído.");
+  showToast(schedule ? "Assunto concluído. As revisões R7, R15, R30 e R60 estão agendadas." : "Assunto concluído.");
 }
 
 // Check da tarefa (aba Estudos e blocos de Hoje/semana/calendário).
@@ -177,7 +178,7 @@ function onStudyTaskCheck(task) {
   openStudyCompleteModal(task, false);
 }
 // Item de etapa marcado: se era o último, o assunto (ou julgado) é concluído e
-// as revisões R1, R7, R15, R30 e R60 entram sozinhas.
+// as revisões R7, R15, R30 e R60 entram sozinhas.
 function onStudyStageItemChanged(task) {
   flowMarkStudied(task);
   const finished = !task.done && !studyTaskReviewTopic(task) && (studyTaskAllStagesDone(task) || scheduleTaskStagesCovered(task));
@@ -192,14 +193,14 @@ function onStudyStageItemChanged(task) {
   studyRerender();
   if (finished) {
     const hint = studyReviewExamHint(STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, date: addDaysIso(today(), d) })));
-    showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.${hint ? " " + hint : ""}`);
+    showToast(`"${task.title}" concluído. Revisões agendadas: R7 daqui a 7 dias, depois 15, 30 e 60 dias.${hint ? " " + hint : ""}`);
   }
 }
 function sendDoneTaskToReview(task) {
   sendStudyTaskToReview(task);
   saveStudies();
   studyRerender();
-  showToast("Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.");
+  showToast("Revisões agendadas: R7 daqui a 7 dias, depois 15, 30 e 60 dias.");
 }
 
 // ---- Revisão: "Como foi?" ----

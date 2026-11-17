@@ -265,7 +265,7 @@ test("ANPD: concluir o estudo já agenda as revisões; recuperação e questões
     assert.ok(task && task.stages.conhecimento.every((i) => i.done));
     assert.equal(task.date, "", "não entra no Seu dia sem querer");
     assert.equal(s.anpdPlanDay(iso(app)).items.find((x) => x.id === it.id).done, true);
-    // Concluir o estudo já agenda R1, R7, R15, R30 e R60 (a partir de hoje).
+    // Concluir o estudo já agenda R7, R15, R30 e R60 (a partir de hoje).
     const topic0 = s.studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId);
     assert.ok(topic0, "revisões agendadas ao concluir o estudo");
     assert.equal(topic0.studyDate, iso(app));
@@ -284,7 +284,7 @@ test("ANPD: concluir o estudo já agenda as revisões; recuperação e questões
     const topic = s.studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId);
     assert.equal(topic, topic0);
     assert.equal(s.studiesState.reviewTopics.filter((t) => t.title === task.title).length, 1);
-    assert.deepEqual(Array.from(topic.reviews, (r) => r.stage), ["R1", "R7", "R15", "R30", "R60"]);
+    assert.deepEqual(Array.from(topic.reviews, (r) => r.stage), ["R7", "R15", "R30", "R60"]);
     const m = s.anpdSubjectMetrics(s.studiesState.anpd.subjects.find((x) => x.id === sid), undefined, s.anpdCtx());
     assert.equal(m.comps.q, 75);
     assert.equal(m.comps.r, 70);
@@ -542,6 +542,35 @@ test("ANPD: estudo concluído antes da regra nova ganha as revisões a partir do
     assert.equal(topic.studyDate, s.addDaysIso(iso(app), -2));
     s.anpdPrepare();
     assert.equal(s.studiesState.reviewTopics.filter((t) => t.title === task.title).length, 1, "não duplica");
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});
+
+test("ANPD: registro de desempenho pode ser excluído; R1 pendente sai do ciclo", async () => {
+  const app = await loadApp({ now: MONDAY });
+  try {
+    const s = await openStudies(app);
+    const sid = s.studiesState.anpd.subjects[0].id;
+    const task = giveHistory(s, app, sid, { q: [30, 23], r: [10, 7] });
+    task.questions.push({ date: iso(app), total: 30, correct: 27, note: "" });
+    s.setStudiesTab("anpdrev");
+    const del = () => [...app.document.querySelectorAll('[data-an-act="del-perf"]')];
+    assert.equal(del().length, 3);
+    del().find((b) => b.dataset.list === "questions" && b.dataset.idx === "0").click();
+    await wait(10);
+    assert.deepEqual(Array.from(task.questions, (q) => q.correct), [27]);
+    assert.equal(task.recalls.length, 1, "a recuperação fica");
+    assert.equal(del().length, 2);
+    // Dados antigos: a R1 pendente some; a R1 feita continua no histórico.
+    const rv = (stage, done) => ({ stage, dayOffset: Number(stage.slice(1)), dueDate: iso(app), done });
+    const out = s.normalizeStudies({
+      anpd: { legacyPurged: true },
+      reviewTopics: [
+        { id: "ra", title: "A", reviews: [rv("R1", false), rv("R7", false)] },
+        { id: "rb", title: "B", reviews: [rv("R1", true), rv("R7", false)] }
+      ]
+    }).reviewTopics;
+    assert.deepEqual(out.map((t) => t.reviews.map((r) => r.stage)), [["R7"], ["R1", "R7"]]);
     assert.deepEqual(app.errors, []);
   } finally { app.close(); }
 });

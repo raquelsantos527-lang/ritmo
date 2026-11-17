@@ -1,5 +1,5 @@
 // ==================== Estudos · Revisão Espaçada ====================
-// As revisões (R1, R7, R15, R30, R60) ficam em studiesState.reviewTopics,
+// As revisões (R7, R15, R30, R60) ficam em studiesState.reviewTopics,
 // ligadas a cada assunto ou julgado pelo reviewTopicId. Não há mais tópico
 // avulso nem aba própria: as revisões aparecem em Hoje, no Calendário, nos
 // blocos da rotina e dentro da atividade. Revisão de julgado abre o cartão

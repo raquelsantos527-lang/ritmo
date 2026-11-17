@@ -637,8 +637,10 @@ function normalizeReviewTopics(raw) {
     title: String((t && t.title) || "").trim(),
     studyDate: String((t && t.studyDate) || today()),
     cycleModel: String((t && t.cycleModel) || "classic"),
-    customIntervals: Array.isArray(t && t.customIntervals) ? t.customIntervals : [1, 7, 15, 30, 60],
-    reviews: Array.isArray(t && t.reviews) ? t.reviews.map((r, i) => ({
+    customIntervals: Array.isArray(t && t.customIntervals) ? t.customIntervals.filter((d) => Number(d) !== 1) : [7, 15, 30, 60],
+    // O ciclo não tem mais o R1 (dia seguinte): a R1 ainda pendente sai e o
+    // tema segue para a R7. A R1 já feita fica no histórico.
+    reviews: Array.isArray(t && t.reviews) ? t.reviews.filter((r, i, all) => !(r && r.stage === "R1" && !r.done && all.length > 1)).map((r, i) => ({
       stage: (r && r.stage) || ("R" + ((r && r.dayOffset) || (i + 1))),
       dayOffset: Number(r && r.dayOffset) || 1,
       dueDate: String((r && r.dueDate) || ""),
@@ -4017,14 +4019,14 @@ function deleteStudyTask(id) {
 // ==================== Estudos · Julgados ====================
 // Um julgado é uma atividade de estudo como o assunto: fica em
 // studiesState.tasks com kind "juris", tem uma etapa só (Leitura: ler e
-// escrever a tese com suas palavras) e, ao concluir, as revisões de 1, 7, 15,
+// escrever a tese com suas palavras) e, ao concluir, as revisões de 7, 15,
 // 30 e 60 dias. Os dados do julgado (tribunal, número, tese, notas...) ficam
 // em studyLibState.jurisprudence, ligados pelo jurisId: teses longas não
 // pesam no documento de Estudos (limite de 1 MB por documento).
 //
 // A revisão do julgado é em modo cartão: aparece a referência, a pessoa tenta
 // lembrar a tese, vira o cartão e diz como foi. "Não lembrei" recomeça as
-// revisões do R1.
+// revisões do R7.
 const JURIS_READ_ITEM = "Ler o julgado e escrever a tese com suas palavras";
 let jurisEditingTaskId = null;
 let jurisCard = null; // { taskId, topicId, stageIndex }
@@ -4188,7 +4190,7 @@ function saveJurisCard() {
   review.grade = grade;
   review.notes = note;
   if (grade === "mal") {
-    // Recomeça do R1 a partir de hoje. O que foi anotado vai para o caderno
+    // Recomeça do R7 a partir de hoje. O que foi anotado vai para o caderno
     // de erros do julgado (as revisões antigas somem com o novo ciclo).
     if (note) task.errors = [...(task.errors || []), { date: today(), tag: `${review.stage} · não lembrei`, note }].slice(-50);
     topic.studyDate = today();
@@ -4200,7 +4202,7 @@ function saveJurisCard() {
   studyRerender();
   const next = topic.reviews.find((r) => !r.done);
   showToast(grade === "mal"
-    ? "As revisões recomeçaram: R1 amanhã."
+    ? "As revisões recomeçaram: R7 daqui a 7 dias."
     : next ? `Revisão concluída. Próxima: ${next.stage} em ${formatDate(next.dueDate)}.` : "Última revisão feita: julgado dominado! 🎉");
 }
 
@@ -6792,7 +6794,7 @@ function mixIntroHtml(replacing) {
       </ol>
       <ul class="cr-intro-list">
         <li>Os temas das duas provas viram uma fila só: o que cai nas duas é estudado uma vez e vem antes; as provas se alternam, um tema de cada.</li>
-        <li>Os temas são uma fila, sem data fixa: um por dia de estudo. No dia do tema, leitura ou videoaula e depois as questões dele; feitas as questões, o tema entra no ciclo de revisões (R1, R7, R15, R30 e R60). O terceiro bloco do dia é o das revisões.</li>
+        <li>Os temas são uma fila, sem data fixa: um por dia de estudo. No dia do tema, leitura ou videoaula e depois as questões dele; feitas as questões, o tema entra no ciclo de revisões (R7, R15, R30 e R60). O terceiro bloco do dia é o das revisões.</li>
         <li>O que não der para fazer vai para o dia seguinte, somado ao tema novo dele: a fila não atrasa.</li>
         <li>Domingo: revisão da semana, caderno de erros e um treino (discursiva, português ou inglês).</li>
         <li>Uma semana de reta final antes de cada prova. As datas são estimativas: ajuste em Provas quando o edital sair.</li>
@@ -8676,7 +8678,7 @@ function initStudyQuestions() {
   $("#studyQuestionsBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudyQuestionsModal(); });
 }
 // ==================== Estudos · Revisão Espaçada ====================
-// As revisões (R1, R7, R15, R30, R60) ficam em studiesState.reviewTopics,
+// As revisões (R7, R15, R30, R60) ficam em studiesState.reviewTopics,
 // ligadas a cada assunto ou julgado pelo reviewTopicId. Não há mais tópico
 // avulso nem aba própria: as revisões aparecem em Hoje, no Calendário, nos
 // blocos da rotina e dentro da atividade. Revisão de julgado abre o cartão
@@ -8912,7 +8914,8 @@ initNotebook();
 // a janela só aparece ao concluir um assunto pelo check antes de terminar as
 // etapas) e o "Fui mal" da revisão, que devolve o assunto para a
 // Solidificação. O julgado (kind "juris") tem uma etapa só, a Leitura.
-const STUDY_REVIEW_INTERVALS = [1, 7, 15, 30, 60];
+// Sem o R1 (dia seguinte): a primeira revisão é 7 dias depois do estudo.
+const STUDY_REVIEW_INTERVALS = [7, 15, 30, 60];
 let studyCompleteTaskId = null;
 let studyCompleteFromStage = false;
 
@@ -9064,7 +9067,7 @@ function confirmStudyComplete(schedule) {
   if (schedule) sendStudyTaskToReview(task);
   saveStudies();
   studyRerender();
-  showToast(schedule ? "Assunto concluído. As revisões R1, R7, R15, R30 e R60 estão agendadas." : "Assunto concluído.");
+  showToast(schedule ? "Assunto concluído. As revisões R7, R15, R30 e R60 estão agendadas." : "Assunto concluído.");
 }
 
 // Check da tarefa (aba Estudos e blocos de Hoje/semana/calendário).
@@ -9084,7 +9087,7 @@ function onStudyTaskCheck(task) {
   openStudyCompleteModal(task, false);
 }
 // Item de etapa marcado: se era o último, o assunto (ou julgado) é concluído e
-// as revisões R1, R7, R15, R30 e R60 entram sozinhas.
+// as revisões R7, R15, R30 e R60 entram sozinhas.
 function onStudyStageItemChanged(task) {
   flowMarkStudied(task);
   const finished = !task.done && !studyTaskReviewTopic(task) && (studyTaskAllStagesDone(task) || scheduleTaskStagesCovered(task));
@@ -9099,14 +9102,14 @@ function onStudyStageItemChanged(task) {
   studyRerender();
   if (finished) {
     const hint = studyReviewExamHint(STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, date: addDaysIso(today(), d) })));
-    showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.${hint ? " " + hint : ""}`);
+    showToast(`"${task.title}" concluído. Revisões agendadas: R7 daqui a 7 dias, depois 15, 30 e 60 dias.${hint ? " " + hint : ""}`);
   }
 }
 function sendDoneTaskToReview(task) {
   sendStudyTaskToReview(task);
   saveStudies();
   studyRerender();
-  showToast("Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.");
+  showToast("Revisões agendadas: R7 daqui a 7 dias, depois 15, 30 e 60 dias.");
 }
 
 // ---- Revisão: "Como foi?" ----
@@ -9796,7 +9799,7 @@ function anpdPlanItem(itemId) {
   return null;
 }
 // Estudo concluído: marca a etapa Conhecimento e já agenda as revisões
-// (R1, R7, R15, R30 e R60) a partir de hoje. A recuperação ativa e as questões
+// (R7, R15, R30 e R60) a partir de hoje. A recuperação ativa e as questões
 // continuam aparecendo no plano, mas não seguram mais as revisões.
 function anpdCompleteStudy(itemId) {
   const found = anpdPlanItem(itemId);
@@ -9809,7 +9812,7 @@ function anpdCompleteStudy(itemId) {
   const scheduled = !studyTaskReviewTopic(task);
   if (scheduled) sendStudyTaskToReview(task);
   onStudyStageItemChanged(task);
-  if (scheduled) showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.`);
+  if (scheduled) showToast(`"${task.title}" concluído. Revisões agendadas: R7 daqui a 7 dias, depois 15, 30 e 60 dias.`);
 }
 // Assuntos da matriz com o estudo feito antes desta regra e sem revisões:
 // agenda a partir do dia em que o estudo foi concluído.
@@ -10250,7 +10253,7 @@ function anpdReviewsHtml() {
     <small>${escapeHtml(r.module ? r.module.name : "")} · ${escapeHtml(r.rv.stage)} · ${r.rv.dueDate < now ? "atrasada desde " + escapeHtml(formatDate(r.rv.dueDate)) : r.rv.dueDate === now ? "hoje" : escapeHtml(formatDate(r.rv.dueDate))}</small></div>
     ${r.rv.dueDate <= now ? `<button type="button" class="hj-btn primary" data-an-act="review" data-topic="${escapeHtml(r.topic.id)}" data-idx="${r.idx}">Revisar</button>` : `<button type="button" class="hj-btn" data-an-act="review" data-topic="${escapeHtml(r.topic.id)}" data-idx="${r.idx}">Adiantar</button>`}</li>`).join("");
   const revCard = `<section class="hj-card"><div class="hj-card-head"><h3>Revisões</h3><span>${late.length} atrasadas · ${todayList.length} hoje · ${soon.length} nos próximos 7 dias</span></div>
-    ${rows ? `<ul class="hj-list">${rows}</ul>` : `<p class="hj-empty">Nenhuma revisão marcada. As revisões (1, 7, 15, 30 e 60 dias) entram assim que você conclui o estudo de um assunto.</p>`}
+    ${rows ? `<ul class="hj-list">${rows}</ul>` : `<p class="hj-empty">Nenhuma revisão marcada. As revisões (7, 15, 30 e 60 dias) entram assim que você conclui o estudo de um assunto.</p>`}
     ${list.length > 8 ? `<button type="button" class="hj-btn" data-an-act="more-reviews">${anpdAllReviews ? "Mostrar menos" : `Ver todas (${list.length})`}</button>` : ""}</section>`;
 
   // Onde estou errando
@@ -10272,12 +10275,12 @@ function anpdReviewsHtml() {
   // Últimos registros e tempo
   const recs = [];
   ctx.tasks.forEach((task) => {
-    (task.questions || []).forEach((q) => recs.push({ date: q.date, title: task.title, kind: "Questões", q }));
-    (task.recalls || []).forEach((q) => recs.push({ date: q.date, title: task.title, kind: "Recuperação", q }));
+    (task.questions || []).forEach((q, i) => recs.push({ date: q.date, title: task.title, kind: "Questões", list: "questions", task, i, q }));
+    (task.recalls || []).forEach((q, i) => recs.push({ date: q.date, title: task.title, kind: "Recuperação", list: "recalls", task, i, q }));
   });
   recs.sort((x, y) => y.date.localeCompare(x.date));
   const recCard = `<section class="hj-card"><div class="hj-card-head"><h3>Desempenho registrado</h3><button type="button" class="hj-btn primary" data-an-act="perf-new">＋ Registrar questões ou recuperação</button></div>
-    ${recs.length ? `<ul class="hj-list">${recs.slice(0, 6).map((r) => `<li><div><b>${escapeHtml(r.title)}</b><small>${r.kind} · ${escapeHtml(formatDate(r.date))}</small></div><span class="an-dom ${anpdLevel(Math.round((r.q.correct / r.q.total) * 100))}">${r.q.correct}/${r.q.total}</span></li>`).join("")}</ul>` : `<p class="hj-empty">Nada registrado ainda. O domínio só existe a partir do que você registra aqui, nas atividades do dia e nas revisões.</p>`}</section>`;
+    ${recs.length ? `<ul class="hj-list">${recs.slice(0, 6).map((r) => `<li><div><b>${escapeHtml(r.title)}</b><small>${r.kind} · ${escapeHtml(formatDate(r.date))}</small></div><span class="an-rec-end"><span class="an-dom ${anpdLevel(Math.round((r.q.correct / r.q.total) * 100))}">${r.q.correct}/${r.q.total}</span><button type="button" class="icon-button an-rec-del" data-an-act="del-perf" data-task="${escapeHtml(r.task.id)}" data-list="${r.list}" data-idx="${r.i}" aria-label="Excluir registro ${escapeHtml(r.kind.toLowerCase())} de ${escapeHtml(r.title)}" title="Excluir registro">×</button></span></li>`).join("")}</ul>` : `<p class="hj-empty">Nada registrado ainda. O domínio só existe a partir do que você registra aqui, nas atividades do dia e nas revisões.</p>`}</section>`;
   const t7 = anpdTimeByTrack(addDaysIso(now, -6), now), t30 = anpdTimeByTrack(addDaysIso(now, -29), now);
   const maxT = Math.max(1, ...["t1", "t2", "t3"].map((t) => t30[t].minutes));
   const timeCard = `<section class="hj-card"><div class="hj-card-head"><h3>Tempo dedicado</h3><span>7 e 30 dias</span></div>
@@ -10466,6 +10469,14 @@ function onAnpdClick(e) {
     case "add-sub": return anpdOpenSubjectDialog("", d.mod);
     case "edit-mod": return anpdOpenModuleDialog(d.mod);
     case "add-mod": return anpdOpenModuleDialog("", d.track);
+    case "del-perf": {
+      const task = studiesState.tasks.find((t) => t.id === d.task);
+      const list = task && (d.list === "questions" || d.list === "recalls") ? task[d.list] : null;
+      const rec = list ? list[Number(d.idx)] : null;
+      if (!rec || !confirm(`Excluir o registro ${rec.correct}/${rec.total} (${d.list === "recalls" ? "recuperação" : "questões"}) de "${task.title}", de ${formatDate(rec.date)}?`)) return;
+      task[d.list] = list.filter((_, i) => i !== Number(d.idx));
+      return anpdAfterChange("Registro excluído. O Mapa de Domínio foi recalculado.");
+    }
     case "del-sub": {
       const sub = a.subjects.find((s) => s.id === d.sub);
       if (!sub || !confirm(`Excluir "${sub.title}" da matriz? O histórico de estudo (questões e revisões) continua guardado.`)) return;

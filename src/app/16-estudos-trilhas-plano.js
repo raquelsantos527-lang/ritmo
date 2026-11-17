@@ -406,7 +406,7 @@ function anpdPlanItem(itemId) {
   return null;
 }
 // Estudo concluído: marca a etapa Conhecimento e já agenda as revisões
-// (R1, R7, R15, R30 e R60) a partir de hoje. A recuperação ativa e as questões
+// (R7, R15, R30 e R60) a partir de hoje. A recuperação ativa e as questões
 // continuam aparecendo no plano, mas não seguram mais as revisões.
 function anpdCompleteStudy(itemId) {
   const found = anpdPlanItem(itemId);
@@ -419,7 +419,7 @@ function anpdCompleteStudy(itemId) {
   const scheduled = !studyTaskReviewTopic(task);
   if (scheduled) sendStudyTaskToReview(task);
   onStudyStageItemChanged(task);
-  if (scheduled) showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.`);
+  if (scheduled) showToast(`"${task.title}" concluído. Revisões agendadas: R7 daqui a 7 dias, depois 15, 30 e 60 dias.`);
 }
 // Assuntos da matriz com o estudo feito antes desta regra e sem revisões:
 // agenda a partir do dia em que o estudo foi concluído.

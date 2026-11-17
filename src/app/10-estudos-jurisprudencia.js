@@ -1,14 +1,14 @@
 // ==================== Estudos · Julgados ====================
 // Um julgado é uma atividade de estudo como o assunto: fica em
 // studiesState.tasks com kind "juris", tem uma etapa só (Leitura: ler e
-// escrever a tese com suas palavras) e, ao concluir, as revisões de 1, 7, 15,
+// escrever a tese com suas palavras) e, ao concluir, as revisões de 7, 15,
 // 30 e 60 dias. Os dados do julgado (tribunal, número, tese, notas...) ficam
 // em studyLibState.jurisprudence, ligados pelo jurisId: teses longas não
 // pesam no documento de Estudos (limite de 1 MB por documento).
 //
 // A revisão do julgado é em modo cartão: aparece a referência, a pessoa tenta
 // lembrar a tese, vira o cartão e diz como foi. "Não lembrei" recomeça as
-// revisões do R1.
+// revisões do R7.
 const JURIS_READ_ITEM = "Ler o julgado e escrever a tese com suas palavras";
 let jurisEditingTaskId = null;
 let jurisCard = null; // { taskId, topicId, stageIndex }
@@ -172,7 +172,7 @@ function saveJurisCard() {
   review.grade = grade;
   review.notes = note;
   if (grade === "mal") {
-    // Recomeça do R1 a partir de hoje. O que foi anotado vai para o caderno
+    // Recomeça do R7 a partir de hoje. O que foi anotado vai para o caderno
     // de erros do julgado (as revisões antigas somem com o novo ciclo).
     if (note) task.errors = [...(task.errors || []), { date: today(), tag: `${review.stage} · não lembrei`, note }].slice(-50);
     topic.studyDate = today();
@@ -184,7 +184,7 @@ function saveJurisCard() {
   studyRerender();
   const next = topic.reviews.find((r) => !r.done);
   showToast(grade === "mal"
-    ? "As revisões recomeçaram: R1 amanhã."
+    ? "As revisões recomeçaram: R7 daqui a 7 dias."
     : next ? `Revisão concluída. Próxima: ${next.stage} em ${formatDate(next.dueDate)}.` : "Última revisão feita: julgado dominado! 🎉");
 }
 
