@@ -36,7 +36,7 @@ const EXPOSE = `
   SYNCED_DOC_IDS, BACKUP_SECTIONS, STATE_ROW_ID, FINANCE_ROW_ID,
   createStudySchedule, scheduleDayBlocks, schedulePhases, replanStudySchedule, addDaysIso,
   scheduleTracks, scheduleSubjectOrder, scheduleNextStudyDay, scheduleCountedBlocks, scheduleMovableTasks, normalizeStudySchedule, deleteExam,
-  createMixSchedule, mixContentTasks, normalizeSearchText, flowSync, flowQueue, mixBaseDays, onStudyStageItemChanged, scheduleBehind, flowPinToday, setSchedulePause, schedulePaused,
+  createMixSchedule, mixContentTasks, normalizeSearchText, flowSync, flowQueue, mixBaseDays, onStudyStageItemChanged, onStudyTaskCheck, scheduleBehind, flowPinToday, setSchedulePause, schedulePaused,
   routineBlocksFor, resolveTaskSlot, reorderTaskInList, reorderRoutineTask, reorderRoutineStep, planTaskTo, placeInWeekPlan, studyExamLabel, moveStudyPiece, setStudyPieceWhen, openStudiesModal, suggestTaskSlot, openTaskModal, normalizeTask, today, toIsoDate, renderWeather, openCompleteReviewModal, applyScheduleSwap, scheduleSwapPlan, editalMatchTopics, mixTitleSet, mixTracks, normalizeStudies, scheduleIsSkill,
   anpdEnsureSeed, anpdCtx, anpdSubjectMetrics, anpdTrackReport, anpdOverall, anpdEvolution, anpdAttention, anpdBuildItems, anpdPlanDay, anpdEnsureToday, anpdRegenerateToday, anpdPinToday, anpdSyncPlan, anpdEnsureTask, anpdCompleteStudy, anpdRecordQuestions, anpdRecordRecall, anpdProjection, anpdTimeByTrack, anpdWeek, anpdDueReviews, anpdNextStep, anpdPrepare, anpdMoveToTomorrow, anpdOpenSubjectDialog, anpdOpenModuleDialog, anpdOpenPerfDialog
 `;

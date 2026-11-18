@@ -516,6 +516,14 @@ function onAnpdClick(e) {
   const a = studiesState.anpd;
   switch (d.anAct) {
     case "study": return anpdCompleteStudy(d.id);
+    case "undo": {
+      const found = anpdPlanItem(d.id);
+      if (!found) return;
+      const what = found.item.kind === "estudo" && found.item.stage !== "reforco" ? " Ele volta para fazer e sai das revisões." : " Ele volta para fazer.";
+      if (!confirm(`Desmarcar "${found.item.title}"?${what}`)) return;
+      const res = anpdUndoItem(d.id);
+      return anpdAfterChange(res ? `"${res.item.title}" desmarcado${res.leftReviews ? ". As revisões já feitas foram mantidas." : ": voltou para fazer."}` : "");
+    }
     case "perf": return anpdOpenPerfDialog({ itemId: d.id });
     case "perf-new": return anpdOpenPerfDialog({ subjectId: d.sub || "" });
     case "review": return openCompleteReviewModal(d.topic, Number(d.idx));
@@ -600,7 +608,7 @@ function anpdActionHtml(it, ctx) {
 // Um bloco do cronograma: ✓ abre o registro certo (concluir estudo, questões, revisão).
 function anpdRoutineItemHtml(it, ctx, blocks, { compact = false } = {}) {
   const mod = ctx.mods.get(it.module);
-  const act = it.done ? "" : anpdActionHtml(it, ctx);
+  const act = it.done ? `data-an-act="undo" data-id="${escapeHtml(it.id)}"` : anpdActionHtml(it, ctx);
   const perf = it.done && it.perf ? ` · ${it.perf.correct}/${it.perf.total}` : "";
   const id = escapeHtml(it.id);
   const chips = it.done || compact ? "" : `<div class="rt-chips">${blocks.map((b) =>
@@ -611,7 +619,7 @@ function anpdRoutineItemHtml(it, ctx, blocks, { compact = false } = {}) {
       <button type="button" class="rt-mini an-tomorrow" data-an-tomorrow="${id}" title="Remarcar para amanhã" aria-label="Remarcar ${escapeHtml(it.title)} para amanhã">Amanhã ›</button>
     </div>`;
   return `<li class="crt-block an-rt t-${it.track}${it.done ? " done" : ""}"${it.done ? "" : ` draggable="true" data-an-drag="${id}"`}>
-    <button type="button" class="cr-check" ${act} aria-pressed="${it.done}" aria-label="${it.done ? "Feito" : "Registrar"}: ${escapeHtml(it.title)}"${act ? "" : " disabled"}>✓</button>
+    <button type="button" class="cr-check" ${act} aria-pressed="${it.done}" aria-label="${it.done ? "Desmarcar" : "Registrar"}: ${escapeHtml(it.title)}"${it.done ? ` title="Desmarcar"` : ""}${act ? "" : " disabled"}>✓</button>
     <div class="crt-body">
       <small>${it.time && !it.done ? `<span class="an-time">${escapeHtml(it.time)}</span> · ` : ""}${escapeHtml(ANPD_KIND_LABEL[it.kind])} · ${it.minutes} min${escapeHtml(perf)}${mod ? " · " + escapeHtml(mod.name) : ""}</small>
       <b>${escapeHtml(it.title)}</b>

@@ -451,6 +451,61 @@ function anpdCompleteStudy(itemId) {
   onStudyStageItemChanged(task);
   if (scheduled) showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.`);
 }
+// Desmarcar um bloco feito no Cronograma de hoje: ele volta para fazer e sai o
+// que o registro tinha marcado. Estudo desmarcado sai das revisões (se nenhuma
+// revisão foi feita ainda); questões e recuperação tiram o registro do dia.
+function anpdDropRecord(list, day, perf) {
+  const out = (list || []).slice();
+  for (let i = out.length - 1; i >= 0; i--) {
+    const r = out[i];
+    if (r.date !== day) continue;
+    if (perf && (r.total !== perf.total || r.correct !== perf.correct)) continue;
+    out.splice(i, 1);
+    break;
+  }
+  return out;
+}
+function anpdUndoItem(itemId) {
+  const found = anpdPlanItem(itemId);
+  if (!found || !found.item.done) return null;
+  const it = found.item;
+  const day = it.doneAt || found.day;
+  const task = it.subject ? studiesState.tasks.find((t) => t.anpdSubject === it.subject) : null;
+  let leftReviews = false;
+  if (it.kind === "revisao") {
+    const topic = studiesState.reviewTopics.find((t) => t.id === it.topicId);
+    const rv = topic && topic.reviews[it.reviewIdx];
+    if (rv && rv.done) {
+      const owner = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
+      const m = /^(\d+)\/(\d+)$/.exec(rv.score || "");
+      if (owner && m) owner.questions = anpdDropRecord(owner.questions, anpdLocalDate(rv.completedAt) || day, { correct: Number(m[1]), total: Number(m[2]) });
+      rv.done = false; rv.completedAt = null; rv.score = ""; rv.grade = "";
+    }
+  } else if (task) {
+    if (it.kind === "estudo") {
+      if (it.stage !== "reforco") {
+        (task.stages.conhecimento || []).forEach((i) => { i.done = false; });
+        const topic = studyTaskReviewTopic(task);
+        if (topic && !topic.reviews.some((r) => r.done)) {
+          studiesState.reviewTopics = studiesState.reviewTopics.filter((r) => r.id !== topic.id);
+          task.reviewTopicId = "";
+        } else if (topic) leftReviews = true;
+      }
+    } else if (it.kind === "recuperacao") {
+      task.recalls = anpdDropRecord(task.recalls, day, it.perf);
+      if (it.stage === "reconhecimento") (task.stages.reconhecimento || []).forEach((i) => { i.done = false; });
+    } else if (it.kind === "questoes") {
+      task.questions = anpdDropRecord(task.questions, day, it.perf);
+      const items = task.stages.solidificacao || [];
+      for (let i = items.length - 1; i >= 0; i--) {
+        if (items[i].done && /quest/i.test(items[i].text)) { items[i].done = false; break; }
+      }
+    }
+    task.done = false;
+  }
+  it.done = false; it.doneAt = ""; it.perf = null;
+  return { item: it, leftReviews };
+}
 // Assuntos da matriz com o estudo feito antes desta regra e sem revisões:
 // agenda a partir do dia em que o estudo foi concluído.
 function anpdBackfillReviews() {

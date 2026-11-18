@@ -574,3 +574,40 @@ test("ANPD: estudo concluído antes da regra nova ganha as revisões a partir do
     assert.deepEqual(app.errors, []);
   } finally { app.close(); }
 });
+
+test("ANPD: no Cronograma de hoje, o ✓ de um bloco feito desmarca (estudo volta e sai das revisões)", async () => {
+  const app = await loadApp({ now: MONDAY });
+  try {
+    const s = await openStudies(app);
+    const sid = "t1.m5.s1";
+    const it = s.anpdPinToday(sid);
+    s.anpdCompleteStudy(it.id);
+    const task = s.studiesState.tasks.find((t) => t.anpdSubject === sid);
+    assert.ok(task.reviewTopicId);
+    app.window.confirm = () => true;
+    s.currentView = "today";
+    s.render();
+    const btn = app.document.querySelector(`.rt-study [data-an-act="undo"][data-id="${it.id}"]`);
+    assert.ok(btn && !btn.disabled, "o ✓ do bloco feito fica clicável");
+    btn.click();
+    const item = s.anpdPlanDay(iso(app)).items.find((x) => x.id === it.id);
+    assert.equal(item.done, false, "voltou para fazer");
+    assert.equal(task.reviewTopicId, "");
+    assert.ok(!s.studiesState.reviewTopics.some((t) => t.title === task.title), "saiu das revisões");
+    assert.ok(task.stages.conhecimento.every((i) => !i.done));
+    // O plano não marca de novo sozinho.
+    s.render();
+    assert.equal(s.anpdPlanDay(iso(app)).items.find((x) => x.id === it.id).done, false);
+    // Questões registradas e desmarcadas: o registro do dia sai.
+    s.anpdCompleteStudy(it.id);
+    const q = s.anpdPinToday(sid, "questoes");
+    assert.equal(q.kind, "questoes");
+    assert.ok(s.anpdRecordQuestions(sid, 10, 8, "", q.id));
+    assert.equal(task.questions.length, 1);
+    s.render();
+    app.document.querySelector(`.rt-study [data-an-act="undo"][data-id="${q.id}"]`).click();
+    assert.equal(task.questions.length, 0);
+    assert.equal(s.anpdPlanDay(iso(app)).items.find((x) => x.id === q.id).done, false);
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});

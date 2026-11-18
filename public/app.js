@@ -9053,12 +9053,7 @@ function confirmStudyComplete(schedule) {
 
 // Check da tarefa (aba Estudos e blocos de Hoje/semana/calendário).
 function onStudyTaskCheck(task) {
-  if (task.done) {
-    task.done = false;
-    saveStudies();
-    studyRerender();
-    return;
-  }
+  if (task.done) return reopenStudyTask(task);
   // Concluído, o assunto vai direto para as revisões (R1, R7, R15, R30 e R60).
   const had = studyTaskReviewTopic(task);
   task.done = true;
@@ -9085,6 +9080,35 @@ function onStudyStageItemChanged(task) {
     const hint = studyReviewExamHint(STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, date: addDaysIso(today(), d) })));
     showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.${hint ? " " + hint : ""}`);
   }
+}
+// Dia em que o assunto foi concluído (o das revisões geradas ao concluir).
+function studyDoneOn(task) {
+  const topic = studyTaskReviewTopic(task);
+  return task.done && topic ? topic.studyDate || "" : "";
+}
+// Desmarcar: o assunto volta para fazer e sai das revisões (se nenhuma revisão
+// foi feita ainda). Com tudo marcado nas etapas, o último item reabre para o
+// assunto voltar a "Continuar".
+function reopenStudyTask(task) {
+  task.done = false;
+  const topic = studyTaskReviewTopic(task);
+  const reviewed = Boolean(topic && topic.reviews.some((r) => r.done));
+  if (topic && !reviewed) {
+    studiesState.reviewTopics = studiesState.reviewTopics.filter((r) => r.id !== topic.id);
+    task.reviewTopicId = "";
+  }
+  if (studyTaskAllStagesDone(task)) {
+    for (let i = STUDY_STAGE_KEYS.length - 1; i >= 0; i--) {
+      const items = task.stages[STUDY_STAGE_KEYS[i]] || [];
+      if (items.length) { items[items.length - 1].done = false; break; }
+    }
+  }
+  if (!task.date || task.date < today()) task.date = today();
+  saveStudies();
+  studyRerender();
+  showToast(topic && reviewed
+    ? `"${task.title}" desmarcado. As revisões já feitas foram mantidas.`
+    : `"${task.title}" desmarcado: voltou para fazer e saiu das revisões.`);
 }
 function sendDoneTaskToReview(task) {
   sendStudyTaskToReview(task);
@@ -9825,6 +9849,61 @@ function anpdCompleteStudy(itemId) {
   onStudyStageItemChanged(task);
   if (scheduled) showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.`);
 }
+// Desmarcar um bloco feito no Cronograma de hoje: ele volta para fazer e sai o
+// que o registro tinha marcado. Estudo desmarcado sai das revisões (se nenhuma
+// revisão foi feita ainda); questões e recuperação tiram o registro do dia.
+function anpdDropRecord(list, day, perf) {
+  const out = (list || []).slice();
+  for (let i = out.length - 1; i >= 0; i--) {
+    const r = out[i];
+    if (r.date !== day) continue;
+    if (perf && (r.total !== perf.total || r.correct !== perf.correct)) continue;
+    out.splice(i, 1);
+    break;
+  }
+  return out;
+}
+function anpdUndoItem(itemId) {
+  const found = anpdPlanItem(itemId);
+  if (!found || !found.item.done) return null;
+  const it = found.item;
+  const day = it.doneAt || found.day;
+  const task = it.subject ? studiesState.tasks.find((t) => t.anpdSubject === it.subject) : null;
+  let leftReviews = false;
+  if (it.kind === "revisao") {
+    const topic = studiesState.reviewTopics.find((t) => t.id === it.topicId);
+    const rv = topic && topic.reviews[it.reviewIdx];
+    if (rv && rv.done) {
+      const owner = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
+      const m = /^(\d+)\/(\d+)$/.exec(rv.score || "");
+      if (owner && m) owner.questions = anpdDropRecord(owner.questions, anpdLocalDate(rv.completedAt) || day, { correct: Number(m[1]), total: Number(m[2]) });
+      rv.done = false; rv.completedAt = null; rv.score = ""; rv.grade = "";
+    }
+  } else if (task) {
+    if (it.kind === "estudo") {
+      if (it.stage !== "reforco") {
+        (task.stages.conhecimento || []).forEach((i) => { i.done = false; });
+        const topic = studyTaskReviewTopic(task);
+        if (topic && !topic.reviews.some((r) => r.done)) {
+          studiesState.reviewTopics = studiesState.reviewTopics.filter((r) => r.id !== topic.id);
+          task.reviewTopicId = "";
+        } else if (topic) leftReviews = true;
+      }
+    } else if (it.kind === "recuperacao") {
+      task.recalls = anpdDropRecord(task.recalls, day, it.perf);
+      if (it.stage === "reconhecimento") (task.stages.reconhecimento || []).forEach((i) => { i.done = false; });
+    } else if (it.kind === "questoes") {
+      task.questions = anpdDropRecord(task.questions, day, it.perf);
+      const items = task.stages.solidificacao || [];
+      for (let i = items.length - 1; i >= 0; i--) {
+        if (items[i].done && /quest/i.test(items[i].text)) { items[i].done = false; break; }
+      }
+    }
+    task.done = false;
+  }
+  it.done = false; it.doneAt = ""; it.perf = null;
+  return { item: it, leftReviews };
+}
 // Assuntos da matriz com o estudo feito antes desta regra e sem revisões:
 // agenda a partir do dia em que o estudo foi concluído.
 function anpdBackfillReviews() {
@@ -10479,6 +10558,14 @@ function onAnpdClick(e) {
   const a = studiesState.anpd;
   switch (d.anAct) {
     case "study": return anpdCompleteStudy(d.id);
+    case "undo": {
+      const found = anpdPlanItem(d.id);
+      if (!found) return;
+      const what = found.item.kind === "estudo" && found.item.stage !== "reforco" ? " Ele volta para fazer e sai das revisões." : " Ele volta para fazer.";
+      if (!confirm(`Desmarcar "${found.item.title}"?${what}`)) return;
+      const res = anpdUndoItem(d.id);
+      return anpdAfterChange(res ? `"${res.item.title}" desmarcado${res.leftReviews ? ". As revisões já feitas foram mantidas." : ": voltou para fazer."}` : "");
+    }
     case "perf": return anpdOpenPerfDialog({ itemId: d.id });
     case "perf-new": return anpdOpenPerfDialog({ subjectId: d.sub || "" });
     case "review": return openCompleteReviewModal(d.topic, Number(d.idx));
@@ -10563,7 +10650,7 @@ function anpdActionHtml(it, ctx) {
 // Um bloco do cronograma: ✓ abre o registro certo (concluir estudo, questões, revisão).
 function anpdRoutineItemHtml(it, ctx, blocks, { compact = false } = {}) {
   const mod = ctx.mods.get(it.module);
-  const act = it.done ? "" : anpdActionHtml(it, ctx);
+  const act = it.done ? `data-an-act="undo" data-id="${escapeHtml(it.id)}"` : anpdActionHtml(it, ctx);
   const perf = it.done && it.perf ? ` · ${it.perf.correct}/${it.perf.total}` : "";
   const id = escapeHtml(it.id);
   const chips = it.done || compact ? "" : `<div class="rt-chips">${blocks.map((b) =>
@@ -10574,7 +10661,7 @@ function anpdRoutineItemHtml(it, ctx, blocks, { compact = false } = {}) {
       <button type="button" class="rt-mini an-tomorrow" data-an-tomorrow="${id}" title="Remarcar para amanhã" aria-label="Remarcar ${escapeHtml(it.title)} para amanhã">Amanhã ›</button>
     </div>`;
   return `<li class="crt-block an-rt t-${it.track}${it.done ? " done" : ""}"${it.done ? "" : ` draggable="true" data-an-drag="${id}"`}>
-    <button type="button" class="cr-check" ${act} aria-pressed="${it.done}" aria-label="${it.done ? "Feito" : "Registrar"}: ${escapeHtml(it.title)}"${act ? "" : " disabled"}>✓</button>
+    <button type="button" class="cr-check" ${act} aria-pressed="${it.done}" aria-label="${it.done ? "Desmarcar" : "Registrar"}: ${escapeHtml(it.title)}"${it.done ? ` title="Desmarcar"` : ""}${act ? "" : " disabled"}>✓</button>
     <div class="crt-body">
       <small>${it.time && !it.done ? `<span class="an-time">${escapeHtml(it.time)}</span> · ` : ""}${escapeHtml(ANPD_KIND_LABEL[it.kind])} · ${it.minutes} min${escapeHtml(perf)}${mod ? " · " + escapeHtml(mod.name) : ""}</small>
       <b>${escapeHtml(it.title)}</b>
@@ -13985,9 +14072,11 @@ function studiesForView() {
   const now = today();
   const endOfWeek = inDays(6);
   if (currentView === "today") {
+    // As concluídas hoje continuam na lista (riscadas, no fim) para dar
+    // para desmarcar.
     return studiesState.tasks
-      .filter((t) => !t.done && t.date === now)
-      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      .filter((t) => t.date === now || (t.done && studyDoneOn(t) === now))
+      .sort((a, b) => (Number(a.done) - Number(b.done)) || ((a.createdAt || 0) - (b.createdAt || 0)));
   }
   if (currentView === "all") {
     return studiesState.tasks
@@ -14032,7 +14121,7 @@ function renderStudiesList(container, { skip = null } = {}) {
     const check = document.createElement("button");
     check.className = "check-button";
     check.innerHTML = t.done ? "✓" : "";
-    check.setAttribute("aria-label", "Concluir tarefa de estudo");
+    check.setAttribute("aria-label", t.done ? "Desmarcar tarefa de estudo" : "Concluir tarefa de estudo");
     check.addEventListener("click", () => onStudyTaskCheck(t));
     const titleWrap = document.createElement("div");
     titleWrap.className = "study-task-title-wrap";

@@ -214,9 +214,11 @@ function studiesForView() {
   const now = today();
   const endOfWeek = inDays(6);
   if (currentView === "today") {
+    // As concluídas hoje continuam na lista (riscadas, no fim) para dar
+    // para desmarcar.
     return studiesState.tasks
-      .filter((t) => !t.done && t.date === now)
-      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+      .filter((t) => t.date === now || (t.done && studyDoneOn(t) === now))
+      .sort((a, b) => (Number(a.done) - Number(b.done)) || ((a.createdAt || 0) - (b.createdAt || 0)));
   }
   if (currentView === "all") {
     return studiesState.tasks
@@ -261,7 +263,7 @@ function renderStudiesList(container, { skip = null } = {}) {
     const check = document.createElement("button");
     check.className = "check-button";
     check.innerHTML = t.done ? "✓" : "";
-    check.setAttribute("aria-label", "Concluir tarefa de estudo");
+    check.setAttribute("aria-label", t.done ? "Desmarcar tarefa de estudo" : "Concluir tarefa de estudo");
     check.addEventListener("click", () => onStudyTaskCheck(t));
     const titleWrap = document.createElement("div");
     titleWrap.className = "study-task-title-wrap";

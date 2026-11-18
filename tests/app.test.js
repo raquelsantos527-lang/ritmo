@@ -1139,3 +1139,24 @@ test("Modal de tarefa: salvar uma tarefa que foi excluída em outro aparelho nã
     app.close();
   }
 });
+
+test("Estudos: desmarcar um assunto concluído volta para fazer e tira das revisões", async () => {
+  const app = await loadApp({ now: "2026-11-18T09:00" });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const now = s.today();
+    s.studiesState.tasks.push({ id: "t-hj", title: "Atos administrativos", subject: "", date: now, done: false, createdAt: 1, planId: "", reviewTopicId: "",
+      stages: { conhecimento: [{ text: "Ler", done: true }], reconhecimento: [], solidificacao: [] } });
+    const task = s.studiesState.tasks.find((t) => t.id === "t-hj");
+    s.onStudyTaskCheck(task);
+    assert.equal(task.done, true);
+    assert.ok(task.reviewTopicId, "foi para as revisões");
+    s.onStudyTaskCheck(task);
+    assert.equal(task.done, false);
+    assert.equal(task.reviewTopicId, "");
+    assert.equal(s.studiesState.reviewTopics.length, 0, "saiu das revisões");
+    assert.ok(task.stages.conhecimento.some((i) => !i.done), "tem item para fazer de novo");
+    assert.deepEqual(app.errors, []);
+  } finally { app.close(); }
+});

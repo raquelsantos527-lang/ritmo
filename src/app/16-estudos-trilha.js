@@ -166,12 +166,7 @@ function confirmStudyComplete(schedule) {
 
 // Check da tarefa (aba Estudos e blocos de Hoje/semana/calendário).
 function onStudyTaskCheck(task) {
-  if (task.done) {
-    task.done = false;
-    saveStudies();
-    studyRerender();
-    return;
-  }
+  if (task.done) return reopenStudyTask(task);
   // Concluído, o assunto vai direto para as revisões (R1, R7, R15, R30 e R60).
   const had = studyTaskReviewTopic(task);
   task.done = true;
@@ -198,6 +193,35 @@ function onStudyStageItemChanged(task) {
     const hint = studyReviewExamHint(STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, date: addDaysIso(today(), d) })));
     showToast(`"${task.title}" concluído. Revisões agendadas: R1 amanhã, depois 7, 15, 30 e 60 dias.${hint ? " " + hint : ""}`);
   }
+}
+// Dia em que o assunto foi concluído (o das revisões geradas ao concluir).
+function studyDoneOn(task) {
+  const topic = studyTaskReviewTopic(task);
+  return task.done && topic ? topic.studyDate || "" : "";
+}
+// Desmarcar: o assunto volta para fazer e sai das revisões (se nenhuma revisão
+// foi feita ainda). Com tudo marcado nas etapas, o último item reabre para o
+// assunto voltar a "Continuar".
+function reopenStudyTask(task) {
+  task.done = false;
+  const topic = studyTaskReviewTopic(task);
+  const reviewed = Boolean(topic && topic.reviews.some((r) => r.done));
+  if (topic && !reviewed) {
+    studiesState.reviewTopics = studiesState.reviewTopics.filter((r) => r.id !== topic.id);
+    task.reviewTopicId = "";
+  }
+  if (studyTaskAllStagesDone(task)) {
+    for (let i = STUDY_STAGE_KEYS.length - 1; i >= 0; i--) {
+      const items = task.stages[STUDY_STAGE_KEYS[i]] || [];
+      if (items.length) { items[items.length - 1].done = false; break; }
+    }
+  }
+  if (!task.date || task.date < today()) task.date = today();
+  saveStudies();
+  studyRerender();
+  showToast(topic && reviewed
+    ? `"${task.title}" desmarcado. As revisões já feitas foram mantidas.`
+    : `"${task.title}" desmarcado: voltou para fazer e saiu das revisões.`);
 }
 function sendDoneTaskToReview(task) {
   sendStudyTaskToReview(task);
