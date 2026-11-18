@@ -69,6 +69,10 @@ node_modules/
 .dataconnect
 
 # --- Ritmo ---
+# Chave do Firebase (não entra no repositório público)
+public/firebase-config.js
+
+
 # Build do app desktop (Electron): executável de ~177 MB, gerado a partir do código
 dist/
 *.exe
