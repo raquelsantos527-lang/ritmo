@@ -157,3 +157,16 @@ test("Biblioteca: as telas novas desenham sem erro e o Hoje lê os mesmos blocos
     assert.equal(app.document.querySelector("#studiesCount").textContent, "2", "contador = blocos de hoje que faltam");
   });
 });
+
+test("Biblioteca: numa sexta, gerar a semana começa de hoje (sem blocos em dias que já passaram)", async () => {
+  const app = await loadApp({ now: "2026-11-20T09:00" });
+  try {
+    await app.login("A");
+    await wait(30);
+    const s = app.state;
+    s.bibImportText(SEED);
+    s.bibGenerateWeek("2026-11-20");
+    assert.ok(s.bibState.blocks.length > 0);
+    assert.ok(s.bibState.blocks.every((b) => b.date >= "2026-11-20"), "nenhum bloco antes de hoje");
+  } finally { app.close(); }
+});

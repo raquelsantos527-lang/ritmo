@@ -6482,10 +6482,15 @@ function bibPostponeBlock(id, date) {
 // Não repete blocos já gerados. Devolve quantos criou.
 function bibGenerateWeek(weekStartIso) {
   const start = bibWeekStart(weekStartIso);
+  // Se a semana é a atual, o cronograma começa HOJE: dias que já passaram
+  // (ex.: segunda a quinta numa sexta) não ganham blocos.
+  const hoje = today();
+  const skipBefore = hoje >= start && hoje <= addDaysIso(start, 6) ? hoje : "";
   const used = [];
   let n = 0;
   bibState.template.forEach((tpl) => {
     const date = addDaysIso(start, BIB_WEEKDAYS.indexOf(tpl.day) === 0 ? 6 : BIB_WEEKDAYS.indexOf(tpl.day) - 1);
+    if (skipBefore && date < skipBefore) return;
     if (bibState.blocks.some((b) => b.tplId === tpl.id && b.date === date)) return;
     const block = { id: makeId(), date, time: tpl.time, duration: tpl.duration, disciplineId: tpl.disciplineId, type: tpl.type, status: "pendente", topicId: "", freeText: "", note: "", tplId: tpl.id };
     if (tpl.topic === "proximo") {
