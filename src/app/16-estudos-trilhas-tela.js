@@ -318,7 +318,7 @@ function anpdReviewsHtml() {
     <small>${escapeHtml(r.module ? r.module.name : "")} · ${escapeHtml(r.rv.stage)} · ${r.rv.dueDate < now ? "atrasada desde " + escapeHtml(formatDate(r.rv.dueDate)) : r.rv.dueDate === now ? "hoje" : escapeHtml(formatDate(r.rv.dueDate))}</small></div>
     ${r.rv.dueDate <= now ? `<button type="button" class="hj-btn primary" data-an-act="review" data-topic="${escapeHtml(r.topic.id)}" data-idx="${r.idx}">Revisar</button>` : `<button type="button" class="hj-btn" data-an-act="review" data-topic="${escapeHtml(r.topic.id)}" data-idx="${r.idx}">Adiantar</button>`}</li>`).join("");
   const revCard = `<section class="hj-card"><div class="hj-card-head"><h3>Revisões</h3><span>${late.length} atrasadas · ${todayList.length} hoje · ${soon.length} nos próximos 7 dias</span></div>
-    ${rows ? `<ul class="hj-list">${rows}</ul>` : `<p class="hj-empty">Nenhuma revisão marcada. As revisões (1, 7, 15, 30 e 60 dias) entram assim que você conclui o estudo de um assunto.</p>`}
+    ${rows ? `<ul class="hj-list">${rows}</ul>` : `<p class="hj-empty">Nenhuma revisão marcada. As revisões (7, 15, 30 e 60 dias) entram assim que você conclui o estudo de um assunto.</p>`}
     ${list.length > 8 ? `<button type="button" class="hj-btn" data-an-act="more-reviews">${anpdAllReviews ? "Mostrar menos" : `Ver todas (${list.length})`}</button>` : ""}</section>`;
 
   // Onde estou errando
@@ -340,12 +340,12 @@ function anpdReviewsHtml() {
   // Últimos registros e tempo
   const recs = [];
   ctx.tasks.forEach((task) => {
-    (task.questions || []).forEach((q) => recs.push({ date: q.date, title: task.title, kind: "Questões", q }));
-    (task.recalls || []).forEach((q) => recs.push({ date: q.date, title: task.title, kind: "Recuperação", q }));
+    (task.questions || []).forEach((q, i) => recs.push({ date: q.date, title: task.title, kind: "Questões", list: "questions", task, i, q }));
+    (task.recalls || []).forEach((q, i) => recs.push({ date: q.date, title: task.title, kind: "Recuperação", list: "recalls", task, i, q }));
   });
   recs.sort((x, y) => y.date.localeCompare(x.date));
   const recCard = `<section class="hj-card"><div class="hj-card-head"><h3>Desempenho registrado</h3><button type="button" class="hj-btn primary" data-an-act="perf-new">＋ Registrar questões ou recuperação</button></div>
-    ${recs.length ? `<ul class="hj-list">${recs.slice(0, 6).map((r) => `<li><div><b>${escapeHtml(r.title)}</b><small>${r.kind} · ${escapeHtml(formatDate(r.date))}</small></div><span class="an-dom ${anpdLevel(Math.round((r.q.correct / r.q.total) * 100))}">${r.q.correct}/${r.q.total}</span></li>`).join("")}</ul>` : `<p class="hj-empty">Nada registrado ainda. O domínio só existe a partir do que você registra aqui, nas atividades do dia e nas revisões.</p>`}</section>`;
+    ${recs.length ? `<ul class="hj-list">${recs.slice(0, 6).map((r) => `<li><div><b>${escapeHtml(r.title)}</b><small>${r.kind} · ${escapeHtml(formatDate(r.date))}</small></div><span class="an-rec-end"><span class="an-dom ${anpdLevel(Math.round((r.q.correct / r.q.total) * 100))}">${r.q.correct}/${r.q.total}</span><button type="button" class="icon-button an-rec-del" data-an-act="del-perf" data-task="${escapeHtml(r.task.id)}" data-list="${r.list}" data-idx="${r.i}" aria-label="Excluir registro ${escapeHtml(r.kind.toLowerCase())} de ${escapeHtml(r.title)}" title="Excluir registro">×</button></span></li>`).join("")}</ul>` : `<p class="hj-empty">Nada registrado ainda. O domínio só existe a partir do que você registra aqui, nas atividades do dia e nas revisões.</p>`}</section>`;
   const t7 = anpdTimeByTrack(addDaysIso(now, -6), now), t30 = anpdTimeByTrack(addDaysIso(now, -29), now);
   const maxT = Math.max(1, ...["t1", "t2", "t3"].map((t) => t30[t].minutes));
   const timeCard = `<section class="hj-card"><div class="hj-card-head"><h3>Tempo dedicado</h3><span>7 e 30 dias</span></div>
@@ -542,6 +542,14 @@ function onAnpdClick(e) {
     case "add-sub": return anpdOpenSubjectDialog("", d.mod);
     case "edit-mod": return anpdOpenModuleDialog(d.mod);
     case "add-mod": return anpdOpenModuleDialog("", d.track);
+    case "del-perf": {
+      const task = studiesState.tasks.find((t) => t.id === d.task);
+      const list = task && (d.list === "questions" || d.list === "recalls") ? task[d.list] : null;
+      const rec = list ? list[Number(d.idx)] : null;
+      if (!rec || !confirm(`Excluir o registro ${rec.correct}/${rec.total} (${d.list === "recalls" ? "recuperação" : "questões"}) de "${task.title}", de ${formatDate(rec.date)}?`)) return;
+      task[d.list] = list.filter((_, i) => i !== Number(d.idx));
+      return anpdAfterChange("Registro excluído. O Mapa de Domínio foi recalculado.");
+    }
     case "del-sub": {
       const sub = a.subjects.find((s) => s.id === d.sub);
       if (!sub || !confirm(`Excluir "${sub.title}" da matriz? O histórico de estudo (questões e revisões) continua guardado.`)) return;

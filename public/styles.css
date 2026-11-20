@@ -2397,6 +2397,9 @@ body.fin-dragging, body.fin-dragging * { cursor: grabbing !important; user-selec
 .an-pill.lo, .an-dom.lo { background: #fbe6e1; color: #9f3a2c; }
 .an-pill.none, .an-dom.none { background: #f6f1e6; color: #a9a08a; font-weight: 600; }
 .an-dom { font: 700 12px "Work Sans", sans-serif; padding: 3px 9px; border-radius: 99px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.an-rec-end { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.an-rec-del { width: 24px; height: 24px; font-size: 16px; background: transparent; }
+.an-rec-del:hover, .an-rec-del:focus-visible { background: #fbe6e1; color: #9f3a2c; }
 .an-bar { display: block; height: 7px; border-radius: 99px; background: #f4ead6; overflow: hidden; min-width: 70px; }
 .an-bar i { display: block; height: 100%; border-radius: 99px; background: #c58a3a; }
 .an-bar.hi i { background: #5ea06f; }

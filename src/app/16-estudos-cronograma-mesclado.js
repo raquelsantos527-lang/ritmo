@@ -627,7 +627,7 @@ function mixIntroHtml(replacing) {
       </ol>
       <ul class="cr-intro-list">
         <li>Os temas das duas provas viram uma fila só: o que cai nas duas é estudado uma vez e vem antes; as provas se alternam, um tema de cada.</li>
-        <li>Os temas são uma fila, sem data fixa: um por dia de estudo. No dia do tema, leitura ou videoaula e depois as questões dele; feitas as questões, o tema entra no ciclo de revisões (R1, R7, R15, R30 e R60). O terceiro bloco do dia é o das revisões.</li>
+        <li>Os temas são uma fila, sem data fixa: um por dia de estudo. No dia do tema, leitura ou videoaula e depois as questões dele; feitas as questões, o tema entra no ciclo de revisões (R7, R15, R30 e R60). O terceiro bloco do dia é o das revisões.</li>
         <li>O que não der para fazer vai para o dia seguinte, somado ao tema novo dele: a fila não atrasa.</li>
         <li>Domingo: revisão da semana, caderno de erros e um treino (discursiva, português ou inglês).</li>
         <li>Uma semana de reta final antes de cada prova. As datas são estimativas: ajuste em Provas quando o edital sair.</li>

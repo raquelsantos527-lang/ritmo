@@ -371,8 +371,10 @@ function normalizeReviewTopics(raw) {
     title: String((t && t.title) || "").trim(),
     studyDate: String((t && t.studyDate) || today()),
     cycleModel: String((t && t.cycleModel) || "classic"),
-    customIntervals: Array.isArray(t && t.customIntervals) ? t.customIntervals : [1, 7, 15, 30, 60],
-    reviews: Array.isArray(t && t.reviews) ? t.reviews.map((r, i) => ({
+    customIntervals: Array.isArray(t && t.customIntervals) ? t.customIntervals.filter((d) => Number(d) !== 1) : [7, 15, 30, 60],
+    // O ciclo não tem mais o R1 (dia seguinte): a R1 ainda pendente sai e o
+    // tema segue para a R7. A R1 já feita fica no histórico.
+    reviews: Array.isArray(t && t.reviews) ? t.reviews.filter((r, i, all) => !(r && r.stage === "R1" && !r.done && all.length > 1)).map((r, i) => ({
       stage: (r && r.stage) || ("R" + ((r && r.dayOffset) || (i + 1))),
       dayOffset: Number(r && r.dayOffset) || 1,
       dueDate: String((r && r.dueDate) || ""),
