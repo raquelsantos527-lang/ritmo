@@ -33,7 +33,7 @@ const EXPOSE = `
   investmentProjection, normalizeFinance, goalStatus, investmentsSummary, renderInvestments, openInvestContribModal, currentMonthKey, addMonthsToKey,
   mergeValue, itemIdentity, stableStringify, loadSyncBase, pendingDocs,
   reviewsForView, addEditalPack, EDITAL_PACKS, studyTrail, studyTrailLabel, studySubjectGroups, get studiesTab() { return studiesTab; }, setStudiesTab, get calSelectedDate() { return calSelectedDate; }, set calSelectedDate(v) { calSelectedDate = v; },
-  SYNCED_DOC_IDS, BACKUP_SECTIONS, STATE_ROW_ID, FINANCE_ROW_ID,
+  SYNCED_DOC_IDS, BACKUP_SECTIONS, get bibState() { return bibState; }, bibImportText, bibFromSeed, bibGenerateWeek, bibCompleteBlock, bibReopenBlock, bibMetrics, bibSearch, bibNextTopic, bibDeleteTopic, bibUndo, bibSaveBlock, bibSaveLog, bibDeleteLog, bibDoReview, bibMergeIn, normalizeBib, BIB_ROW_ID, bibRoutineHtml, bibWeekStart, renderBibTab, STATE_ROW_ID, FINANCE_ROW_ID,
   createStudySchedule, scheduleDayBlocks, schedulePhases, replanStudySchedule, addDaysIso,
   scheduleTracks, scheduleSubjectOrder, scheduleNextStudyDay, scheduleCountedBlocks, scheduleMovableTasks, normalizeStudySchedule, deleteExam,
   createMixSchedule, mixContentTasks, normalizeSearchText, flowSync, flowQueue, mixBaseDays, onStudyStageItemChanged, onStudyTaskCheck, scheduleBehind, flowPinToday, setSchedulePause, schedulePaused,

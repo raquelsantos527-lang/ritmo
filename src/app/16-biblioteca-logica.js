@@ -1,0 +1,373 @@
+// ==================== Estudos · Biblioteca · Lógica ====================
+// Funções que mexem nos dados (sem HTML). A tela fica em 16-biblioteca-tela.js
+// e os indicadores em 16-biblioteca-painel.js. Toda alteração termina em
+// saveBib() (grava no aparelho e na nuvem) e bibAfterChange() (redesenha).
+
+// ---- Desfazer (só a última ação destrutiva, na memória) ----
+let bibUndoSnap = null;
+function bibSnapshot(label) { bibUndoSnap = { label, json: JSON.stringify(bibState), ts: Date.now() }; }
+// O desfazer vale por 2 minutos: depois disso voltar a cópia apagaria o que veio depois.
+const bibUndoAvailable = () => Boolean(bibUndoSnap) && Date.now() - bibUndoSnap.ts < 120000;
+function bibUndo() {
+  if (!bibUndoAvailable()) { bibUndoSnap = null; return false; }
+  bibState = normalizeBib(JSON.parse(bibUndoSnap.json));
+  bibUndoSnap = null;
+  saveBib();
+  bibAfterChange();
+  return true;
+}
+
+// Redesenha o que depende da biblioteca (só se a tela estiver aberta).
+function bibAfterChange() {
+  try {
+    if (currentView === "studies" && typeof renderStudies === "function") {
+      const scrollBefore = window.scrollY;
+      renderStudies();
+      if (scrollBefore > 0) window.scrollTo({ top: scrollBefore });
+    }
+    if (typeof renderBibToday === "function") renderBibToday();
+  } catch (e) { console.warn("bibAfterChange:", e); }
+}
+function bibCommit() { saveBib(); bibAfterChange(); }
+
+// ---- Consultas ----
+const bibDiscipline = (id) => bibState.disciplines.find((d) => d.id === id) || null;
+const bibMatter = (id) => bibState.matters.find((m) => m.id === id) || null;
+const bibTopic = (id) => bibState.topics.find((t) => t.id === id) || null;
+function bibDisciplineOfTopic(topic) {
+  const m = topic && bibMatter(topic.matterId);
+  return m ? bibDiscipline(m.disciplineId) : null;
+}
+function bibActiveDisciplines() { return bibState.disciplines.filter((d) => !d.archived).sort((a, b) => a.order - b.order); }
+function bibMattersOf(disciplineId) { return bibState.matters.filter((m) => m.disciplineId === disciplineId).sort((a, b) => a.order - b.order); }
+function bibTopicsOf(matterId) { return bibState.topics.filter((t) => t.matterId === matterId).sort((a, b) => a.order - b.order); }
+function bibTopicsOfDiscipline(disciplineId) {
+  const ids = new Set(bibMattersOf(disciplineId).map((m) => m.id));
+  const matterOrder = new Map(bibState.matters.map((m) => [m.id, m.order]));
+  return bibState.topics.filter((t) => ids.has(t.matterId))
+    .sort((a, b) => (matterOrder.get(a.matterId) - matterOrder.get(b.matterId)) || (a.order - b.order));
+}
+function bibTopicLabel(topic) {
+  const m = topic && bibMatter(topic.matterId);
+  return topic ? (m ? m.name + " › " : "") + topic.name : "";
+}
+// Nome do bloco: tópico da biblioteca OU texto livre.
+function bibBlockTitle(block) {
+  const t = block.topicId && bibTopic(block.topicId);
+  if (t) return t.name;
+  return block.freeText || BIB_BLOCK_TYPES[block.type] || "Estudo";
+}
+
+// ---- Importar / exportar ----
+const BIB_SEED_TYPE_MAP = {
+  lei: "lei", artigos: "artigos", decreto: "decreto", resolucao: "resolucao", enunciado: "enunciado", guia_oficial: "guia_oficial",
+  jurisprudencia: "jurisprudencia", constituicao: "constituicao", site: "site", questoes: "questoes", estudo_com_claude: "estudo_com_claude", curso: "curso"
+};
+const BIB_SEED_TOPIC_MAP = { proximo_da_trilha: "proximo", livre: "livre", topicos_da_semana: "semana", revisoes_pendentes: "revisoes" };
+
+// Converte o formato do arquivo seed (disciplinas > materias > topicos > fontes)
+// no formato plano da biblioteca.
+function bibFromSeed(seed) {
+  const out = bibEmpty();
+  const c = seed.concurso;
+  if (c) out.concurso = { name: c.nome, organ: c.orgao, board: c.banca, style: c.estilo_prova, note: c.observacao, editalDate: c.edital_previsto };
+  (seed.disciplinas || []).forEach((d, di) => {
+    out.disciplines.push({ id: d.id, name: d.nome, color: d.cor, weight: d.peso, contest: d.concurso, note: d.observacao || "", order: di });
+    (d.materias || []).forEach((m, mi) => {
+      out.matters.push({ id: m.id, disciplineId: d.id, name: m.nome, order: mi });
+      (m.topicos || []).forEach((t, ti) => {
+        out.topics.push({
+          id: t.id, matterId: m.id, order: t.ordem != null ? t.ordem : ti, name: t.nome, sessions: t.sessoes_estimadas, focus: t.foco_cebraspe || "",
+          sources: (t.fontes || []).map((f, fi) => ({
+            id: t.id + "-f" + (fi + 1), type: BIB_SEED_TYPE_MAP[f.tipo] || "site", name: f.nome, provisions: f.dispositivos || "",
+            url: f.url || "", verify: f.status === "a_verificar", note: f.obs || ""
+          }))
+        });
+      });
+    });
+  });
+  (seed.trilha && seed.trilha.semanas || []).forEach((w) => out.trail.push({ id: "s" + w.semana, week: w.semana, start: w.inicio, mark: w.marco || "", topicIds: w.topicos || [] }));
+  ((seed.modelo_semanal && seed.modelo_semanal.blocos) || []).forEach((b, i) => out.template.push({
+    id: "t" + (i + 1), day: b.dia, time: b.inicio, duration: b.duracao_min, disciplineId: b.disciplina,
+    type: b.tipo, topic: BIB_SEED_TOPIC_MAP[b.topico] || "livre"
+  }));
+  return out;
+}
+
+// Junta `incoming` (já no formato da biblioteca) com o que existe, SEM apagar
+// nem sobrescrever nada: só entra o que ainda não existe (pelo id). Assim dá
+// para importar o mesmo arquivo de novo sem duplicar e sem perder o que você
+// editou ou o progresso dos tópicos.
+function bibMergeIn(incoming) {
+  const inc = normalizeBib(incoming);
+  const added = { disciplines: 0, matters: 0, topics: 0, sources: 0 };
+  const addMissing = (key, counter) => {
+    const have = new Set(bibState[key].map((x) => x.id));
+    inc[key].forEach((x) => { if (!have.has(x.id)) { bibState[key].push(x); if (counter) added[counter]++; } });
+  };
+  addMissing("disciplines", "disciplines");
+  addMissing("matters", "matters");
+  const haveTopics = new Map(bibState.topics.map((t) => [t.id, t]));
+  inc.topics.forEach((t) => {
+    const cur = haveTopics.get(t.id);
+    if (!cur) { bibState.topics.push(t); added.topics++; added.sources += t.sources.length; return; }
+    const haveSrc = new Set(cur.sources.map((s) => s.id));
+    t.sources.forEach((s) => { if (!haveSrc.has(s.id)) { cur.sources.push(s); added.sources++; } });
+  });
+  addMissing("trail");
+  addMissing("template");
+  if (!bibState.concurso && inc.concurso) bibState.concurso = inc.concurso;
+  return added;
+}
+
+// Recebe o texto de um arquivo .json (seed ou exportação da própria biblioteca).
+function bibImportText(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { return { ok: false, error: "O arquivo não é um JSON válido." }; }
+  let incoming;
+  if (data && Array.isArray(data.disciplinas)) incoming = bibFromSeed(data);
+  else if (data && Array.isArray(data.disciplines)) incoming = data;
+  else if (data && data.biblioteca && Array.isArray(data.biblioteca.disciplines)) incoming = data.biblioteca;
+  else return { ok: false, error: "Não reconheci este arquivo. Use o seed da biblioteca ou uma exportação do Ritmo." };
+  bibSnapshot("importação");
+  const added = bibMergeIn(incoming);
+  bibCommit();
+  return { ok: true, added };
+}
+
+function bibExportObject() {
+  return { app: "Ritmo", tipo: "biblioteca", versao: 1, exportedAt: new Date().toISOString(), biblioteca: JSON.parse(JSON.stringify(normalizeBib(bibState))) };
+}
+
+// ---- Disciplinas, matérias, tópicos, fontes ----
+function bibSaveDiscipline(data) {
+  const d = data.id && bibDiscipline(data.id);
+  if (d) Object.assign(d, data);
+  else bibState.disciplines.push({ id: makeId(), order: bibState.disciplines.length, ...data });
+  bibCommit();
+}
+function bibDeleteDiscipline(id) {
+  const d = bibDiscipline(id);
+  if (!d) return;
+  bibSnapshot("exclusão de “" + d.name + "”");
+  const mIds = new Set(bibMattersOf(id).map((m) => m.id));
+  bibState.topics = bibState.topics.filter((t) => !mIds.has(t.matterId));
+  bibState.matters = bibState.matters.filter((m) => m.disciplineId !== id);
+  bibState.disciplines = bibState.disciplines.filter((x) => x.id !== id);
+  // Blocos e registros antigos ficam (viram texto livre) para não perder histórico.
+  bibState.blocks.forEach((b) => { if (b.disciplineId === id) { b.disciplineId = ""; } });
+  bibState.logs.forEach((l) => { if (l.disciplineId === id) { l.disciplineId = ""; } });
+  bibCommit();
+}
+function bibSaveMatter(data) {
+  const m = data.id && bibMatter(data.id);
+  if (m) Object.assign(m, data);
+  else bibState.matters.push({ id: makeId(), order: bibMattersOf(data.disciplineId).length, ...data });
+  bibCommit();
+}
+function bibDeleteMatter(id) {
+  const m = bibMatter(id);
+  if (!m) return;
+  bibSnapshot("exclusão de “" + m.name + "”");
+  bibState.topics = bibState.topics.filter((t) => t.matterId !== id);
+  bibState.matters = bibState.matters.filter((x) => x.id !== id);
+  bibCommit();
+}
+function bibSaveTopic(data) {
+  const t = data.id && bibTopic(data.id);
+  if (t) Object.assign(t, data);
+  else bibState.topics.push({ id: makeId(), order: bibTopicsOf(data.matterId).length, status: "nao_iniciado", sources: [], reviews: [], ...data });
+  bibCommit();
+}
+function bibDeleteTopic(id) {
+  const t = bibTopic(id);
+  if (!t) return;
+  bibSnapshot("exclusão de “" + t.name + "”");
+  bibState.topics = bibState.topics.filter((x) => x.id !== id);
+  // Blocos que apontavam para ele passam a texto livre.
+  bibState.blocks.forEach((b) => { if (b.topicId === id) { b.freeText = b.freeText || t.name; b.topicId = ""; } });
+  bibCommit();
+}
+function bibSetTopicStatus(id, status) {
+  const t = bibTopic(id);
+  if (!t || !BIB_TOPIC_STATUS[status]) return;
+  t.status = status;
+  if (status === "revisado" || status === "dominado") t.lastReview = today();
+  bibCommit();
+}
+function bibSaveSource(topicId, data) {
+  const t = bibTopic(topicId);
+  if (!t) return;
+  const s = data.id && t.sources.find((x) => x.id === data.id);
+  if (s) Object.assign(s, data);
+  else t.sources.push({ id: topicId + "-f" + Date.now().toString(36), ...data });
+  bibCommit();
+}
+function bibDeleteSource(topicId, sourceId) {
+  const t = bibTopic(topicId);
+  if (!t) return;
+  bibSnapshot("exclusão de uma fonte");
+  t.sources = t.sources.filter((s) => s.id !== sourceId);
+  bibCommit();
+}
+
+// ---- Busca (lei, artigo, palavra) ----
+function bibSearch(query) {
+  const q = normalizeSearchText(query);
+  if (!q) return [];
+  const words = q.split(/\s+/).filter(Boolean);
+  const hits = [];
+  bibState.topics.forEach((t) => {
+    const m = bibMatter(t.matterId);
+    const d = m && bibDiscipline(m.disciplineId);
+    const hay = normalizeSearchText([
+      t.name, t.focus, m && m.name, d && d.name,
+      ...t.sources.map((s) => [s.name, s.provisions, s.note, BIB_SOURCE_TYPES[s.type]].join(" "))
+    ].join(" "));
+    if (words.every((w) => hay.includes(w))) hits.push(t);
+  });
+  return hits.slice(0, 80);
+}
+
+// ---- Blocos do cronograma ----
+function bibWeekStart(iso) {
+  const d = dateOfIsoSafe(iso);
+  const back = (d.getDay() + 6) % 7; // segunda = 0
+  return addDaysIso(iso, -back);
+}
+// Próximo tópico ainda não estudado da disciplina: segue a trilha e depois a
+// ordem da biblioteca; ignora os que já estão em outro bloco pendente.
+function bibNextTopic(disciplineId, skipIds) {
+  const skip = new Set(skipIds || []);
+  bibState.blocks.forEach((b) => { if (b.status !== "feito" && b.topicId) skip.add(b.topicId); });
+  const all = bibTopicsOfDiscipline(disciplineId);
+  const trailOrder = [];
+  bibState.trail.slice().sort((a, b) => a.week - b.week).forEach((w) => w.topicIds.forEach((id) => trailOrder.push(id)));
+  const rank = new Map(trailOrder.map((id, i) => [id, i]));
+  const sorted = all.slice().sort((a, b) => (rank.has(a.id) ? rank.get(a.id) : 1e6) - (rank.has(b.id) ? rank.get(b.id) : 1e6));
+  return sorted.find((t) => t.status === "nao_iniciado" && !skip.has(t.id)) || null;
+}
+function bibSaveBlock(data) {
+  const b = data.id && bibState.blocks.find((x) => x.id === data.id);
+  if (b) Object.assign(b, data);
+  else bibState.blocks.push({ id: makeId(), status: "pendente", type: "teoria", duration: 60, ...data });
+  bibCommit();
+}
+function bibDeleteBlock(id) {
+  const b = bibState.blocks.find((x) => x.id === id);
+  if (!b) return;
+  bibSnapshot("exclusão do bloco");
+  bibState.blocks = bibState.blocks.filter((x) => x.id !== id);
+  // Registro gerado por este bloco continua (é histórico), só perde o vínculo.
+  bibState.logs.forEach((l) => { if (l.blockId === id) l.blockId = ""; });
+  bibCommit();
+}
+function bibDuplicateBlock(id, date) {
+  const b = bibState.blocks.find((x) => x.id === id);
+  if (!b) return;
+  bibState.blocks.push({ ...b, id: makeId(), date: date || b.date, status: "pendente", logId: "", tplId: "" });
+  bibCommit();
+}
+function bibPostponeBlock(id, date) {
+  const b = bibState.blocks.find((x) => x.id === id);
+  if (!b) return;
+  b.status = "adiado";
+  if (date) { b.date = date; b.status = "pendente"; }
+  bibCommit();
+}
+// Cria os blocos de uma semana (segunda a domingo) a partir do modelo semanal.
+// Não repete blocos já gerados. Devolve quantos criou.
+function bibGenerateWeek(weekStartIso) {
+  const start = bibWeekStart(weekStartIso);
+  const used = [];
+  let n = 0;
+  bibState.template.forEach((tpl) => {
+    const date = addDaysIso(start, BIB_WEEKDAYS.indexOf(tpl.day) === 0 ? 6 : BIB_WEEKDAYS.indexOf(tpl.day) - 1);
+    if (bibState.blocks.some((b) => b.tplId === tpl.id && b.date === date)) return;
+    const block = { id: makeId(), date, time: tpl.time, duration: tpl.duration, disciplineId: tpl.disciplineId, type: tpl.type, status: "pendente", topicId: "", freeText: "", note: "", tplId: tpl.id };
+    if (tpl.topic === "proximo") {
+      const t = bibNextTopic(tpl.disciplineId, used);
+      if (t) { block.topicId = t.id; used.push(t.id); }
+    } else if (tpl.topic === "semana") block.freeText = "Questões dos tópicos da semana";
+    else if (tpl.topic === "revisoes") block.freeText = "Revisões pendentes";
+    bibState.blocks.push(block);
+    n++;
+  });
+  if (n) bibCommit();
+  return n;
+}
+
+// ---- Concluir bloco → registro + progresso do tópico ----
+function bibScheduleReviews(topic, fromIso) {
+  if (topic.reviews.length) return;
+  topic.reviews = BIB_REVIEW_DAYS.map((d) => ({ id: "r" + d, days: d, due: addDaysIso(fromIso, d), done: "" }));
+}
+// opts: { minutes, questions, correct, note, topicStatus }
+function bibCompleteBlock(blockId, opts) {
+  const b = bibState.blocks.find((x) => x.id === blockId);
+  if (!b) return null;
+  const o = opts || {};
+  const log = {
+    id: b.logId && bibState.logs.some((l) => l.id === b.logId) ? b.logId : makeId(),
+    date: b.date <= today() ? b.date : today(),
+    blockId: b.id, disciplineId: b.disciplineId, topicId: b.topicId, freeText: b.topicId ? "" : bibBlockTitle(b),
+    minutes: o.minutes != null ? o.minutes : b.duration,
+    questions: o.questions || 0, correct: o.correct || 0, note: o.note || "", createdAt: Date.now()
+  };
+  const existing = bibState.logs.findIndex((l) => l.id === log.id);
+  if (existing >= 0) bibState.logs[existing] = { ...bibState.logs[existing], ...log, createdAt: bibState.logs[existing].createdAt };
+  else bibState.logs.push(log);
+  b.status = "feito";
+  b.logId = log.id;
+  const t = b.topicId && bibTopic(b.topicId);
+  if (t) {
+    t.lastStudied = log.date;
+    if (o.topicStatus && BIB_TOPIC_STATUS[o.topicStatus]) t.status = o.topicStatus;
+    else if (t.status === "nao_iniciado") t.status = "em_estudo";
+    if (t.status === "revisado" || t.status === "dominado") t.lastReview = log.date;
+    if (b.type !== "revisao") bibScheduleReviews(t, log.date);
+  }
+  bibCommit();
+  return log;
+}
+// Desmarcar um bloco feito: tira o registro gerado por ele e volta para pendente.
+function bibReopenBlock(blockId) {
+  const b = bibState.blocks.find((x) => x.id === blockId);
+  if (!b) return;
+  bibSnapshot("desmarcar bloco");
+  bibState.logs = bibState.logs.filter((l) => l.id !== b.logId);
+  b.logId = "";
+  b.status = "pendente";
+  bibCommit();
+}
+function bibSaveLog(data) {
+  const l = data.id && bibState.logs.find((x) => x.id === data.id);
+  if (l) Object.assign(l, data);
+  else bibState.logs.push({ id: makeId(), createdAt: Date.now(), date: today(), ...data });
+  bibCommit();
+}
+function bibDeleteLog(id) {
+  const l = bibState.logs.find((x) => x.id === id);
+  if (!l) return;
+  bibSnapshot("exclusão do registro");
+  bibState.logs = bibState.logs.filter((x) => x.id !== id);
+  bibState.blocks.forEach((b) => { if (b.logId === id) { b.logId = ""; b.status = "pendente"; } });
+  bibCommit();
+}
+
+// ---- Revisões espaçadas dos tópicos ----
+function bibDueReviews(iso) {
+  const now = iso || today();
+  const out = [];
+  bibState.topics.forEach((t) => t.reviews.forEach((rv) => { if (!rv.done && rv.due <= now) out.push({ topic: t, review: rv }); }));
+  return out.sort((a, b) => a.review.due.localeCompare(b.review.due));
+}
+function bibDoReview(topicId, reviewId) {
+  const t = bibTopic(topicId);
+  const rv = t && t.reviews.find((x) => x.id === reviewId);
+  if (!rv) return;
+  rv.done = today();
+  t.lastReview = today();
+  if (t.status === "em_estudo" || t.status === "nao_iniciado") t.status = "revisado";
+  bibCommit();
+}

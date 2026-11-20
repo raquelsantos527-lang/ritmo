@@ -22,3 +22,12 @@ App pessoal (PWA) publicado em https://meuritmo.web.app e https://ritmo-fb9fe.we
 ## Testar localmente
 
 `npx serve public -l 5173` e abrir http://localhost:5173.
+
+## Biblioteca de estudos (v151)
+
+Núcleo novo de Estudos: disciplina › matéria › tópico › fontes, cronograma de blocos, registros e painel.
+
+- Dados: documento 10 do Firestore (`users/{uid}/ritmo_state/10`), código em `src/app/02-estudos-dados-biblioteca.js` (dados), `16-biblioteca-logica.js` (regras), `16-biblioteca-tela.js` (telas) e `16-biblioteca-painel.js` (indicadores).
+- Conteúdo inicial: `seeds/seed-biblioteca-anpd.json`, importado pela tela Estudos › Biblioteca › Importar JSON (junta por `id`, sem apagar nem duplicar).
+- Abas antigas (preparação ANPD, Provas, Caderno) continuam em Estudos › Anteriores, sem alteração nos dados.
+- Para reverter: restaurar o backup do dia em Backups (o doc 10 é novo, os docs antigos não foram alterados) ou voltar o código para a v150.

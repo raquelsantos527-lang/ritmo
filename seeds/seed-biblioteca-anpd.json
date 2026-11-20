@@ -1,0 +1,1684 @@
+{
+  "versao": "1.1",
+  "gerado_em": "2026-11-20",
+  "instrucoes_claude_code": [
+    "Este arquivo é o conteúdo inicial (seed) da Biblioteca de Estudos e do Cronograma do app Ritmo. Importe-o pela função de importação JSON da biblioteca; não o embuta no código.",
+    "Hierarquia: disciplina > materia > topico > fontes. Cada tópico tem 'sessoes_estimadas' (blocos de ~1h) e 'foco_cebraspe' (o que cai e como cai).",
+    "Campo 'status' das fontes: 'verificado' = norma/dispositivo/link conferidos; 'a_verificar' = conferir antes de confiar. Mostre um selo visual para 'a_verificar'.",
+    "'trilha' é a ordem sugerida de estudo por semana (aponta para ids de tópicos). 'modelo_semanal' é o template de blocos do cronograma. Tudo deve ser editável no app depois de importado.",
+    "Não invente nem complete normas, artigos ou URLs que não estejam aqui. Campos vazios ficam vazios."
+  ],
+  "concurso": {
+    "nome": "ANPD 2026/2027 – Especialista em Regulação de Proteção de Dados",
+    "orgao": "Agência Nacional de Proteção de Dados (ANPD)",
+    "banca": "Cebraspe",
+    "estilo_prova": "Objetiva (itens certo/errado, em que um erro anula um acerto) + discursiva",
+    "carreira": "Criada pela Lei nº 15.352/2026",
+    "edital_previsto": "2026-12-18",
+    "observacao": "Programa PRÉ-EDITAL montado por analogia (LGPD, regulação, Adm., Const., SI). Quando o edital sair, reconciliar a biblioteca com o conteúdo programático oficial."
+  },
+  "convencoes": {
+    "tipos_fonte": [
+      "lei",
+      "artigos",
+      "decreto",
+      "resolucao",
+      "enunciado",
+      "guia_oficial",
+      "jurisprudencia",
+      "constituicao",
+      "site",
+      "questoes",
+      "estudo_com_claude",
+      "curso"
+    ],
+    "status_fonte": [
+      "verificado",
+      "a_verificar"
+    ],
+    "status_topico": [
+      "nao_iniciado",
+      "em_estudo",
+      "revisado",
+      "dominado"
+    ]
+  },
+  "links_base": {
+    "LGPD": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+    "ANPD_REGULAMENTACOES": "https://www.gov.br/anpd/pt-br/acesso-a-informacao/institucional/atos-normativos/regulamentacoes_anpd",
+    "ANPD_GUIAS": "https://www.gov.br/anpd/pt-br/centrais-de-conteudo/materiais-educativos-e-publicacoes",
+    "CF": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+    "STF": "https://portal.stf.jus.br/",
+    "CEBRASPE": "https://www.cebraspe.org.br/"
+  },
+  "disciplinas": [
+    {
+      "id": "pd",
+      "nome": "Proteção de Dados",
+      "cor": "#2563EB",
+      "peso": "alto",
+      "concurso": "ANPD",
+      "materias": [
+        {
+          "id": "pd-lgpd",
+          "nome": "LGPD – Lei 13.709/2018 (lei seca)",
+          "topicos": [
+            {
+              "id": "pd-lgpd-01",
+              "ordem": 1,
+              "nome": "Fundamentos, objeto, aplicação territorial, exceções e conceitos",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Hipóteses de não aplicação (art. 4º) e definições do art. 5º (dado pessoal, sensível, anonimizado, controlador, operador, encarregado, tratamento) cobradas na literalidade.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "arts. 1º a 5º",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": "Ler art. 4º com atenção às exceções e ao §4º"
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-02",
+              "ordem": 2,
+              "nome": "Princípios",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Boa-fé + 10 princípios do art. 6º; troca de nomes (ex.: 'necessidade' x 'adequação') é pegadinha frequente.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "art. 6º",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-03",
+              "ordem": 3,
+              "nome": "Bases legais para dados pessoais e legítimo interesse",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "10 hipóteses do art. 7º; consentimento (art. 8º); transparência (art. 9º); requisitos do legítimo interesse (art. 10).",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "arts. 7º a 10",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "guia_oficial",
+                  "nome": "Guia Orientativo – Hipóteses legais: legítimo interesse (ANPD)",
+                  "dispositivos": "",
+                  "url": "https://www.gov.br/anpd/pt-br/centrais-de-conteudo/materiais-educativos-e-publicacoes",
+                  "status": "a_verificar",
+                  "obs": "Localizar o guia na central de publicações da ANPD"
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-04",
+              "ordem": 4,
+              "nome": "Dados pessoais sensíveis",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Comparar hipóteses do art. 11 com as do art. 7º (sensível NÃO tem legítimo interesse nem proteção ao crédito); vedações na saúde (art. 11, §4º); dados anonimizados (art. 12); pesquisa em saúde (art. 13).",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "arts. 11 a 13",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-05",
+              "ordem": 5,
+              "nome": "Dados de crianças e adolescentes",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Melhor interesse; consentimento parental; entendimento da ANPD de que podem ser usadas as hipóteses dos arts. 7º e 11; agora também o ECA Digital, sob fiscalização da ANPD.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "art. 14",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "enunciado",
+                  "nome": "Enunciado CD/ANPD nº 1/2023 (bases legais para dados de crianças e adolescentes)",
+                  "dispositivos": "",
+                  "url": "https://www.gov.br/anpd/pt-br/acesso-a-informacao/institucional/atos-normativos/regulamentacoes_anpd",
+                  "status": "a_verificar",
+                  "obs": ""
+                },
+                {
+                  "tipo": "lei",
+                  "nome": "ECA Digital – Lei 15.211/2025 (vigência em 17/03/2026)",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "a_verificar",
+                  "obs": "Buscar texto no Planalto. Ver matéria pd-correlata"
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-06",
+              "ordem": 6,
+              "nome": "Término do tratamento",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Hipóteses de término (art. 15) e de conservação autorizada (art. 16).",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "arts. 15 e 16",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": "Junte com pd-lgpd-04 se sobrar tempo"
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-07",
+              "ordem": 7,
+              "nome": "Direitos do titular e decisões automatizadas",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Rol do art. 18 (incisos), prazos de atendimento (art. 19), revisão de decisões automatizadas (art. 20), portabilidade.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "arts. 17 a 22",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-08",
+              "ordem": 8,
+              "nome": "Tratamento de dados pelo Poder Público",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Finalidade pública (art. 23), uso compartilhado (arts. 25 a 27), comunicação a privados, responsabilidade (arts. 31 e 32). Tema muito provável por ser órgão público.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "arts. 23 a 32",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "guia_oficial",
+                  "nome": "Guia Orientativo – Tratamento de dados pessoais pelo Poder Público (ANPD)",
+                  "dispositivos": "",
+                  "url": "https://www.gov.br/anpd/pt-br/centrais-de-conteudo/materiais-educativos-e-publicacoes",
+                  "status": "a_verificar",
+                  "obs": "Usar a versão mais recente"
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-09",
+              "ordem": 9,
+              "nome": "Transferência internacional de dados",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "9 hipóteses do art. 33; cláusulas-padrão contratuais (adoção integral, sem alteração do texto), normas corporativas globais, decisões de adequação.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "arts. 33 a 36",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "resolucao",
+                  "nome": "Resolução CD/ANPD nº 19, de 23/08/2024 – Regulamento de Transferência Internacional + cláusulas-padrão",
+                  "dispositivos": "Regulamento + Anexo II (cláusulas-padrão)",
+                  "url": "https://www.gov.br/anpd/pt-br/acesso-a-informacao/institucional/atos-normativos/regulamentacoes_anpd",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-10",
+              "ordem": 10,
+              "nome": "Agentes de tratamento (controlador e operador) e RIPD",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Registro das operações (art. 37), relatório de impacto (art. 38), operador segue instruções (art. 39).",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "arts. 37 a 40",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "guia_oficial",
+                  "nome": "Guia Orientativo – Definições dos agentes de tratamento e do encarregado (ANPD)",
+                  "dispositivos": "",
+                  "url": "https://www.gov.br/anpd/pt-br/centrais-de-conteudo/materiais-educativos-e-publicacoes",
+                  "status": "a_verificar",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-11",
+              "ordem": 11,
+              "nome": "Encarregado (DPO)",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Indicação, divulgação da identidade, atividades, substituto e conflito de interesses.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "art. 41",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "resolucao",
+                  "nome": "Resolução CD/ANPD nº 18, de 16/07/2024 – Regulamento sobre a atuação do Encarregado",
+                  "dispositivos": "íntegra",
+                  "url": "https://www.gov.br/anpd/pt-br/acesso-a-informacao/institucional/atos-normativos/regulamentacoes_anpd",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-12",
+              "ordem": 12,
+              "nome": "Responsabilidade e ressarcimento de danos",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Solidariedade operador/controlador (art. 42), excludentes (art. 43), tratamento irregular (art. 44), relação de consumo (art. 45).",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "arts. 42 a 45",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-13",
+              "ordem": 13,
+              "nome": "Segurança, sigilo, incidentes e boas práticas/governança",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Privacy by design (art. 46, §2º), comunicação de incidente (art. 48) e regulamento de incidentes (prazos, conteúdo), programa de governança (art. 50).",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "arts. 46 a 51",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "resolucao",
+                  "nome": "Resolução CD/ANPD nº 15/2024 – Regulamento de Comunicação de Incidente de Segurança",
+                  "dispositivos": "íntegra",
+                  "url": "https://www.gov.br/anpd/pt-br/acesso-a-informacao/institucional/atos-normativos/regulamentacoes_anpd",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-14",
+              "ordem": 14,
+              "nome": "Sanções administrativas e dosimetria",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Rol de sanções e limites da multa (art. 52), parâmetros e critérios, classificação das infrações (leve, média, grave) e cálculo da multa no regulamento de dosimetria.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "arts. 52 a 54",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "resolucao",
+                  "nome": "Resolução CD/ANPD nº 4, de 24/02/2023 – Regulamento de Dosimetria e Aplicação de Sanções Administrativas",
+                  "dispositivos": "íntegra",
+                  "url": "https://www.gov.br/anpd/pt-br/acesso-a-informacao/institucional/atos-normativos/regulamentacoes_anpd",
+                  "status": "verificado",
+                  "obs": "Em processo de revisão na ANPD; conferir se houve nova versão antes da prova"
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-15",
+              "ordem": 15,
+              "nome": "ANPD e CNPD: natureza, competências e estrutura",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Competências do art. 55-J; composição do Conselho Diretor; CNPD (arts. 58-A e 58-B); transformação em agência reguladora pela Lei 15.352/2026.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "arts. 55-A a 58-B",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": "Conferir redação atualizada pela Lei 15.352/2026"
+                },
+                {
+                  "tipo": "lei",
+                  "nome": "Lei 15.352, de 25/02/2026 – transforma a ANPD em agência reguladora e cria a carreira",
+                  "dispositivos": "íntegra",
+                  "url": "https://www2.camara.leg.br/legin/fed/lei/2026/lei-15352-25-fevereiro-2026-798731-publicacaooriginal-178208-pl.html",
+                  "status": "verificado",
+                  "obs": "Lei da própria carreira, então leitura obrigatória"
+                },
+                {
+                  "tipo": "decreto",
+                  "nome": "Decreto 12.881/2026 – nova estrutura regimental da ANPD",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "a_verificar",
+                  "obs": "Buscar no Planalto"
+                }
+              ]
+            },
+            {
+              "id": "pd-lgpd-16",
+              "ordem": 16,
+              "nome": "Disposições finais e transitórias, vigência",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Alterações no Marco Civil e datas de vigência (art. 65).",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "arts. 60 a 65",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pd-regs",
+          "nome": "Regulamentação e atos da ANPD",
+          "topicos": [
+            {
+              "id": "pd-regs-01",
+              "ordem": 1,
+              "nome": "Fiscalização e processo administrativo sancionador",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Atividades de monitoramento, orientação, prevenção e repressão; fases do processo sancionador.",
+              "fontes": [
+                {
+                  "tipo": "resolucao",
+                  "nome": "Resolução CD/ANPD nº 1, de 28/10/2021 – Regulamento de Fiscalização e do Processo Administrativo Sancionador",
+                  "dispositivos": "íntegra",
+                  "url": "https://www.gov.br/anpd/pt-br/acesso-a-informacao/institucional/atos-normativos/regulamentacoes_anpd",
+                  "status": "verificado",
+                  "obs": "Revisão em consulta pública em 2026; conferir versão vigente"
+                }
+              ]
+            },
+            {
+              "id": "pd-regs-02",
+              "ordem": 2,
+              "nome": "Agentes de tratamento de pequeno porte",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Quem se enquadra, quem é excluído, flexibilizações (prazos, encarregado, canal de comunicação).",
+              "fontes": [
+                {
+                  "tipo": "resolucao",
+                  "nome": "Resolução CD/ANPD nº 2, de 27/01/2022 – LGPD para agentes de pequeno porte",
+                  "dispositivos": "íntegra",
+                  "url": "https://www.gov.br/anpd/pt-br/acesso-a-informacao/institucional/atos-normativos/regulamentacoes_anpd",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pd-regs-03",
+              "ordem": 3,
+              "nome": "Agenda Regulatória e Avaliação de Resultado Regulatório",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Quais temas a ANPD priorizou (inclusão de crianças e adolescentes após o ECA Digital).",
+              "fontes": [
+                {
+                  "tipo": "resolucao",
+                  "nome": "Resolução CD/ANPD nº 23, de 09/12/2024 – Agenda Regulatória 2025-2026 (revisada pela Res. CD/ANPD nº 31/2025)",
+                  "dispositivos": "lista de itens",
+                  "url": "https://www.gov.br/anpd/pt-br/acesso-a-informacao/institucional/atos-normativos/regulamentacoes_anpd",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pd-correlata",
+          "nome": "Legislação correlata (ambiente digital e acesso à informação)",
+          "topicos": [
+            {
+              "id": "pd-corr-01",
+              "ordem": 1,
+              "nome": "ECA Digital",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Nova competência da ANPD como autoridade administrativa; tendência forte de cobrança.",
+              "fontes": [
+                {
+                  "tipo": "lei",
+                  "nome": "Lei 15.211, de 17/09/2025 – Estatuto Digital da Criança e do Adolescente",
+                  "dispositivos": "íntegra",
+                  "url": "",
+                  "status": "a_verificar",
+                  "obs": "Buscar no Planalto"
+                },
+                {
+                  "tipo": "decreto",
+                  "nome": "Decreto 12.622, de 17/09/2025 – regulamenta o ECA Digital",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "a_verificar",
+                  "obs": "Buscar no Planalto"
+                }
+              ]
+            },
+            {
+              "id": "pd-corr-02",
+              "ordem": 2,
+              "nome": "Marco Civil da Internet",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Direitos do usuário (art. 7º), guarda de registros (arts. 10 a 17), responsabilidade dos provedores (art. 19, julgado pelo STF no Tema 987).",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "Lei 12.965/2014 – Marco Civil da Internet",
+                  "dispositivos": "arts. 3º, 7º, 10 a 17, 19",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2014/lei/l12965.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "decreto",
+                  "nome": "Decreto 8.771/2016 – regulamenta o Marco Civil (alterado pelo Decreto 12.975/2026)",
+                  "dispositivos": "",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2016/decreto/d8771.htm",
+                  "status": "a_verificar",
+                  "obs": "Conferir redação após o Decreto 12.975/2026, que deu novas competências à ANPD"
+                }
+              ]
+            },
+            {
+              "id": "pd-corr-03",
+              "ordem": 3,
+              "nome": "LAI x LGPD (acesso à informação e informações pessoais)",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Compatibilização entre transparência e proteção de dados; restrição de acesso a informações pessoais (art. 31 da LAI).",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "Lei 12.527/2011 – LAI",
+                  "dispositivos": "arts. 3º a 8º e 31",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2011/lei/l12527.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "decreto",
+                  "nome": "Decreto 7.724/2012 – regulamenta a LAI",
+                  "dispositivos": "capítulo sobre informações pessoais",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2012/decreto/d7724.htm",
+                  "status": "a_verificar",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pd-corr-04",
+              "ordem": 4,
+              "nome": "Bancos de dados de consumo, cadastro positivo e governo digital",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Pontos de contato com a LGPD.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "CDC – Lei 8.078/1990",
+                  "dispositivos": "art. 43",
+                  "url": "https://www.planalto.gov.br/ccivil_03/leis/l8078compilado.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "lei",
+                  "nome": "Lei 12.414/2011 – Cadastro Positivo",
+                  "dispositivos": "",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2011/lei/l12414.htm",
+                  "status": "a_verificar",
+                  "obs": ""
+                },
+                {
+                  "tipo": "lei",
+                  "nome": "Lei 14.129/2021 – Governo Digital",
+                  "dispositivos": "",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14129.htm",
+                  "status": "a_verificar",
+                  "obs": ""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pd-const",
+          "nome": "Fundamentos constitucionais e jurisprudência",
+          "topicos": [
+            {
+              "id": "pd-const-01",
+              "ordem": 1,
+              "nome": "Proteção de dados como direito fundamental (EC 115/2022)",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Direito fundamental autônomo; competência da União para organizar/fiscalizar e competência privativa para legislar.",
+              "fontes": [
+                {
+                  "tipo": "constituicao",
+                  "nome": "Constituição Federal",
+                  "dispositivos": "art. 5º, X, XII, LXXII (habeas data) e LXXIX; art. 21, XXVI; art. 22, XXX",
+                  "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pd-const-02",
+              "ordem": 2,
+              "nome": "Jurisprudência do STF sobre dados pessoais",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Teses e fundamentos, não detalhes processuais.",
+              "fontes": [
+                {
+                  "tipo": "jurisprudencia",
+                  "nome": "ADI 6387 (MC-Ref) – compartilhamento de dados com o IBGE (2020)",
+                  "dispositivos": "",
+                  "url": "https://portal.stf.jus.br/",
+                  "status": "verificado",
+                  "obs": "Marco do reconhecimento do direito autônomo à proteção de dados"
+                },
+                {
+                  "tipo": "jurisprudencia",
+                  "nome": "ADI 6649 e ADPF 695 – compartilhamento de dados na Administração (Decreto 10.046/2019)",
+                  "dispositivos": "",
+                  "url": "https://portal.stf.jus.br/",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "jurisprudencia",
+                  "nome": "Tema 786 (RE 1.010.606) – direito ao esquecimento",
+                  "dispositivos": "tese",
+                  "url": "https://portal.stf.jus.br/",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "jurisprudencia",
+                  "nome": "Tema 987 – art. 19 do Marco Civil (responsabilidade de provedores)",
+                  "dispositivos": "tese",
+                  "url": "https://portal.stf.jus.br/",
+                  "status": "a_verificar",
+                  "obs": "Conferir a tese final fixada"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "reg",
+      "nome": "Regulação",
+      "cor": "#7C3AED",
+      "peso": "alto",
+      "concurso": "ANPD",
+      "materias": [
+        {
+          "id": "reg-agencias",
+          "nome": "Agências reguladoras e processo regulatório",
+          "topicos": [
+            {
+              "id": "reg-01",
+              "ordem": 1,
+              "nome": "Lei das Agências: natureza especial, autonomia e processo decisório",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Autonomia (art. 3º), decisões colegiadas, controle social, TAC (art. 32). A ANPD agora integra o rol do art. 2º.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "Lei 13.848/2019 – Lei Geral das Agências Reguladoras",
+                  "dispositivos": "arts. 2º, 3º e 32",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2019/lei/l13848.htm",
+                  "status": "verificado",
+                  "obs": "Ler a lei inteira em uma segunda passada"
+                }
+              ]
+            },
+            {
+              "id": "reg-02",
+              "ordem": 2,
+              "nome": "Análise de Impacto Regulatório (AIR)",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Quando é obrigatória, dispensa, conteúdo do relatório, ARR.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "Lei 13.848/2019",
+                  "dispositivos": "art. 6º",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2019/lei/l13848.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "artigos",
+                  "nome": "Lei 13.874/2019 – Liberdade Econômica",
+                  "dispositivos": "art. 5º",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2019/lei/l13874.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "decreto",
+                  "nome": "Decreto 10.411/2020 – regulamenta a AIR",
+                  "dispositivos": "íntegra",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2020/decreto/d10411.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "reg-03",
+              "ordem": 3,
+              "nome": "Participação social e planejamento: consulta pública e agenda regulatória",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Consulta pública obrigatória para atos normativos (art. 9º) e agenda regulatória (art. 21).",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "Lei 13.848/2019",
+                  "dispositivos": "arts. 9º e 21",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2019/lei/l13848.htm",
+                  "status": "verificado",
+                  "obs": "Ligar com pd-regs-03 (agenda da ANPD)"
+                }
+              ]
+            },
+            {
+              "id": "reg-04",
+              "ordem": 4,
+              "nome": "Teoria da regulação: falhas de mercado, captura, ciclo regulatório",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Conceitos que o Cebraspe cobra em agências (Anatel 2024 é a melhor referência de prova).",
+              "fontes": [
+                {
+                  "tipo": "estudo_com_claude",
+                  "nome": "Explicação + questões C/E com o Claude",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "verificado",
+                  "obs": "Matéria sem lei seca; usar resumos e questões"
+                },
+                {
+                  "tipo": "questoes",
+                  "nome": "Prova Anatel 2024 (Cebraspe) – parte de regulação",
+                  "dispositivos": "",
+                  "url": "https://www.cebraspe.org.br/",
+                  "status": "a_verificar",
+                  "obs": "Localizar a prova e o gabarito no site do Cebraspe"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "adm",
+      "nome": "Direito Administrativo",
+      "cor": "#059669",
+      "peso": "medio",
+      "concurso": "ANPD",
+      "materias": [
+        {
+          "id": "adm-base",
+          "nome": "Direito Administrativo aplicado",
+          "topicos": [
+            {
+              "id": "adm-01",
+              "ordem": 1,
+              "nome": "Princípios e organização da Administração (autarquias e agências)",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "",
+              "fontes": [
+                {
+                  "tipo": "constituicao",
+                  "nome": "Constituição Federal",
+                  "dispositivos": "art. 37, caput e XIX",
+                  "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "adm-02",
+              "ordem": 2,
+              "nome": "Processo administrativo federal",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Prazos, delegação/avocação, impedimento e suspeição, motivação, anulação/revogação/convalidação, recurso. Base do processo sancionador da ANPD.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "Lei 9.784/1999",
+                  "dispositivos": "arts. 1º e 2º; 11 a 21; 50; 53 a 55; 56 a 65",
+                  "url": "https://www.planalto.gov.br/ccivil_03/leis/l9784.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "adm-03",
+              "ordem": 3,
+              "nome": "Agentes públicos: deveres, proibições e regime disciplinar",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "Lei 8.112/1990",
+                  "dispositivos": "arts. 116, 117 e 127 a 142",
+                  "url": "https://www.planalto.gov.br/ccivil_03/leis/l8112cons.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "adm-04",
+              "ordem": 4,
+              "nome": "Improbidade administrativa",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Dolo exigido após a Lei 14.230/2021; tipos dos arts. 9º, 10 e 11.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "Lei 8.429/1992 (com redação da Lei 14.230/2021)",
+                  "dispositivos": "arts. 1º, 9º, 10, 11 e 12",
+                  "url": "https://www.planalto.gov.br/ccivil_03/leis/l8429.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "adm-05",
+              "ordem": 5,
+              "nome": "Licitações e contratos (revisão rápida)",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Você já domina a matéria; só revisar e fazer questões Cebraspe.",
+              "fontes": [
+                {
+                  "tipo": "lei",
+                  "nome": "Lei 14.133/2021",
+                  "dispositivos": "",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2019-2022/2021/lei/l14133.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "adm-06",
+              "ordem": 6,
+              "nome": "Ética e conflito de interesses no serviço público federal",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "",
+              "fontes": [
+                {
+                  "tipo": "decreto",
+                  "nome": "Decreto 1.171/1994 – Código de Ética do Servidor Civil do Executivo Federal",
+                  "dispositivos": "íntegra",
+                  "url": "https://www.planalto.gov.br/ccivil_03/decreto/d1171.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "lei",
+                  "nome": "Lei 12.813/2013 – Conflito de interesses",
+                  "dispositivos": "",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2011-2014/2013/lei/l12813.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "const",
+      "nome": "Direito Constitucional",
+      "cor": "#BE185D",
+      "peso": "medio",
+      "concurso": "ANPD",
+      "observacao": "Constitucional geral. A parte específica de proteção de dados (EC 115 e STF) continua em Proteção de Dados > Fundamentos constitucionais.",
+      "materias": [
+        {
+          "id": "const-geral",
+          "nome": "Constituição Federal (lei seca + jurisprudência básica)",
+          "topicos": [
+            {
+              "id": "const-01",
+              "ordem": 1,
+              "nome": "Princípios fundamentais",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Fundamentos x objetivos x princípios das relações internacionais: troca entre os incisos é pegadinha clássica.",
+              "fontes": [
+                {
+                  "tipo": "constituicao",
+                  "nome": "Constituição Federal",
+                  "dispositivos": "arts. 1º a 4º",
+                  "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "const-02",
+              "ordem": 2,
+              "nome": "Direitos e deveres individuais e coletivos; remédios constitucionais",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Literalidade do art. 5º; habeas data, mandado de segurança, mandado de injunção, ação popular.",
+              "fontes": [
+                {
+                  "tipo": "constituicao",
+                  "nome": "Constituição Federal",
+                  "dispositivos": "art. 5º",
+                  "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "const-03",
+              "ordem": 3,
+              "nome": "Direitos sociais, nacionalidade e direitos políticos",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Revisão leve; foco em nacionalidade e inelegibilidades.",
+              "fontes": [
+                {
+                  "tipo": "constituicao",
+                  "nome": "Constituição Federal",
+                  "dispositivos": "arts. 6º a 16",
+                  "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "const-04",
+              "ordem": 4,
+              "nome": "Organização do Estado: entes federativos e repartição de competências",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Competência material x legislativa (privativa, concorrente, comum). Ligar com art. 22, XXX (proteção de dados).",
+              "fontes": [
+                {
+                  "tipo": "constituicao",
+                  "nome": "Constituição Federal",
+                  "dispositivos": "arts. 18 a 24 e 30",
+                  "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "const-05",
+              "ordem": 5,
+              "nome": "Administração Pública e servidores públicos",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Princípios, concurso, acumulação, teto, estabilidade, responsabilidade civil do Estado (art. 37, §6º).",
+              "fontes": [
+                {
+                  "tipo": "constituicao",
+                  "nome": "Constituição Federal",
+                  "dispositivos": "arts. 37 a 41",
+                  "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "const-06",
+              "ordem": 6,
+              "nome": "Poder Legislativo: processo legislativo e fiscalização (TCU)",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Espécies normativas, medidas provisórias (art. 62), controle externo.",
+              "fontes": [
+                {
+                  "tipo": "constituicao",
+                  "nome": "Constituição Federal",
+                  "dispositivos": "arts. 44 a 75",
+                  "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "const-07",
+              "ordem": 7,
+              "nome": "Poder Executivo",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Atribuições do Presidente (art. 84, inclusive decreto autônomo) e crimes de responsabilidade.",
+              "fontes": [
+                {
+                  "tipo": "constituicao",
+                  "nome": "Constituição Federal",
+                  "dispositivos": "arts. 76 a 91",
+                  "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "const-08",
+              "ordem": 8,
+              "nome": "Poder Judiciário e funções essenciais à Justiça",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Competências do STF e do STJ; AGU, MP e Defensoria.",
+              "fontes": [
+                {
+                  "tipo": "constituicao",
+                  "nome": "Constituição Federal",
+                  "dispositivos": "arts. 92 a 135 (foco nos arts. 101 a 105 e 127 a 135)",
+                  "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "const-09",
+              "ordem": 9,
+              "nome": "Controle de constitucionalidade",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "ADI, ADC, ADO, ADPF; legitimados (art. 103); efeitos; súmula vinculante.",
+              "fontes": [
+                {
+                  "tipo": "constituicao",
+                  "nome": "Constituição Federal",
+                  "dispositivos": "arts. 102, 103 e 103-A",
+                  "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "lei",
+                  "nome": "Lei 9.868/1999 – processo da ADI e da ADC",
+                  "dispositivos": "",
+                  "url": "https://www.planalto.gov.br/ccivil_03/leis/l9868.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "const-10",
+              "ordem": 10,
+              "nome": "Ordem econômica, Estado regulador e serviços públicos",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Estado como agente normativo e regulador (art. 174): ponte direta com a disciplina Regulação.",
+              "fontes": [
+                {
+                  "tipo": "constituicao",
+                  "nome": "Constituição Federal",
+                  "dispositivos": "arts. 170, 173, 174 e 175",
+                  "url": "https://www.planalto.gov.br/ccivil_03/constituicao/constituicao.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "si",
+      "nome": "Governança e Segurança da Informação",
+      "cor": "#DC2626",
+      "peso": "medio",
+      "concurso": "ANPD",
+      "materias": [
+        {
+          "id": "si-base",
+          "nome": "Segurança da informação aplicada à proteção de dados",
+          "topicos": [
+            {
+              "id": "si-01",
+              "ordem": 1,
+              "nome": "Conceitos: confidencialidade, integridade, disponibilidade, ameaças, vulnerabilidades e controles",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Conceitos das normas ISO/IEC 27001/27002/27701, cobrados em nível conceitual.",
+              "fontes": [
+                {
+                  "tipo": "estudo_com_claude",
+                  "nome": "Explicação + questões C/E com o Claude",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "verificado",
+                  "obs": "As normas ISO são pagas; estudar por conceitos"
+                },
+                {
+                  "tipo": "guia_oficial",
+                  "nome": "Guia de Segurança da Informação para Agentes de Tratamento de Pequeno Porte (ANPD)",
+                  "dispositivos": "",
+                  "url": "https://www.gov.br/anpd/pt-br/centrais-de-conteudo/materiais-educativos-e-publicacoes",
+                  "status": "a_verificar",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "si-02",
+              "ordem": 2,
+              "nome": "Anonimização, pseudonimização e privacy by design",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Conceitos legais: dado anonimizado não é dado pessoal, salvo reversão.",
+              "fontes": [
+                {
+                  "tipo": "artigos",
+                  "nome": "LGPD",
+                  "dispositivos": "art. 5º, III e XI; art. 12; art. 13, §4º; art. 46, §2º",
+                  "url": "https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "si-03",
+              "ordem": 3,
+              "nome": "Gestão de riscos e resposta a incidentes",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "Ligar com o regulamento de incidentes (pd-lgpd-13).",
+              "fontes": [
+                {
+                  "tipo": "resolucao",
+                  "nome": "Resolução CD/ANPD nº 15/2024 – Comunicação de Incidente de Segurança",
+                  "dispositivos": "",
+                  "url": "https://www.gov.br/anpd/pt-br/acesso-a-informacao/institucional/atos-normativos/regulamentacoes_anpd",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pt",
+      "nome": "Língua Portuguesa",
+      "cor": "#D97706",
+      "peso": "medio",
+      "concurso": "ANPD",
+      "observacao": "Estudada com o Claude, fora do app. Aqui fica só no cronograma, com o tema do dia.",
+      "materias": [
+        {
+          "id": "pt-cebraspe",
+          "nome": "Português no padrão Cebraspe",
+          "topicos": [
+            {
+              "id": "pt-01",
+              "ordem": 1,
+              "nome": "Compreensão e interpretação de textos",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Inferência x extrapolação",
+              "fontes": [
+                {
+                  "tipo": "estudo_com_claude",
+                  "nome": "Aula + questões C/E com o Claude",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pt-02",
+              "ordem": 2,
+              "nome": "Reescrita de frases e manutenção de sentido",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Item típico do Cebraspe",
+              "fontes": [
+                {
+                  "tipo": "estudo_com_claude",
+                  "nome": "Aula + questões C/E com o Claude",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pt-03",
+              "ordem": 3,
+              "nome": "Pontuação",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "",
+              "fontes": [
+                {
+                  "tipo": "estudo_com_claude",
+                  "nome": "Aula + questões C/E com o Claude",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pt-04",
+              "ordem": 4,
+              "nome": "Coesão: pronomes, conectores e referenciação",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "",
+              "fontes": [
+                {
+                  "tipo": "estudo_com_claude",
+                  "nome": "Aula + questões C/E com o Claude",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pt-05",
+              "ordem": 5,
+              "nome": "Concordância, regência e crase",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "",
+              "fontes": [
+                {
+                  "tipo": "estudo_com_claude",
+                  "nome": "Aula + questões C/E com o Claude",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pt-06",
+              "ordem": 6,
+              "nome": "Colocação pronominal e classes de palavras",
+              "sessoes_estimadas": 1,
+              "foco_cebraspe": "",
+              "fontes": [
+                {
+                  "tipo": "estudo_com_claude",
+                  "nome": "Aula + questões C/E com o Claude",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "pt-07",
+              "ordem": 7,
+              "nome": "Redação discursiva (estrutura e treino)",
+              "sessoes_estimadas": 2,
+              "foco_cebraspe": "Discursiva prevista; treinar com temas de proteção de dados",
+              "fontes": [
+                {
+                  "tipo": "estudo_com_claude",
+                  "nome": "Proposta de tema + correção com o Claude",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "en",
+      "nome": "Inglês",
+      "cor": "#0891B2",
+      "peso": "pessoal",
+      "concurso": "",
+      "observacao": "Curso pessoal (nível básico; foco em conversação, leitura técnica, inglês jurídico e provas). Matéria do dia alterável.",
+      "materias": [
+        {
+          "id": "en-curso",
+          "nome": "Curso de inglês",
+          "topicos": [
+            {
+              "id": "en-01",
+              "ordem": 1,
+              "nome": "Gramática (tema da aula com o Claude)",
+              "sessoes_estimadas": 0,
+              "foco_cebraspe": "",
+              "fontes": [
+                {
+                  "tipo": "estudo_com_claude",
+                  "nome": "Aula + exercícios com o Claude",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "verificado",
+                  "obs": "Trocar o tema a cada bloco"
+                }
+              ]
+            },
+            {
+              "id": "en-02",
+              "ordem": 2,
+              "nome": "Inglês jurídico: data protection vocabulary (GDPR)",
+              "sessoes_estimadas": 0,
+              "foco_cebraspe": "",
+              "fontes": [
+                {
+                  "tipo": "lei",
+                  "nome": "Regulation (EU) 2016/679 – GDPR (texto oficial em inglês)",
+                  "dispositivos": "Art. 4 (definitions), Art. 5 (principles), Art. 6 (lawfulness)",
+                  "url": "https://eur-lex.europa.eu/eli/reg/2016/679/oj",
+                  "status": "verificado",
+                  "obs": "Comparar com os arts. 5º, 6º e 7º da LGPD; une inglês e ANPD"
+                }
+              ]
+            },
+            {
+              "id": "en-03",
+              "ordem": 3,
+              "nome": "Listening com conteúdo autêntico",
+              "sessoes_estimadas": 0,
+              "foco_cebraspe": "",
+              "fontes": [
+                {
+                  "tipo": "site",
+                  "nome": "BBC Learning English",
+                  "dispositivos": "",
+                  "url": "https://www.bbc.co.uk/learningenglish",
+                  "status": "verificado",
+                  "obs": "Preferir reportagens e séries curtas"
+                }
+              ]
+            },
+            {
+              "id": "en-04",
+              "ordem": 4,
+              "nome": "Leitura técnica",
+              "sessoes_estimadas": 0,
+              "foco_cebraspe": "",
+              "fontes": [
+                {
+                  "tipo": "estudo_com_claude",
+                  "nome": "Texto técnico + vocabulário com o Claude",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            },
+            {
+              "id": "en-05",
+              "ordem": 5,
+              "nome": "Conversação",
+              "sessoes_estimadas": 0,
+              "foco_cebraspe": "",
+              "fontes": [
+                {
+                  "tipo": "estudo_com_claude",
+                  "nome": "Conversa guiada com o Claude",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "prog",
+      "nome": "Programação",
+      "cor": "#4B5563",
+      "peso": "pessoal",
+      "concurso": "",
+      "observacao": "Curso pessoal (iniciante; Python primeiro, depois JavaScript).",
+      "materias": [
+        {
+          "id": "prog-python",
+          "nome": "Python",
+          "topicos": [
+            {
+              "id": "prog-01",
+              "ordem": 1,
+              "nome": "Tutorial oficial do Python (seguir em ordem)",
+              "sessoes_estimadas": 0,
+              "foco_cebraspe": "",
+              "fontes": [
+                {
+                  "tipo": "curso",
+                  "nome": "Tutorial oficial do Python (pt-BR)",
+                  "dispositivos": "seção do dia",
+                  "url": "https://docs.python.org/pt-br/3/tutorial/",
+                  "status": "verificado",
+                  "obs": ""
+                },
+                {
+                  "tipo": "estudo_com_claude",
+                  "nome": "Aula + exercícios com o Claude",
+                  "dispositivos": "",
+                  "url": "",
+                  "status": "verificado",
+                  "obs": ""
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "trilha": {
+    "descricao": "Ordem sugerida de estudo para a fase pré-edital. Quando o edital sair (previsão: 18/12/2026), reorganizar a partir da semana 5.",
+    "semanas": [
+      {
+        "semana": 1,
+        "inicio": "2026-11-23",
+        "topicos": [
+          "pd-lgpd-01",
+          "pd-lgpd-02",
+          "pd-lgpd-03",
+          "pd-const-01",
+          "adm-01",
+          "pt-01",
+          "const-01"
+        ]
+      },
+      {
+        "semana": 2,
+        "inicio": "2026-11-30",
+        "topicos": [
+          "pd-lgpd-04",
+          "pd-lgpd-05",
+          "pd-lgpd-06",
+          "pd-lgpd-07",
+          "reg-01",
+          "pt-02",
+          "const-02"
+        ]
+      },
+      {
+        "semana": 3,
+        "inicio": "2026-12-07",
+        "topicos": [
+          "pd-lgpd-08",
+          "pd-lgpd-09",
+          "reg-02",
+          "pd-corr-03",
+          "pt-03",
+          "const-04"
+        ]
+      },
+      {
+        "semana": 4,
+        "inicio": "2026-12-14",
+        "topicos": [
+          "pd-lgpd-10",
+          "pd-lgpd-11",
+          "pd-lgpd-12",
+          "pd-regs-02",
+          "adm-02",
+          "pt-04",
+          "const-05"
+        ],
+        "marco": "Edital previsto para 18/12: comparar o conteúdo programático com esta biblioteca"
+      },
+      {
+        "semana": 5,
+        "inicio": "2026-12-21",
+        "topicos": [
+          "pd-lgpd-13",
+          "pd-lgpd-14",
+          "pd-regs-01",
+          "si-01",
+          "pt-05",
+          "const-10"
+        ]
+      },
+      {
+        "semana": 6,
+        "inicio": "2026-12-28",
+        "topicos": [
+          "pd-lgpd-15",
+          "pd-lgpd-16",
+          "pd-corr-01",
+          "pd-corr-02",
+          "si-02",
+          "const-06",
+          "const-07"
+        ]
+      },
+      {
+        "semana": 7,
+        "inicio": "2027-01-04",
+        "topicos": [
+          "pd-const-02",
+          "reg-03",
+          "reg-04",
+          "pd-regs-03",
+          "adm-03",
+          "adm-04",
+          "pt-06",
+          "const-09"
+        ]
+      },
+      {
+        "semana": 8,
+        "inicio": "2027-01-11",
+        "topicos": [
+          "si-03",
+          "pd-corr-04",
+          "adm-05",
+          "adm-06",
+          "pt-07",
+          "const-03",
+          "const-08"
+        ],
+        "marco": "Revisão geral da LGPD inteira (lei seca) + simulado Cebraspe"
+      }
+    ]
+  },
+  "modelo_semanal": {
+    "descricao": "Template inicial dos blocos semanais. Horários são sugestão; tudo editável. Blocos ANPD puxam o próximo tópico pendente da trilha.",
+    "blocos": [
+      {
+        "dia": "seg",
+        "inicio": "19:00",
+        "duracao_min": 90,
+        "disciplina": "pd",
+        "tipo": "teoria",
+        "topico": "proximo_da_trilha"
+      },
+      {
+        "dia": "seg",
+        "inicio": "20:45",
+        "duracao_min": 60,
+        "disciplina": "en",
+        "tipo": "aula",
+        "topico": "livre"
+      },
+      {
+        "dia": "ter",
+        "inicio": "19:00",
+        "duracao_min": 60,
+        "disciplina": "reg",
+        "tipo": "teoria",
+        "topico": "proximo_da_trilha"
+      },
+      {
+        "dia": "ter",
+        "inicio": "20:15",
+        "duracao_min": 60,
+        "disciplina": "prog",
+        "tipo": "aula",
+        "topico": "livre"
+      },
+      {
+        "dia": "qua",
+        "inicio": "19:00",
+        "duracao_min": 90,
+        "disciplina": "pd",
+        "tipo": "teoria",
+        "topico": "proximo_da_trilha"
+      },
+      {
+        "dia": "qua",
+        "inicio": "20:45",
+        "duracao_min": 60,
+        "disciplina": "en",
+        "tipo": "aula",
+        "topico": "livre"
+      },
+      {
+        "dia": "qui",
+        "inicio": "19:00",
+        "duracao_min": 60,
+        "disciplina": "adm",
+        "tipo": "teoria",
+        "topico": "proximo_da_trilha"
+      },
+      {
+        "dia": "qui",
+        "inicio": "20:15",
+        "duracao_min": 60,
+        "disciplina": "prog",
+        "tipo": "aula",
+        "topico": "livre"
+      },
+      {
+        "dia": "sex",
+        "inicio": "19:00",
+        "duracao_min": 60,
+        "disciplina": "pt",
+        "tipo": "aula",
+        "topico": "proximo_da_trilha"
+      },
+      {
+        "dia": "sex",
+        "inicio": "20:15",
+        "duracao_min": 60,
+        "disciplina": "const",
+        "tipo": "teoria",
+        "topico": "proximo_da_trilha"
+      },
+      {
+        "dia": "sab",
+        "inicio": "09:00",
+        "duracao_min": 120,
+        "disciplina": "pd",
+        "tipo": "questoes",
+        "topico": "topicos_da_semana"
+      },
+      {
+        "dia": "sab",
+        "inicio": "11:15",
+        "duracao_min": 60,
+        "disciplina": "si",
+        "tipo": "teoria",
+        "topico": "proximo_da_trilha"
+      },
+      {
+        "dia": "sab",
+        "inicio": "15:00",
+        "duracao_min": 60,
+        "disciplina": "en",
+        "tipo": "aula",
+        "topico": "livre"
+      },
+      {
+        "dia": "dom",
+        "inicio": "10:00",
+        "duracao_min": 60,
+        "disciplina": "pd",
+        "tipo": "revisao",
+        "topico": "revisoes_pendentes"
+      }
+    ],
+    "totais_semanais_horas": {
+      "ANPD": 11,
+      "Inglês": 3,
+      "Programação": 2
+    }
+  },
+  "regras_de_revisao": {
+    "descricao": "Ao concluir a primeira sessão de um tópico, agendar revisões automáticas.",
+    "intervalos_dias": [
+      1,
+      7,
+      30
+    ],
+    "metodo_cebraspe": "Depois de cada teoria, resolver itens certo/errado do tópico; anotar no registro o nº de itens, acertos e erros. Lei seca é cobrada na literalidade."
+  }
+}

@@ -124,6 +124,7 @@ let financeHydrated = false;
 let studiesHydrated = false;
 let beautyHydrated = false;
 let studyLibHydrated = false;
+let bibHydrated = false;
 let vaultHydrated = false;
 
 // Assinatura do último conteúdo que NÓS gravamos em cada documento, usada para
@@ -154,7 +155,7 @@ function isTypingNow() {
 }
 
 // Qual documento da nuvem cada atualização adiada representa.
-const DEFERRED_APPLY_DOC = { finance: 2, studies: 4, beauty: 5, studyLib: 6, vault: 7 };
+const DEFERRED_APPLY_DOC = { finance: 2, studies: 4, beauty: 5, studyLib: 6, vault: 7, bib: 10 };
 
 function retryRemoteApplyLater(key, apply) {
   // Enquanto a mudança do outro aparelho espera, a tela daqui ainda não a tem.
@@ -178,6 +179,7 @@ function resetSyncGuards() {
   studiesHydrated = false;
   beautyHydrated = false;
   studyLibHydrated = false;
+  bibHydrated = false;
   vaultHydrated = false;
   resetVaultForAccount();
   fsLastWritten.clear();

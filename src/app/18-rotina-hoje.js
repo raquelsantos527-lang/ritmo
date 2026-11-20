@@ -177,12 +177,12 @@ function routineStudyPanel(pieces = []) {
   panel.innerHTML = `
     <header class="rt-head">
       <span class="rt-dot" aria-hidden="true">✎</span>
-      <div class="rt-title"><h3>Estudo de hoje</h3><small>Plano da preparação para a ANPD</small></div>
+      <div class="rt-title"><h3>Estudo de hoje</h3><small>${bibState.blocks.length ? "Blocos da sua biblioteca de estudos" : "Plano da preparação para a ANPD"}</small></div>
     </header>
     <div class="rt-study-body"></div>
     <footer class="rt-study-foot"><span></span><button type="button" class="rt-mini" data-rt-studies>Abrir Estudos ›</button></footer>`;
   const body = panel.querySelector(".rt-study-body");
-  body.insertAdjacentHTML("beforeend", anpdRoutineHtml());
+  body.insertAdjacentHTML("beforeend", bibState.blocks.length ? bibRoutineHtml() : anpdRoutineHtml());
   if (!body.children.length) body.innerHTML = `<p class="rt-empty">Nada de estudo marcado para hoje.</p>`;
   return panel;
 }

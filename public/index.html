@@ -341,7 +341,13 @@
         <!-- Aba Estudos (r amarelo) -->
         <section class="studies-section hidden" id="studiesSection" aria-label="Aba estudos">
           <div class="studies-tabs" id="studiesTabs" role="tablist">
-            <button type="button" class="studies-tab active" data-studies-tab="panel" role="tab">🏠 Painel geral</button>
+            <button type="button" class="studies-tab active" data-studies-tab="bhoje" data-bib="1" role="tab">☀ Hoje</button>
+            <button type="button" class="studies-tab" data-studies-tab="bsemana" data-bib="1" role="tab">🗓 Semana</button>
+            <button type="button" class="studies-tab" data-studies-tab="bbib" data-bib="1" role="tab">📚 Biblioteca</button>
+            <button type="button" class="studies-tab" data-studies-tab="blog" data-bib="1" role="tab">📝 Registros</button>
+            <button type="button" class="studies-tab" data-studies-tab="bpainel" data-bib="1" role="tab">📊 Painel</button>
+            <button type="button" class="studies-tab" id="studiesOldTab" data-studies-tab="panel" role="tab">🗂 Anteriores</button>
+            <button type="button" class="studies-tab" data-studies-tab="panel" role="tab">🏠 Painel geral</button>
             <button type="button" class="studies-tab" data-studies-tab="t1" role="tab">🔐 Proteção de Dados</button>
             <button type="button" class="studies-tab" data-studies-tab="t2" role="tab">🏛 Regulação e Administração</button>
             <button type="button" class="studies-tab" data-studies-tab="t3" role="tab">📖 Conhecimentos Gerais</button>
@@ -354,7 +360,9 @@
             <button type="button" data-studies-tab="notebook" aria-pressed="false">📒 Caderno</button>
           </div>
 
-          <div class="studies-panel" id="studiesPanelAnpd"></div>
+          <div class="studies-panel hidden" id="studiesPanelBib"></div>
+
+          <div class="studies-panel hidden" id="studiesPanelAnpd"></div>
 
           <div class="studies-panel hidden" id="studiesPanelToday"></div>
 

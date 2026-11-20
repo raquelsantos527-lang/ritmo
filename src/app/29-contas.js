@@ -83,7 +83,7 @@ async function completeUnlock(user) {
 // ter contas). Senhas já guarda por conta e não entra aqui.
 function sharedLocalSectionKeys() {
   return [STORAGE_KEY, BUCKETS_STORAGE_KEY, PREFERENCES_STORAGE_KEY, FINANCE_STORAGE_KEY,
-    STUDIES_STORAGE_KEY, STUDY_LIB_STORAGE_KEY, BEAUTY_STORAGE_KEY];
+    STUDIES_STORAGE_KEY, STUDY_LIB_STORAGE_KEY, BIB_STORAGE_KEY, BEAUTY_STORAGE_KEY];
 }
 // Tira deste navegador os dados das seções (na memória e no localStorage) e
 // esquece a sincronização da conta `uid`: a "base" (última versão sincronizada),
@@ -100,6 +100,7 @@ function clearLocalSectionData(uid) {
   studiesState = defaultStudiesState();
   beautyState = defaultBeautyState();
   studyLibState = defaultStudyLibState();
+  bibState = bibEmpty();
   if (!uid) return;
   try {
     const prefixes = [`ritmo-sync-base:${uid}`, `ritmo-sync-pending:${uid}`, `ritmo-user-ready-v1:${uid}`];
@@ -125,6 +126,8 @@ function prepareLocalStateForUser(uid) {
       beautyState = defaultBeautyState();
     studyLibState = defaultStudyLibState();
     localStorage.removeItem(STUDY_LIB_STORAGE_KEY);
+    bibState = bibEmpty();
+    localStorage.removeItem(BIB_STORAGE_KEY);
     userPreferences = normalizePreferences(null);
     localStorage.removeItem(PREFERENCES_STORAGE_KEY);
     localStorage.removeItem(STORAGE_KEY);
@@ -200,7 +203,8 @@ function seedFirestoreFromLocal() {
     { id: FINANCE_ROW_ID, data: financeState },
     { id: STUDIES_ROW_ID, data: studiesState },
     { id: BEAUTY_ROW_ID, data: beautyState },
-    { id: STUDY_LIB_ROW_ID, data: studyLibState }
+    { id: STUDY_LIB_ROW_ID, data: studyLibState },
+    { id: BIB_ROW_ID, data: bibState }
   ];
   seeds.forEach((s) => {
     window.__fbModular.getDoc(fsDoc(s.id)).then((snap) => {

@@ -14,6 +14,8 @@ async function openStudies(app) {
   await app.login("A");
   app.document.querySelector('.nav-item[data-view="studies"]').click();
   await wait(30);
+  // A aba inicial agora é a da biblioteca (bhoje); estes testes são da preparação ANPD.
+  app.state.setStudiesTab("panel");
   return app.state;
 }
 // Dá histórico a um assunto: questões e recuperações com data.
