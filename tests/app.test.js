@@ -787,26 +787,56 @@ test("Finanças em duas entradas: 5º dia útil, períodos e só na conta da Raq
     const t = s.financeSplitTotals(m, start1);
     assert.equal(t.active, 1);
     assert.equal(t.p1.remain, 650);
-    assert.equal(t.p2.remain, 1910);
+    // A sobra da 1ª não passa sozinha para a 2ª.
+    assert.equal(t.p2.remain, 1260);
+    assert.equal(t.p3.remain, 0);
     assert.equal(t.p1.daysLeft, 19 - start1.getDate() + 1);
 
     s.renderFinanceSummary();
     const split = app.document.querySelector("#finSplit");
     assert.ok(!split.classList.contains("hidden"));
-    assert.equal(split.querySelectorAll(".fin-period").length, 2);
+    assert.equal(split.querySelectorAll(".fin-period").length, 3);
+    assert.ok(!split.textContent.includes("passa para cá"));
     assert.match(app.document.querySelector("#finIncomeTotal").textContent, /5\.600,00/);
 
-    // Gastos em tabelas por quinzena; o botão passa o gasto para a outra.
+    // Gastos em três tabelas; arrastando a alça o gasto vai para outra.
     s.renderFinance();
     const rowsOf = (n) => Array.from(app.document.querySelectorAll(`#quinzenaRows${n} tr[data-id]`), (tr) => tr.dataset.id);
     assert.ok(app.document.querySelector("#finKindGrid").classList.contains("hidden"));
     assert.deepEqual(rowsOf(1), ["f1", "v1"]);
     assert.deepEqual(rowsOf(2), ["f2", "f3", "f4"]);
-    app.document.querySelector('#quinzenaRows1 tr[data-id="f1"] .fin-quinzena-move').click();
+    assert.deepEqual(rowsOf(3), []);
+    const handleOf = (n, id) => app.document.querySelector(`#quinzenaRows${n} tr[data-id="${id}"] .fin-drag-handle`);
+    // Pelo teclado: Enter leva para a próxima coluna.
+    handleOf(1, "f1").dispatchEvent(new app.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     assert.deepEqual(rowsOf(1), ["v1"]);
     assert.equal(m.fixed.find((e) => e.id === "f1").entrada, 2);
-    app.document.querySelector('#quinzenaRows2 tr[data-id="f1"] .fin-quinzena-move').click();
+    // Arrastando: solta sobre a tabela da renda extra.
+    const drag = (handle, zone) => {
+      const original = app.document.elementFromPoint;
+      app.document.elementFromPoint = () => zone;
+      try {
+        handle.dispatchEvent(new app.window.MouseEvent("pointerdown", { button: 0, clientX: 10, clientY: 300, bubbles: true }));
+        handle.dispatchEvent(new app.window.MouseEvent("pointermove", { clientX: 20, clientY: 320, bubbles: true }));
+        handle.dispatchEvent(new app.window.MouseEvent("pointerup", { clientX: 20, clientY: 320, bubbles: true }));
+      } finally { app.document.elementFromPoint = original; }
+    };
+    drag(handleOf(2, "f1"), app.document.querySelector("#quinzenaRows3"));
+    assert.deepEqual(rowsOf(3), ["f1"]);
+    assert.equal(m.fixed.find((e) => e.id === "f1").entrada, 3);
+    assert.ok(!app.document.querySelector(".fin-drag-ghost"), "a etiqueta do arrastar some");
+    m.income3 = 500;
+    const t3 = s.financeSplitTotals(m, start1);
+    assert.equal(t3.p1.remain, 2050);
+    assert.equal(t3.p3.remain, -900);
+    s.renderFinanceSummary();
+    assert.match(app.document.querySelector("#finIncomeTotal").textContent, /6\.100,00/);
+    // Soltar fora das tabelas não muda nada.
+    drag(handleOf(3, "f1"), app.document.body);
+    assert.equal(m.fixed.find((e) => e.id === "f1").entrada, 3);
+    drag(handleOf(3, "f1"), app.document.querySelector("#quinzenaRows1"));
     assert.deepEqual(rowsOf(1), ["f1", "v1"]);
+    m.income3 = 0;
     app.document.querySelector('[data-q-add="2|variable"]').click();
     assert.equal(m.variable[m.variable.length - 1].entrada, 2);
     m.variable.pop();
@@ -867,6 +897,46 @@ test("Revisão pelo acerto: abaixo de 60% a próxima vem antes, com 85% ou mais 
     assert.deepEqual(finish("c", 10, 3, "mal").slice(1), [d(3), d(11)]);
     const redo = s.studiesState.tasks.find((t) => t.reviewTopicId === "c");
     assert.ok(redo && redo.date === d(2), "refazer questões em 2 dias");
+  } finally {
+    app.close();
+  }
+});
+
+test("Revisões acumuladas do mesmo tema: aparecem uma vez só e são reprogramadas a partir de hoje", async () => {
+  const app = await loadApp();
+  try {
+    const s = app.state;
+    const doc = app.document;
+    const d = (n) => s.addDaysIso(s.today(), n);
+    const rev = (offset, due) => ({ stage: "R" + offset, dayOffset: offset, dueDate: due, done: false, completedAt: null, score: "", notes: "" });
+    const topic = (id) => ({ id, subject: "Adm", title: "Tema " + id, studyDate: d(-70), reviews: [
+      { ...rev(1, d(-69)), done: true, completedAt: new Date().toISOString() },
+      rev(7, d(-63)), rev(15, d(-55)), rev(30, d(-40)), rev(60, d(-10))
+    ] });
+    s.studiesState.reviewTopics = [topic("a"), topic("b")];
+    s.openReviewPicker();
+    const options = Array.from(doc.querySelectorAll("#completeReviewTopicSelect option"), (o) => o.textContent);
+    assert.equal(options.length, 2, "cada tema uma vez só");
+    assert.ok(options[0].startsWith("Tema a — R7") && options[0].includes("mais 3 atrasadas"));
+    const merge = doc.querySelector("#completeReviewMerge");
+    assert.ok(!merge.classList.contains("hidden") && doc.querySelector("#completeReviewMergeInput").checked, "juntar já vem marcado");
+    assert.ok(merge.textContent.includes("R15, R30, R60"));
+    doc.querySelector("#completeReviewForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+    const a = s.studiesState.reviewTopics[0].reviews;
+    assert.deepEqual(a.map((r) => r.done), [true, true, false, false, false], "só a mais antiga fica feita");
+    assert.deepEqual(a.slice(2).map((r) => r.dueDate), [d(8), d(23), d(53)], "as outras a partir de hoje, com o mesmo espaço");
+
+    // Desmarcando, conclui só a revisão escolhida e o resto fica como estava.
+    s.openCompleteReviewModal("b", 2);
+    doc.querySelector("#completeReviewMergeInput").checked = false;
+    doc.querySelector("#completeReviewForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
+    const b = s.studiesState.reviewTopics[1].reviews;
+    assert.deepEqual(b.map((r) => r.done), [true, false, true, false, false]);
+    assert.deepEqual([b[1].dueDate, b[3].dueDate, b[4].dueDate], [d(-63), d(-40), d(-10)]);
+
+    // Tema com uma revisão só para fazer: sem a opção de juntar.
+    s.openCompleteReviewModal("a", 2);
+    assert.ok(merge.classList.contains("hidden"));
   } finally {
     app.close();
   }

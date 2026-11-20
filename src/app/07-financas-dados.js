@@ -84,7 +84,8 @@ function dueDateFor(monthKey, dueDay) {
 // O mês financeiro vai do 5º dia útil até a véspera do 5º dia útil do mês
 // seguinte e se divide em dois períodos: a 1ª entrada (5º dia útil) paga o que
 // vence até o dia 19; a 2ª (dia 20) paga o resto, inclusive as contas dos
-// primeiros dias do mês seguinte. O que sobra da 1ª passa para a 2ª.
+// primeiros dias do mês seguinte. A renda extra (income3, entrada 3) é um
+// terceiro bolso, sem data. A sobra de cada uma fica nela (não passa para outra).
 // Nas outras contas tudo segue pelo mês do calendário, com uma renda só.
 function financeSplitOn() {
   return Boolean(authUser && ADMIN_EMAILS.has(String(authUser.email || "").toLowerCase()));
@@ -151,11 +152,11 @@ function autoEntrada(monthKey, dueDay) {
 }
 // De qual entrada sai um gasto: a escolhida à mão ou, nos fixos, a do vencimento.
 function entryEntrada(entry, monthKey, kind) {
-  if (entry.entrada === 1 || entry.entrada === 2) return entry.entrada;
+  if (entry.entrada === 1 || entry.entrada === 2 || entry.entrada === 3) return entry.entrada;
   return kind === "fixed" ? autoEntrada(monthKey, entry.dueDay) : 1;
 }
 function normalizeEntrada(value) {
-  return value === 1 || value === 2 ? value : 0;
+  return value === 1 || value === 2 || value === 3 ? value : 0;
 }
 function financeDayDiff(from, to) {
   return Math.round((new Date(to.getFullYear(), to.getMonth(), to.getDate()) - new Date(from.getFullYear(), from.getMonth(), from.getDate())) / 86400000);
@@ -163,7 +164,7 @@ function financeDayDiff(from, to) {
 function financeSplitTotals(m, now = new Date()) {
   const bounds = financeCycleBounds(m.key);
   const period = (income) => ({ income: Number(income) || 0, fixed: 0, fixedCount: 0, fixedPaid: 0, variable: 0, debts: 0 });
-  const p = { 1: period(m.income), 2: period(m.income2) };
+  const p = { 1: period(m.income), 2: period(m.income2), 3: period(m.income3) };
   m.fixed.forEach((e) => {
     const n = entryEntrada(e, m.key, "fixed");
     p[n].fixed += Number(e.value) || 0;
@@ -179,13 +180,13 @@ function financeSplitTotals(m, now = new Date()) {
       .forEach((d) => { p[autoEntrada(m.key, d.dueDay)].debts += d.installment; });
   }
   const spent = (x) => x.fixed + x.variable + x.debts;
-  const carry = p[1].income - spent(p[1]);
-  p[1].remain = carry;
-  p[2].remain = p[2].income + carry - spent(p[2]);
+  // Cada entrada tem a sua sobra: o que sobra de uma não passa sozinho para a outra.
+  [1, 2, 3].forEach((n) => { p[n].remain = p[n].income - spent(p[n]); });
   const active = !isCurrent ? 0 : financeDayDiff(bounds.start2, now) < 0 ? 1 : 2;
   p[1].daysLeft = active === 1 ? financeDayDiff(now, bounds.end1) + 1 : 0;
   p[2].daysLeft = active === 2 ? financeDayDiff(now, bounds.end2) + 1 : financeDayDiff(bounds.start2, bounds.end2) + 1;
-  return { bounds, active, carry, p1: p[1], p2: p[2] };
+  p[3].daysLeft = 0;
+  return { bounds, active, p1: p[1], p2: p[2], p3: p[3] };
 }
 
 // Situação de um gasto fixo no mês corrente: dias até vencer (negativo = atrasado).
@@ -319,6 +320,9 @@ function normalizeFinance(raw) {
         label: m.label || monthLabelFor(m.key),
         income: Number(m.income) || 0,
         income2: Number(m.income2) || 0,
+        // Renda extra só é gravada quando tem valor: os meses sem ela ficam
+        // iguais aos já sincronizados (senão todo aparelho acharia que mudou).
+        ...(Number(m.income3) > 0 ? { income3: Number(m.income3) } : {}),
         fixed: (Array.isArray(m.fixed) ? m.fixed : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), dueDay: normalizeDueDay(e.dueDay), seriesId: String(e.seriesId || ""), entrada: normalizeEntrada(e.entrada) })),
         variable: (Array.isArray(m.variable) ? m.variable : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), category: FINANCE_CATEGORIES.includes(e.category) ? e.category : "", seriesId: String(e.seriesId || ""), entrada: normalizeEntrada(e.entrada) })),
         goals: (Array.isArray(m.goals) ? m.goals : []).filter(Boolean),
@@ -416,6 +420,7 @@ function applyFinanceRemote(data, { previousBase = null, merged = false } = {}) 
         const hasContent =
           Number(m.income) > 0 ||
           Number(m.income2) > 0 ||
+          Number(m.income3) > 0 ||
           m.fixed.length > 0 ||
           m.variable.length > 0 ||
           (m.goals && m.goals.length > 0) ||
@@ -461,7 +466,7 @@ function ensureCurrentMonth() {
   // mês anterior. O mês do calendário criado vazio nesses dias (estado novo,
   // antes de saber da conta) ficava como o mais recente e travava o do ciclo.
   const early = financeSplitOn() && currentMonthKey() > key
-    ? financeState.months.find((m) => m.key === currentMonthKey() && !m.income && !m.income2 && !m.fixed.length && !m.variable.length && !(m.goals || []).length && !(m.checklist || []).length && !m.description)
+    ? financeState.months.find((m) => m.key === currentMonthKey() && !m.income && !m.income2 && !m.income3 && !m.fixed.length && !m.variable.length && !(m.goals || []).length && !(m.checklist || []).length && !m.description)
     : null;
   if (early) {
     financeState.months = financeState.months.filter((m) => m !== early);
@@ -642,7 +647,7 @@ function activeMonthTotals() {
   return { fixed, variable, total, income: monthIncome(m), remain: monthIncome(m) - total };
 }
 function monthIncome(m) {
-  return (Number(m && m.income) || 0) + (Number(m && m.income2) || 0);
+  return (Number(m && m.income) || 0) + (Number(m && m.income2) || 0) + (Number(m && m.income3) || 0);
 }
 function financeTotalCount() {
   const m = financeActiveMonth();

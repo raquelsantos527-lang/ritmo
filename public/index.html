@@ -218,9 +218,9 @@
           </div>
 
           <div class="finance-grid hidden" id="finQuinzenaGrid">
-            <div class="spreadsheet quinzena q1">
+            <div class="spreadsheet quinzena q1" data-q="1">
               <div class="sheet-head">
-                <div class="quinzena-head"><h3>1ª quinzena</h3><small data-q-total="1"></small></div>
+                <div class="quinzena-head"><h3>1ª entrada</h3><small data-q-total="1"></small></div>
                 <div class="quinzena-add">
                   <button class="add-row-btn" data-q-add="1|fixed">+ Fixo</button>
                   <button class="add-row-btn" data-q-add="1|variable">+ Variável</button>
@@ -233,9 +233,9 @@
                 <tbody id="quinzenaRows1"></tbody>
               </table>
             </div>
-            <div class="spreadsheet quinzena q2">
+            <div class="spreadsheet quinzena q2" data-q="2">
               <div class="sheet-head">
-                <div class="quinzena-head"><h3>2ª quinzena</h3><small data-q-total="2"></small></div>
+                <div class="quinzena-head"><h3>2ª entrada</h3><small data-q-total="2"></small></div>
                 <div class="quinzena-add">
                   <button class="add-row-btn" data-q-add="2|fixed">+ Fixo</button>
                   <button class="add-row-btn" data-q-add="2|variable">+ Variável</button>
@@ -246,6 +246,21 @@
                   <tr><th class="col-name">Descrição</th><th class="col-value">Valor</th><th class="col-extra">Vence · categoria</th><th class="col-paid">Pago</th><th class="col-del"></th></tr>
                 </thead>
                 <tbody id="quinzenaRows2"></tbody>
+              </table>
+            </div>
+            <div class="spreadsheet quinzena q3" data-q="3">
+              <div class="sheet-head">
+                <div class="quinzena-head"><h3>Renda extra</h3><small data-q-total="3"></small></div>
+                <div class="quinzena-add">
+                  <button class="add-row-btn" data-q-add="3|fixed">+ Fixo</button>
+                  <button class="add-row-btn" data-q-add="3|variable">+ Variável</button>
+                </div>
+              </div>
+              <table class="fin-table">
+                <thead>
+                  <tr><th class="col-name">Descrição</th><th class="col-value">Valor</th><th class="col-extra">Vence · categoria</th><th class="col-paid">Pago</th><th class="col-del"></th></tr>
+                </thead>
+                <tbody id="quinzenaRows3"></tbody>
               </table>
             </div>
           </div>
@@ -1376,6 +1391,10 @@
         </div>
         <label for="completeReviewTopicSelect" class="review-pick hidden" id="completeReviewPick">Tema que você revisou
           <select id="completeReviewTopicSelect"></select>
+        </label>
+        <label for="completeReviewMergeInput" class="review-merge hidden" id="completeReviewMerge">
+          <input type="checkbox" id="completeReviewMergeInput" checked />
+          <span id="completeReviewMergeText"></span>
         </label>
         <p class="edital-summary" id="completeReviewTitle"></p>
         <div class="complete-review-recap" id="completeReviewRecap"></div>

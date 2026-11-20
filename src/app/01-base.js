@@ -140,12 +140,30 @@ const fsLastApplied = new Map();
 // perdia. Agora ficam agendadas e entram assim que o campo perde o foco.
 const deferredRemoteApplies = new Map();
 
+// Só conta como "digitando" um campo de texto. Caixas de seleção, botões de
+// opção, controles deslizantes e listas de escolha ficam com o foco depois do
+// clique (no celular também): antes isso contava como digitação e a mudança
+// vinda do outro aparelho ficava esperando até tocar em outro lugar da tela.
+const NON_TYPING_INPUTS = new Set(["checkbox", "radio", "button", "submit", "reset", "range", "color", "file", "image"]);
 function isTypingNow() {
   const active = document.activeElement;
-  return Boolean(active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName));
+  if (!active) return false;
+  if (active.isContentEditable || active.tagName === "TEXTAREA") return true;
+  if (active.tagName !== "INPUT") return false;
+  return !NON_TYPING_INPUTS.has(String(active.type || "text").toLowerCase());
 }
 
+// Qual documento da nuvem cada atualização adiada representa.
+const DEFERRED_APPLY_DOC = { finance: 2, studies: 4, beauty: 5, studyLib: 6, vault: 7 };
+
 function retryRemoteApplyLater(key, apply) {
+  // Enquanto a mudança do outro aparelho espera, a tela daqui ainda não a tem.
+  // A "base" da sincronização, porém, já tinha avançado para a versão nova; se
+  // este aparelho gravasse nesse meio-tempo, a gravação parecia "só daqui" e
+  // apagava da nuvem o que o outro aparelho tinha feito. Voltar a base para a
+  // versão que esta tela de fato tem faz a gravação juntar as duas.
+  const docId = DEFERRED_APPLY_DOC[key];
+  if (docId) restoreSyncBaseBeforeApply(docId);
   clearTimeout(deferredRemoteApplies.get(key));
   deferredRemoteApplies.set(key, setTimeout(apply, 1200));
 }

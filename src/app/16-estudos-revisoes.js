@@ -78,6 +78,15 @@ function showCompleteReviewTopic(topic, stageIndex) {
   currentCompleteReviewTopicId = topic.id;
   currentCompleteReviewStageIndex = stageIndex;
   $("#completeReviewTitle").textContent = topic.title + " — " + topic.reviews[stageIndex].stage;
+  // Mesmo tema com várias revisões vencidas: oferece juntar todas (já marcado).
+  const late = reviewsLateOf(topic);
+  const merge = $("#completeReviewMerge");
+  merge.classList.toggle("hidden", late.length < 2);
+  $("#completeReviewMergeInput").checked = true;
+  if (late.length > 1) {
+    $("#completeReviewMergeText").textContent =
+      `Juntar as ${late.length} revisões atrasadas deste tema: esta conta como a ${late[0].stage} e as outras (${late.slice(1).map((r) => r.stage).join(", ")}) são reprogramadas a partir de hoje.`;
+  }
   // O que foi feito nas etapas: da tarefa ligada ou, sem ela, das notas do tópico.
   const task = studiesState.tasks.find((t) => t.reviewTopicId === topic.id);
   const recap = task ? studyStagesRecap(task) : "";
@@ -90,14 +99,41 @@ function showCompleteReviewTopic(topic, stageIndex) {
   }
 }
 
+// ---- Mesmo tema com várias revisões vencidas ----
+// Quando as revisões se acumulam (R7, R15, R30 todas atrasadas), uma revisão
+// feita hoje vale pela mais antiga e as seguintes são reprogramadas a partir
+// de hoje, guardando o espaço entre elas (R7 hoje: R15 em 8 dias, R30 em 23).
+function reviewsLateOf(topic, iso = today()) {
+  return topic.reviews.filter((r) => !r.done && r.dueDate && r.dueDate <= iso);
+}
+// Devolve a próxima revisão já na data nova, ou null se nada mudou.
+function rescheduleReviewsAfter(topic, review) {
+  const at = topic.reviews.indexOf(review);
+  const next = topic.reviews.find((r, i) => i > at && !r.done && r.dueDate);
+  if (!next) return null;
+  const days = (a, b) => Math.round((dateOfIsoSafe(b) - dateOfIsoSafe(a)) / 86400000);
+  const gap = Math.max(1, Number(next.dayOffset) - Number(review.dayOffset) || days(review.dueDate, next.dueDate));
+  const delta = days(next.dueDate, addDaysIso(today(), gap));
+  if (delta <= 0) return null;
+  topic.reviews.forEach((r, i) => { if (i > at && !r.done && r.dueDate) r.dueDate = addDaysIso(r.dueDate, delta); });
+  return next;
+}
+
 // ---- "Revisões do dia": escolher o tema revisado ----
 // O bloco do cronograma abre a mesma janela com a lista dos temas: primeiro as
 // revisões vencidas até o dia (atrasadas antes), depois a próxima revisão dos
 // outros temas, para adiantar. Julgados ficam de fora: revisam pelo cartão.
 function reviewPickerOptions(iso = today()) {
   const isJuris = (topic) => studiesState.tasks.some((t) => t.reviewTopicId === topic.id && t.kind === "juris");
-  const due = reviewEntries((r) => !r.done && r.dueDate <= iso).filter((e) => !isJuris(e.topic));
-  const seen = new Set(due.map((e) => e.topic.id));
+  // Um tema com várias revisões vencidas aparece uma vez só, pela mais antiga
+  // (`more`: quantas outras estão atrasadas junto).
+  const seen = new Set();
+  const due = reviewEntries((r) => !r.done && r.dueDate <= iso).filter((e) => {
+    if (isJuris(e.topic) || seen.has(e.topic.id)) return false;
+    seen.add(e.topic.id);
+    e.more = reviewsLateOf(e.topic, iso).length - 1;
+    return true;
+  });
   const ahead = [];
   studiesState.reviewTopics.forEach((topic) => {
     if (seen.has(topic.id) || isJuris(topic)) return;
@@ -115,7 +151,7 @@ function openReviewPicker(iso = today()) {
   }
   const option = (e) => {
     const when = e.review.dueDate < iso ? ` · atrasada desde ${formatDate(e.review.dueDate)}` : e.review.dueDate > iso ? ` · ${formatDate(e.review.dueDate)}` : "";
-    return `<option value="${escapeHtml(e.topic.id)}|${e.stageIndex}">${escapeHtml(e.topic.title)} — ${escapeHtml(e.review.stage + when)}</option>`;
+    return `<option value="${escapeHtml(e.topic.id)}|${e.stageIndex}">${escapeHtml(e.topic.title)} — ${escapeHtml(e.review.stage + when + (e.more ? ` · mais ${e.more} atrasada${e.more > 1 ? "s" : ""}` : ""))}</option>`;
   };
   $("#completeReviewTopicSelect").innerHTML =
     (due.length ? `<optgroup label="Para hoje">${due.map(option).join("")}</optgroup>` : "") +
@@ -163,7 +199,10 @@ function submitCompleteReview(event) {
   const total = Math.round(Number($("#completeReviewQTotal").value) || 0);
   const correct = Math.round(Number($("#completeReviewQCorrect").value) || 0);
   if (total < 0 || correct < 0 || correct > total) { showToast("Confira os números: as certas não podem passar das feitas."); return; }
-  const review = topic.reviews[currentCompleteReviewStageIndex];
+  // Juntando as atrasadas, a revisão feita vale pela mais antiga delas.
+  const late = reviewsLateOf(topic);
+  const merging = late.length > 1 && $("#completeReviewMergeInput").checked;
+  const review = merging ? late[0] : topic.reviews[currentCompleteReviewStageIndex];
   review.done = true;
   review.completedAt = new Date().toISOString();
   review.score = total ? `${correct}/${total}` : "";
@@ -174,6 +213,7 @@ function submitCompleteReview(event) {
   if (task && total) task.questions = [...(task.questions || []), { date: today(), total, correct, note: "" }];
   const pct = total ? Math.round((correct / total) * 100) : null;
   const low = pct != null && pct < REVIEW_PACE_LOW;
+  const moved = merging ? rescheduleReviewsAfter(topic, review) : null;
   const wentBad = review.grade === "mal" ? studyReviewWentBad(topic, review, { shift: !low }) : null;
   const paced = studyReviewPace(topic, review, pct, { minDays: wentBad ? 3 : 1, grade: review.grade });
   saveStudies();
@@ -184,6 +224,7 @@ function submitCompleteReview(event) {
   if (wentBad) parts.push(`"Refazer questões" entrou na Solidificação para ${formatDate(wentBad.date)}.`);
   if (paced) parts.push(`A ${paced.review.stage} ${paced.sooner ? "veio para" : "foi para"} ${formatDate(paced.review.dueDate)}${paced.sooner ? ", para reforçar" : ", porque você foi bem"}.`);
   else if (wentBad && !low) parts.push("As próximas revisões andaram 2 dias.");
+  if (moved) parts.push(`As outras atrasadas foram reprogramadas: a ${moved.stage} ficou para ${formatDate(moved.dueDate)}.`);
   showToast(parts.length > 1 ? parts.join(" ") : parts[0] + " 🎉");
 }
 
