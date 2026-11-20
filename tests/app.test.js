@@ -860,6 +860,10 @@ test("datas no fuso local: previsão do tempo e toIsoDate não voltam um dia", a
     s.renderWeather({ location: {}, current: {}, forecast: [{ date: "2026-11-03" }, { date: "2026-11-04" }] });
     const labels = Array.from(app.document.querySelectorAll("#weatherForecast .weather-day strong"), (el) => el.textContent);
     assert.deepEqual(labels, ["Hoje", "qua"]);
+    // Formato real da função do servidor (com hora): antes todos viravam "dom".
+    s.renderWeather({ location: {}, current: {}, forecast: ["2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20"].map((d) => ({ date: d + "T12:00:00" })) });
+    const real = Array.from(app.document.querySelectorAll("#weatherForecast .weather-day strong"), (el) => el.textContent);
+    assert.deepEqual(real, ["Hoje", "ter", "qua", "qui", "sex"]);
     // A leste de Greenwich, toISOString() dava o dia anterior.
     process.env.TZ = "Asia/Tokyo";
     assert.equal(s.toIsoDate(new Date(2026, 10, 3)), "2026-11-03");
