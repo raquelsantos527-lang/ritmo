@@ -143,7 +143,53 @@ export function normalizarLivre(raw) {
     const n = normalizarPeriodo(id, p);
     if (n) periodos[n.id] = n;
   });
-  return { gastos, creditos, periodos };
+  // Marcas de controle (não aparecem na tela): cópia do doc antigo e resgate.
+  const meta = {
+    migrado: Boolean(r.migracao && r.migracao.de10),
+    resgate: r.resgate && typeof r.resgate === "object" ? r.resgate : null
+  };
+  return { gastos, creditos, periodos, meta };
+}
+
+// Resgate: lançamentos que existem em outras cópias (o documento antigo, os
+// backups diários do Ritmo) e não existem no Livre de agora. Nada é apagado:
+// só devolve o que falta. `fontes` = [{ quando, data }], com `data` no formato
+// gravado na nuvem. A cópia mais nova de cada lançamento vence. Períodos que
+// encostariam em outro ficam de fora (em `conflitos`), para não sobrepor.
+export function itensParaResgatar(atual, fontes) {
+  const base = atual || { gastos: {}, creditos: {}, periodos: {} };
+  const ordenadas = [...(fontes || [])].sort((a, b) => String(b.quando || "").localeCompare(String(a.quando || "")));
+  const vistos = {
+    gastos: new Set(Object.keys(base.gastos || {})),
+    creditos: new Set(Object.keys(base.creditos || {})),
+    periodos: new Set(Object.keys(base.periodos || {}))
+  };
+  const achados = { gastos: [], creditos: [], periodos: [] };
+  for (const f of ordenadas) {
+    const n = normalizarLivre(f && f.data);
+    for (const tipo of ["gastos", "creditos", "periodos"]) {
+      for (const item of Object.values(n[tipo])) {
+        if (vistos[tipo].has(item.id)) continue;
+        vistos[tipo].add(item.id);
+        achados[tipo].push(item);
+      }
+    }
+  }
+  const aceitos = { periodos: { ...(base.periodos || {}) } };
+  const conflitos = [];
+  const periodos = achados.periodos.sort((a, b) => a.inicio.localeCompare(b.inicio)).filter((p) => {
+    if (periodoSobreposto(aceitos, p.inicio, p.fim, p.id)) { conflitos.push(p); return false; }
+    aceitos.periodos[p.id] = p;
+    return true;
+  });
+  const recentes = (a, b) => b.dia.localeCompare(a.dia) || b.criadoEm.localeCompare(a.criadoEm);
+  return {
+    gastos: achados.gastos.sort(recentes),
+    creditos: achados.creditos.sort(recentes),
+    periodos,
+    conflitos,
+    total: achados.gastos.length + achados.creditos.length + periodos.length
+  };
 }
 
 const ehIso = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ""));

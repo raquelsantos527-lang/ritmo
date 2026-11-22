@@ -4,7 +4,7 @@
 import { chaveMes, isoDia } from "./calculo.js";
 
 export const modoDemo = true;
-const CHAVE_LOCAL = "livre-demo-v8";
+const CHAVE_LOCAL = "livre-demo-v9";
 
 // Ritmo de exemplo com duas entradas (5º dia útil e dia 20), como na conta
 // da Raquel, para o mês anterior, o atual e o próximo.
@@ -78,7 +78,7 @@ function livreExemplo(agora = new Date()) {
   // Período de exemplo: do dia 1º até o dia 5 do mês seguinte.
   const fimPeriodo = isoDia(new Date(agora.getFullYear(), agora.getMonth() + 1, 5));
   const periodos = { "per-1": { id: "per-1", valor: 1400, inicio: primeiro, fim: fimPeriodo, criadoEm: primeiro } };
-  return { gastos, creditos, periodos };
+  return { gastos, creditos, periodos, migracao: { de10: "exemplo" } };
 }
 
 let dados = null;
@@ -87,7 +87,7 @@ if (!dados || dados.mes !== chaveMes(new Date())) dados = { mes: chaveMes(new Da
 const ouvintes = new Set();
 function mudou() {
   try { localStorage.setItem(CHAVE_LOCAL, JSON.stringify(dados)); } catch {}
-  ouvintes.forEach((cb) => cb(structuredClone(dados)));
+  ouvintes.forEach((cb) => cb(structuredClone(dados), { daNuvem: true }));
 }
 
 export function aoMudarUsuario(cb) {
@@ -96,11 +96,12 @@ export function aoMudarUsuario(cb) {
 }
 export async function entrar() {}
 export function sair() {}
-export function ouvirSinc(cb) { cb({ offline: false, pendente: false }); return () => {}; }
+const sinc = { online: true, daNuvem: true, pendente: false, erroLeitura: "", erroGravar: "", cacheNoAparelho: true, ultimaSinc: new Date().toISOString() };
+export function ouvirSinc(cb) { cb({ ...sinc }); return () => {}; }
 export function ouvirRitmo(cb) { cb(ritmoExemplo()); return () => {}; }
 export function ouvirLivre(cb) {
   ouvintes.add(cb);
-  cb(structuredClone(dados));
+  cb(structuredClone(dados), { daNuvem: true });
   return () => ouvintes.delete(cb);
 }
 export function salvarGasto(g) { dados.gastos[g.id] = g; mudou(); }
@@ -109,4 +110,27 @@ export function salvarCredito(c) { dados.creditos = dados.creditos || {}; dados.
 export function apagarCredito(id) { delete dados.creditos?.[id]; mudou(); }
 export function salvarPeriodo(p) { dados.periodos = { ...(dados.periodos || {}), [p.id]: p }; mudou(); }
 export function apagarPeriodo(id) { delete dados.periodos?.[id]; mudou(); }
+// Resgate de exemplo: um "backup" com dois gastos e um crédito que não estão
+// nos dados de exemplo, para ver a tela de recuperar.
+export async function procurarNosBackups() {
+  const ontem = new Date(); ontem.setDate(ontem.getDate() - 1);
+  const dia = isoDia(ontem);
+  return [{ quando: new Date().toISOString(), data: {
+    topics: [{ id: "estudo" }],
+    gastos: {
+      "bk-1": { id: "bk-1", valor: 23.9, categoria: "cafe", nota: "Café com bolo", dia, pagoCom: "livre", criadoEm: ontem.toISOString() },
+      "bk-2": { id: "bk-2", valor: 41.5, categoria: "restaurante", nota: "Almoço", dia, pagoCom: "vr", criadoEm: ontem.toISOString() }
+    },
+    creditos: { "bk-c": { id: "bk-c", vale: "va", valor: 120, dia, nota: "Crédito extra", criadoEm: ontem.toISOString() } }
+  } }];
+}
+export function recuperarItens(itens) {
+  for (const t of ["gastos", "creditos", "periodos"]) (itens[t] || []).forEach((x) => { dados[t] = { ...(dados[t] || {}), [x.id]: x }; });
+  dados.resgate = { feitoEm: new Date().toISOString() };
+  mudou();
+  return Promise.resolve();
+}
+export function marcarResgate(info) { dados.resgate = { ...info, em: new Date().toISOString() }; mudou(); return Promise.resolve(); }
+export async function sincronizarAgora() { return "ok"; }
+export function aoVoltar() {}
 export function restaurarExemplo() { dados = { mes: chaveMes(new Date()), ...livreExemplo() }; mudou(); }

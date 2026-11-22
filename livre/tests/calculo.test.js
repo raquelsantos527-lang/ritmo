@@ -204,3 +204,37 @@ test("recarga do vale no último dia útil do mês", () => {
   assert.equal(va.recargaPendente, true);
   assert.equal(va.diasAteRecarga, 31); // 30/11 a 30/12
 });
+
+test("resgate: só o que falta, cópia mais nova vence, períodos sem sobrepor", async () => {
+  const { itensParaResgatar } = await import("../src/calculo.js");
+  const atual = normalizarLivre({
+    gastos: { g1: { id: "g1", valor: 10, dia: "2026-11-20", categoria: "cafe" } },
+    periodos: { p1: { id: "p1", valor: 1000, inicio: "2026-11-20", fim: "2026-12-06" } }
+  });
+  const fontes = [
+    { quando: "2026-11-21T10:00:00Z", data: {
+      topics: [{ id: "t" }], // dados do Ritmo no mesmo documento: ignorados
+      gastos: { g1: { id: "g1", valor: 99, dia: "2026-11-20" }, g2: { id: "g2", valor: 20, dia: "2026-11-21", nota: "antigo" } },
+      creditos: { c1: { id: "c1", vale: "va", valor: 650, dia: "2026-11-01" } },
+      periodos: {
+        p2: { id: "p2", valor: 500, inicio: "2026-11-25", fim: "2026-11-30" },
+        p3: { id: "p3", valor: 800, inicio: "2026-12-07", fim: "2026-12-31" }
+      }
+    } },
+    { quando: "2026-11-22T10:00:00Z", data: { gastos: { g2: { id: "g2", valor: 25, dia: "2026-11-21", nota: "novo" }, ruim: { valor: -1 } } } }
+  ];
+  const r = itensParaResgatar(atual, fontes);
+  assert.deepEqual(r.gastos.map((g) => [g.id, g.valor, g.nota]), [["g2", 25, "novo"]], "g1 já existe; g2 vem da cópia mais nova");
+  assert.deepEqual(r.creditos.map((c) => c.id), ["c1"]);
+  assert.deepEqual(r.periodos.map((p) => p.id), ["p3"]);
+  assert.deepEqual(r.conflitos.map((p) => p.id), ["p2"], "p2 encostaria no período atual");
+  assert.equal(r.total, 3);
+  assert.equal(itensParaResgatar(atual, []).total, 0);
+});
+
+test("marcas de migração e resgate não viram lançamentos", () => {
+  const n = normalizarLivre({ migracao: { de10: "2026-11-22" }, resgate: { feitoEm: "x" }, gastos: {} });
+  assert.equal(n.meta.migrado, true);
+  assert.deepEqual(n.meta.resgate, { feitoEm: "x" });
+  assert.equal(normalizarLivre(null).meta.migrado, false);
+});

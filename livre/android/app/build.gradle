@@ -7,10 +7,11 @@ android {
         applicationId "app.meuritmo.livre"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // A automação do GitHub passa o número da execução: cada .apk novo
-        // tem versão maior e instala por cima do anterior.
+        // A automação do GitHub passa o número da execução (sempre maior, para
+        // cada .apk novo instalar por cima do anterior) e o nome da versão, que
+        // vem do campo "version" de livre/package.json (ex.: 1.7).
         versionCode((System.getenv("LIVRE_VERSAO") ?: "1") as Integer)
-        versionName "1." + (System.getenv("LIVRE_VERSAO") ?: "0")
+        versionName(System.getenv("LIVRE_NOME_VERSAO") ?: "0.0")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

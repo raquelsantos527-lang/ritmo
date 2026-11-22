@@ -19,27 +19,40 @@ aba Finanças do Ritmo (só leitura).
 Mesmo projeto Firebase e mesma conta do Ritmo:
 
 - lê `users/{uid}/ritmo_state/2` (Finanças do Ritmo), nunca grava nele;
-- grava em `users/{uid}/ritmo_state/10` (`data.gastos.{id}`, `data.creditos.{id}` dos vales e `data.periodos.{id}` (valor, inicio, fim)).
+- grava em `users/{uid}/ritmo_state/livre` (`data.gastos.{id}`, `data.creditos.{id}` dos vales e `data.periodos.{id}` (valor, inicio, fim)), sempre com merge, uma chave por lançamento.
+
+**Não use números para o Livre.** Até a 1.6 o Livre gravava em `ritmo_state/10`; o
+Ritmo passou a usar o 10 para a Biblioteca de estudos (v151) e, como grava a seção
+inteira, apagava os gastos. O Ritmo só usa ids numéricos, então `livre` não colide.
+Na primeira abertura a 1.7 copia (só acrescenta) o que ainda for do Livre no doc 10
+e marca `data.migracao.de10`; depois procura nos backups diários do Ritmo
+(`ritmo_backups`, `rowId == 10`, só leitura) e oferece recuperar o que faltar
+(`data.resgate` guarda a decisão). O Livre nunca grava no doc 10 nem nos backups.
 
 ## Comandos
 
 - `npm install` (uma vez)
-- `npm test`: testes do cálculo
+- `npm test`: testes do cálculo e da conexão com a nuvem (Firebase falso)
 - `npm run demo`: abre no navegador com dados de exemplo (sem Firebase)
 - `npm run dev`: abre no navegador conectado à sua conta
 - `npm run android`: gera o app e abre o projeto no Android Studio
 
 ## Gerar o app Android (.apk)
 
-Automático: cada alteração em `livre/` enviada ao GitHub roda a automação
-`.github/workflows/livre-apk.yml`, que testa, gera o `livre.apk` e publica em
-**Releases** (a mais nova fica marcada como *Latest*). No celular, baixe o
-`livre.apk` e abra; as atualizações instalam por cima da versão anterior.
+Automação `.github/workflows/livre-apk.yml`:
 
-Assinatura: com os segredos do GitHub `LIVRE_KEYSTORE_B64` (a chave em base64) e
-`LIVRE_KEYSTORE_SENHA`, todas as versões saem com a mesma chave e atualizam por cima.
-Sem eles, a automação gera um .apk de teste: para atualizar, desinstale o anterior
-(os dados ficam na conta do Ritmo). A chave nunca vai para o repositório.
+- cada alteração em `livre/` enviada ao GitHub roda os testes e gera um `.apk` de
+  teste, guardado só na página da execução (Actions), sem ir para Releases;
+- para publicar: Actions → "Livre - gerar APK" → Run workflow. Publica
+  "Livre X.Y" em **Releases** com o nome de versão de `package.json` (`version`),
+  que precisa ser novo. No celular, baixe o `livre.apk` e abra.
+
+Assinatura: os segredos do GitHub `LIVRE_KEYSTORE_B64` (a chave em base64) e
+`LIVRE_KEYSTORE_SENHA`. Sem eles a publicação é recusada, porque a versão não
+instalaria por cima da anterior. A chave nunca vai para o repositório; guarde uma
+cópia do arquivo e da senha fora do GitHub (perder a chave obriga a desinstalar).
+A 1.6 e anteriores foram assinadas com chaves de teste descartáveis: para ir delas
+para a 1.7 é preciso desinstalar uma vez.
 
 Pelo computador: `npm run android` abre o projeto no Android Studio.
 O ícone vem de `assets/` (`npx @capacitor/assets generate --android`).

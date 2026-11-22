@@ -4,26 +4,28 @@ import {
   CATEGORIAS, categoria, chaveMes, isoDia, mesVizinho, rotuloMes, rotuloMesTitulo, rotuloDia,
   dinheiro, dinheiroCurto, aplicarTecla, valorDosDigitos, normalizarLivre,
   VALES, vale, resumoVale, resumoPeriodo, periodoDe, periodoDoRitmo, sobraDoRitmo,
-  gastosEntre, gastosDoMes, listarPeriodos, periodoNaData, periodoSobreposto, diasEntre
+  gastosEntre, gastosDoMes, listarPeriodos, periodoNaData, periodoSobreposto, diasEntre, itensParaResgatar
 } from "./calculo.js";
 
 const raiz = document.getElementById("app");
 const est = {
   usuario: undefined, // undefined = carregando; null = fora da conta
   ritmo: null,
-  livre: { gastos: {}, creditos: {}, periodos: {} },
+  livre: { gastos: {}, creditos: {}, periodos: {}, meta: {} },
   aba: "hoje",
   mes: chaveMes(new Date()), // mês visto em Gastos e em VA e VR
   periodoSel: null, // período visto em Resumo (null = o atual)
   filtro: "",
   valeAberto: "va",
-  sinc: { offline: false, pendente: false },
+  sinc: { online: true, daNuvem: false, pendente: false, erroLeitura: "", erroGravar: "", cacheNoAparelho: true, ultimaSinc: null },
+  resgate: null, // lançamentos achados nos backups do Ritmo, esperando você decidir
   erroEntrar: "",
   entrando: false
 };
 let desligar = [];
 let folha = null; // gasto, crédito de vale, ajuste ou formulário aberto embaixo
 let renderAdiado = false;
+let resgateProcurado = false; // procura automática: uma vez por abertura
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const novoId = () => globalThis.crypto?.randomUUID?.() || "g-" + Date.now() + "-" + Math.random().toString(16).slice(2);
@@ -65,11 +67,22 @@ nuvem.aoMudarUsuario((u) => {
   desligar = [];
   est.usuario = u;
   est.ritmo = null;
-  est.livre = { gastos: {}, creditos: {}, periodos: {} };
+  est.livre = { gastos: {}, creditos: {}, periodos: {}, meta: {} };
+  est.resgate = null;
+  resgateProcurado = false;
   if (u) {
     desligar.push(nuvem.ouvirRitmo((dados) => { est.ritmo = dados; render(); }));
-    desligar.push(nuvem.ouvirLivre((dados) => { est.livre = normalizarLivre(dados); render(); }));
-    desligar.push(nuvem.ouvirSinc((s) => { est.sinc = s; renderTopo(); }));
+    desligar.push(nuvem.ouvirLivre((dados, info) => {
+      est.livre = normalizarLivre(dados);
+      render();
+      if (info && info.daNuvem) talvezProcurarResgate();
+    }));
+    desligar.push(nuvem.ouvirSinc((s) => {
+      // Gravação recusada pela nuvem: avisa na hora, não só no topo.
+      if (s.erroGravar && s.erroGravar !== est.sinc.erroGravar) avisar(`Não foi salvo na nuvem. ${s.erroGravar}`, 6000);
+      est.sinc = s;
+      renderTopo();
+    }));
     montarEstrutura();
   }
   render();
@@ -125,15 +138,127 @@ function render() {
   renderTopo();
 }
 
+// Estado da sincronização em palavras. O mais grave aparece primeiro.
+function estadoSinc(s = est.sinc) {
+  if (s.erroGravar) return { estado: "erro", texto: "Erro ao salvar · toque" };
+  if (s.erroLeitura) return { estado: "erro", texto: "Sem conexão com a nuvem · toque" };
+  if (!s.online) return s.pendente
+    ? { estado: "pendente", texto: "Offline — envia quando a conexão voltar" }
+    : { estado: "offline", texto: "Offline" };
+  if (!s.daNuvem) return { estado: "enviando", texto: "Conectando…" };
+  if (s.pendente) return { estado: "enviando", texto: "Salvando…" };
+  return { estado: "ok", texto: "Sincronizado" };
+}
 function renderTopo() {
   const topo = document.getElementById("topo");
   if (!topo) return;
-  const s = est.sinc;
-  const estado = s.offline ? (s.pendente ? "pendente" : "offline") : s.pendente ? "enviando" : "ok";
-  const texto = { ok: "Sincronizado", enviando: "Enviando…", offline: "Sem internet", pendente: "Guardado no celular" }[estado];
+  const { estado, texto } = estadoSinc();
   topo.innerHTML = `
     <div class="marca"><span class="marca-sinal">L</span><span class="marca-nome">Livre</span></div>
-    <span class="sinc" data-estado="${estado}">${texto}</span>`;
+    <button type="button" class="sinc" data-estado="${estado}" data-acao="sincronizar" aria-label="${texto}. Toque para sincronizar agora">${texto}</button>`;
+}
+async function sincronizarAgora() {
+  const antes = est.sinc.erroGravar || est.sinc.erroLeitura;
+  avisar("Sincronizando…");
+  const r = await nuvem.sincronizarAgora();
+  if (r === "ok") avisar(antes ? "Conexão refeita. Tudo sincronizado." : "Tudo sincronizado");
+  else if (r === "offline") avisar("Sem internet. O que você lançou fica guardado no celular e sobe quando a conexão voltar, com o app aberto.", 6000);
+  else avisar("Ainda enviando. Deixe o app aberto com internet por alguns segundos.", 5000);
+}
+
+// ---------------- Resgate pelos backups do Ritmo ----------------
+// Até a versão 1.6 o Livre gravava no mesmo documento que a Biblioteca de
+// estudos do Ritmo, e o Ritmo apagava os gastos. Os backups diários do Ritmo
+// podem ter pegado alguns. Aqui o Livre procura (só lendo) e você escolhe o
+// que volta. Procura sozinho uma vez; depois, só pelo botão na aba Períodos.
+function talvezProcurarResgate() {
+  if (resgateProcurado || !est.livre.meta?.migrado || est.livre.meta?.resgate) return;
+  resgateProcurado = true;
+  procurarResgate(false);
+}
+const chaveItem = (tipo, id) => `${tipo}:${id}`;
+async function procurarResgate(manual) {
+  if (manual) avisar("Procurando nos backups do Ritmo…");
+  try {
+    const fontes = await nuvem.procurarNosBackups();
+    const r = itensParaResgatar(est.livre, fontes);
+    if (r.total) {
+      const marcados = new Set([
+        ...r.gastos.map((g) => chaveItem("gastos", g.id)),
+        ...r.creditos.map((c) => chaveItem("creditos", c.id)),
+        ...r.periodos.map((p) => chaveItem("periodos", p.id))
+      ]);
+      est.resgate = { ...r, marcados, backups: fontes.length };
+      render();
+      if (manual) abrirResgate();
+    } else {
+      est.resgate = null;
+      if (manual) avisar(fontes.length ? "Nada a recuperar: o que está nos backups já está no Livre." : "Nenhum backup do Ritmo com dados do Livre.", 4000);
+      else nuvem.marcarResgate({ verificado: true, encontrados: 0, backups: fontes.length });
+      render();
+    }
+  } catch (e) {
+    console.warn("Backups do Ritmo:", e);
+    resgateProcurado = false; // tenta de novo na próxima leitura
+    if (manual) avisar("Não consegui ler os backups agora. Tente de novo com internet.", 4000);
+  }
+}
+function abrirResgate() {
+  const r = est.resgate;
+  if (!r) return;
+  const agora = new Date();
+  folha = { tipo: "resgate" };
+  const linha = (tipo, item, ic, titulo, detalhe, valor) => `<label class="gasto resgate-item">
+      <input type="checkbox" data-acao="resgate-marcar" data-chave="${esc(chaveItem(tipo, item.id))}"${r.marcados.has(chaveItem(tipo, item.id)) ? " checked" : ""}>
+      ${ic}
+      <span class="gasto-txt"><strong>${esc(titulo)}</strong><small>${esc(detalhe)}</small></span>
+      <span class="gasto-valor">${valor}</span>
+    </label>`;
+  const itens = [
+    ...r.periodos.map((p) => linha("periodos", p, '<span class="ic ic-periodo">📅</span>', `Período ${datasPeriodo(p)}`, plural(diasEntre(p.inicio, p.fim), "dia", "dias"), dinheiro(p.valor))),
+    ...r.creditos.map((c) => linha("creditos", c, '<span class="ic ic-credito">＋</span>', c.nota || `Crédito no ${vale(c.vale).sigla}`, `${vale(c.vale).sigla} · ${rotuloDia(c.dia, agora)}`, `+ ${dinheiro(c.valor)}`)),
+    ...r.gastos.map((g) => {
+      const c = categoria(g.categoria);
+      const v = vale(g.pagoCom);
+      return linha("gastos", g, `<span class="ic" data-cat="${c.id}">${c.icone}</span>`, g.nota || c.nome, [rotuloDia(g.dia, agora), v ? v.sigla : "Dinheiro"].join(" · "), dinheiro(g.valor));
+    })
+  ].join("");
+  document.getElementById("folha-raiz").innerHTML = `<div class="folha-fundo" data-acao="fechar"></div>
+    <section class="folha" role="dialog" aria-modal="true" aria-labelledby="folha-titulo">
+      <div class="folha-topo">
+        <button type="button" class="link" data-acao="fechar">Depois</button>
+        <strong id="folha-titulo">Recuperar lançamentos</strong>
+        <span></span>
+      </div>
+      <p class="ajuste-txt">Encontrei nos backups do Ritmo ${plural(r.total, "lançamento que não está", "lançamentos que não estão")} no Livre. Desmarque o que você já lançou de novo ou tinha excluído de propósito.</p>
+      <div class="lista">${itens}</div>
+      ${r.conflitos.length ? `<p class="nota">${plural(r.conflitos.length, "período ficou", "períodos ficaram")} de fora porque ${r.conflitos.length === 1 ? "encosta" : "encostam"} nas datas de um período que você já tem: ${r.conflitos.map((p) => `${datasPeriodo(p)} (${dinheiro(p.valor)})`).join(", ")}.</p>` : ""}
+      <div class="folha-acoes">
+        <button type="button" class="botao contorno" data-acao="resgate-ignorar">Não recuperar</button>
+        <button type="button" class="botao primario" data-acao="resgate-ok" id="botao-resgate"></button>
+      </div>
+    </section>`;
+  document.body.classList.add("com-folha");
+  atualizarResgate();
+}
+function atualizarResgate() {
+  const b = document.getElementById("botao-resgate");
+  if (!b || !est.resgate) return;
+  const n = est.resgate.marcados.size;
+  b.disabled = !n;
+  b.textContent = n ? `Recuperar ${n}` : "Nada marcado";
+}
+function confirmarResgate() {
+  const r = est.resgate;
+  if (!r || !r.marcados.size) return;
+  const escolhidos = (tipo) => r[tipo].filter((x) => r.marcados.has(chaveItem(tipo, x.id)));
+  const itens = { gastos: escolhidos("gastos"), creditos: escolhidos("creditos"), periodos: escolhidos("periodos") };
+  const n = itens.gastos.length + itens.creditos.length + itens.periodos.length;
+  nuvem.recuperarItens(itens);
+  est.resgate = null;
+  fecharFolha();
+  avisar(`${plural(n, "lançamento recuperado", "lançamentos recuperados")}`);
+  render();
 }
 
 // ---------------- Telas ----------------
@@ -244,7 +369,12 @@ function telaHoje(agora) {
     </button>`;
   }).join("")}</div>`;
 
-  return `${hero}
+  const resgate = est.resgate && est.resgate.total
+    ? `<button type="button" class="linha-contas destaque" data-acao="abrir-resgate">
+        <span><b>Encontrei ${plural(est.resgate.total, "lançamento", "lançamentos")} nos backups do Ritmo</b><small>Coisas que o Ritmo apagou do Livre. Toque para revisar e recuperar.</small></span>
+        <span class="seta-dir">›</span>
+      </button>` : "";
+  return `${resgate}${hero}
     ${r && r.fase === "atual" ? chipRitmo(r) : ""}
     ${cartoesVales}
     <section class="bloco">
@@ -495,9 +625,19 @@ function telaPeriodos(agora) {
         <p class="nota">O Ritmo ainda não tem renda lançada em ${rotuloMes(rt.chave)}.</p>
       </section>`;
 
+  const s = est.sinc;
+  const hora = s.ultimaSinc ? new Date(s.ultimaSinc).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "";
+  const sincronia = `<div class="sinc-detalhe">
+      <p><b>${estadoSinc().texto.replace(" · toque", "")}</b>${hora ? ` · última vez às ${hora}` : ""}</p>
+      ${s.erroGravar || s.erroLeitura ? `<p class="erro">${esc(s.erroGravar || s.erroLeitura)}</p>` : ""}
+      ${s.cacheNoAparelho ? "" : '<p class="aviso">Este celular não deixou o Livre guardar dados no aparelho. Sem internet, o que você lançar se perde ao fechar o app.</p>'}
+      <p class="nota">Sem internet, os lançamentos ficam guardados no celular e sobem sozinhos quando a conexão volta, com o app aberto.</p>
+      <button type="button" class="botao contorno" data-acao="sincronizar">Sincronizar agora</button>
+      <button type="button" class="botao contorno" data-acao="procurar-backups">Procurar lançamentos nos backups do Ritmo</button>
+    </div>`;
   const conta = nuvem.modoDemo
-    ? `<button type="button" class="botao contorno" data-acao="restaurar">Restaurar dados de exemplo</button>`
-    : `<p class="conta-email">Conectado como <b>${esc(est.usuario?.email)}</b></p>
+    ? `${sincronia}<button type="button" class="botao contorno" data-acao="restaurar">Restaurar dados de exemplo</button>`
+    : `${sincronia}<p class="conta-email">Conectado como <b>${esc(est.usuario?.email)}</b></p>
        <button type="button" class="botao contorno" data-acao="sair">Sair da conta</button>`;
   return `${vazio}
     ${atual}
@@ -737,6 +877,7 @@ function sugerirForma() {
 
 function atualizarFolha() {
   if (!folha) return;
+  if (folha.tipo === "resgate") return atualizarResgate();
   if (folha.tipo === "ajuste") return atualizarAjuste();
   if (folha.tipo === "periodo") return atualizarFormPeriodo();
   const valor = valorDosDigitos(folha.digitos);
@@ -785,6 +926,7 @@ function fecharFolha() {
 }
 
 function salvarFolha() {
+  if (folha.tipo === "resgate") return confirmarResgate();
   if (folha.tipo === "ajuste") return salvarAjuste();
   if (folha.tipo === "periodo") return salvarFormPeriodo();
   const valor = valorDosDigitos(folha.digitos);
@@ -816,14 +958,14 @@ function salvarFolha() {
 }
 
 let avisoTimer = null;
-function avisar(texto) {
+function avisar(texto, duracao = 2200) {
   if (!texto) return;
   let el = document.getElementById("aviso");
   if (!el) { el = document.createElement("div"); el.id = "aviso"; el.className = "aviso-flutuante"; el.setAttribute("role", "status"); document.body.appendChild(el); }
   el.textContent = texto;
   el.classList.add("visivel");
   clearTimeout(avisoTimer);
-  avisoTimer = setTimeout(() => el.classList.remove("visivel"), 2200);
+  avisoTimer = setTimeout(() => el.classList.remove("visivel"), duracao);
 }
 
 // ---------------- Toques ----------------
@@ -839,6 +981,22 @@ document.addEventListener("click", (e) => {
     window.scrollTo({ top: 0 });
   }
   else if (acao === "ajustar") abrirAjuste();
+  else if (acao === "sincronizar") sincronizarAgora();
+  else if (acao === "abrir-resgate") abrirResgate();
+  else if (acao === "procurar-backups") procurarResgate(true);
+  else if (acao === "resgate-marcar") {
+    if (!est.resgate) return;
+    if (alvo.checked) est.resgate.marcados.add(alvo.dataset.chave); else est.resgate.marcados.delete(alvo.dataset.chave);
+    atualizarResgate();
+  }
+  else if (acao === "resgate-ok") confirmarResgate();
+  else if (acao === "resgate-ignorar") {
+    nuvem.marcarResgate({ ignorado: true, encontrados: est.resgate?.total || 0 });
+    est.resgate = null;
+    fecharFolha();
+    avisar("Ok, nada foi recuperado. Dá para procurar de novo na aba Períodos.", 4000);
+    render();
+  }
   else if (acao === "novo-periodo") abrirFormPeriodo(null);
   else if (acao === "editar-periodo") { const p = est.livre.periodos[alvo.dataset.periodo]; if (p) abrirFormPeriodo(p); }
   else if (acao === "novo") abrirFolha("gasto", null, est.aba === "vales" ? { pagoCom: est.valeAberto || "va", formaEscolhida: true } : {});
@@ -892,7 +1050,7 @@ document.addEventListener("keydown", (e) => {
   if (!folha) return;
   if (e.key === "Escape") return fecharFolha();
   if (e.target.matches("input")) { if (e.key === "Enter") salvarFolha(); return; }
-  if (folha.tipo === "periodo") return;
+  if (folha.tipo === "periodo" || folha.tipo === "resgate") return;
   if (/^\d$/.test(e.key)) { folha.digitos = aplicarTecla(folha.digitos, e.key); atualizarFolha(); }
   else if (e.key === "Backspace") { folha.digitos = aplicarTecla(folha.digitos, "apagar"); atualizarFolha(); }
   else if (e.key === "Enter") salvarFolha();
@@ -907,7 +1065,7 @@ if (globalThis.Capacitor?.isNativePlatform?.()) {
       else App.exitApp();
     });
     // Ao voltar para o app num dia novo, o "hoje" muda.
-    App.addListener("resume", () => render());
+    App.addListener("resume", () => { nuvem.aoVoltar?.(); render(); });
   });
 }
 // Vira o dia com o app aberto.
