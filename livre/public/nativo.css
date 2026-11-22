@@ -1,6 +1,4 @@
-/* Carregado só pelo app (index.html), não pela página de demonstração. */
+/* Carregado só pelo app (index.html), não pela página de demonstração.
+   As margens da barra de status e da barra de gestos ficam em src/estilo.css. */
 @font-face { font-family: "DM Sans"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("./fonts/DMSans.woff2") format("woff2"); }
 @font-face { font-family: "Fraunces"; font-style: normal; font-weight: 600 700; font-display: swap; src: url("./fonts/Fraunces.woff2") format("woff2"); }
-/* No Android a tela vai de ponta a ponta: o conteúdo desce para não ficar
-   embaixo da barra de status. */
-:root { --app-topo: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); }

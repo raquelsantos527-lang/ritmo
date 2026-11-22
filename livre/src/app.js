@@ -97,13 +97,22 @@ const ICONES = {
   vales: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 9.5h19M6 15h4"/></svg>',
   mes: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4M7.5 14h3M13.5 14h3M7.5 17.5h3"/></svg>'
 };
+// Ícones pequenos da interface, no mesmo traço dos das abas.
+const icone = (d) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const I = {
+  esquerda: icone('<path d="M15 5l-7 7 7 7"/>'),
+  direita: icone('<path d="M9 5l7 7-7 7"/>'),
+  mais: icone('<path d="M12 5v14M5 12h14"/>'),
+  calendario: icone('<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
+  feito: icone('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
+};
 
 function montarEstrutura() {
   raiz.innerHTML = `
     ${nuvem.modoDemo ? '<div class="faixa-demo">Demonstração · dados de exemplo, nada é salvo na sua conta</div>' : ""}
     <header class="topo" id="topo"></header>
     <main class="conteudo" id="conteudo"></main>
-    <button type="button" class="botao-novo" data-acao="novo" aria-label="Registrar gasto"><span>+</span></button>
+    <button type="button" class="botao-novo" data-acao="novo" aria-label="Registrar gasto">${I.mais}</button>
     <nav class="abas" aria-label="Seções">
       ${botaoAba("hoje", "Hoje")}
       ${botaoAba("gastos", "Gastos")}
@@ -215,8 +224,8 @@ function abrirResgate() {
       <span class="gasto-valor">${valor}</span>
     </label>`;
   const itens = [
-    ...r.periodos.map((p) => linha("periodos", p, '<span class="ic ic-periodo">📅</span>', `Período ${datasPeriodo(p)}`, plural(diasEntre(p.inicio, p.fim), "dia", "dias"), dinheiro(p.valor))),
-    ...r.creditos.map((c) => linha("creditos", c, '<span class="ic ic-credito">＋</span>', c.nota || `Crédito no ${vale(c.vale).sigla}`, `${vale(c.vale).sigla} · ${rotuloDia(c.dia, agora)}`, `+ ${dinheiro(c.valor)}`)),
+    ...r.periodos.map((p) => linha("periodos", p, `<span class="ic ic-periodo">${I.calendario}</span>`, `Período ${datasPeriodo(p)}`, plural(diasEntre(p.inicio, p.fim), "dia", "dias"), dinheiro(p.valor))),
+    ...r.creditos.map((c) => linha("creditos", c, `<span class="ic ic-credito">${I.mais}</span>`, c.nota || `Crédito no ${vale(c.vale).sigla}`, `${vale(c.vale).sigla} · ${rotuloDia(c.dia, agora)}`, `+ ${dinheiro(c.valor)}`)),
     ...r.gastos.map((g) => {
       const c = categoria(g.categoria);
       const v = vale(g.pagoCom);
@@ -267,18 +276,18 @@ const TELAS = { hoje: telaHoje, gastos: telaGastos, vales: telaVales, resumo: te
 
 function seletorMes() {
   return `<div class="seletor-mes">
-    <button type="button" class="seta" data-acao="mes" data-passo="-1" aria-label="Mês anterior">‹</button>
+    <button type="button" class="seta" data-acao="mes" data-passo="-1" aria-label="Mês anterior">${I.esquerda}</button>
     <strong>${rotuloMesTitulo(est.mes)}</strong>
-    <button type="button" class="seta" data-acao="mes" data-passo="1" aria-label="Próximo mês">›</button>
+    <button type="button" class="seta" data-acao="mes" data-passo="1" aria-label="Próximo mês">${I.direita}</button>
   </div>`;
 }
 function seletorPeriodo(p) {
   const lista = listarPeriodos(est.livre);
   const i = lista.findIndex((x) => x.id === p.id);
   return `<div class="seletor-mes">
-    <button type="button" class="seta" data-acao="periodo" data-id="${i > 0 ? esc(lista[i - 1].id) : ""}" aria-label="Período anterior"${i > 0 ? "" : " disabled"}>‹</button>
+    <button type="button" class="seta" data-acao="periodo" data-id="${i > 0 ? esc(lista[i - 1].id) : ""}" aria-label="Período anterior"${i > 0 ? "" : " disabled"}>${I.esquerda}</button>
     <span class="seletor-txt"><strong>${datasPeriodo(p)}</strong><small>${dinheiro(p.valor)} · ${plural(diasEntre(p.inicio, p.fim), "dia", "dias")}</small></span>
-    <button type="button" class="seta" data-acao="periodo" data-id="${i < lista.length - 1 ? esc(lista[i + 1].id) : ""}" aria-label="Próximo período"${i < lista.length - 1 ? "" : " disabled"}>›</button>
+    <button type="button" class="seta" data-acao="periodo" data-id="${i < lista.length - 1 ? esc(lista[i + 1].id) : ""}" aria-label="Próximo período"${i < lista.length - 1 ? "" : " disabled"}>${I.direita}</button>
   </div>`;
 }
 
@@ -289,8 +298,8 @@ function itemGasto(g, agora, comDia = false) {
   const v = vale(g.pagoCom);
   return `<button type="button" class="gasto" data-acao="editar" data-id="${esc(g.id)}">
     <span class="ic" data-cat="${c.id}">${c.icone}</span>
-    <span class="gasto-txt"><strong>${esc(titulo)}</strong>${detalhe ? `<small>${esc(detalhe)}</small>` : ""}</span>
-    <span class="gasto-valor">${v ? `<span class="selo" data-vale="${v.id}">${v.sigla}</span>` : ""}${dinheiro(g.valor)}</span>
+    <span class="gasto-txt"><strong>${esc(titulo)}</strong>${detalhe || v ? `<small>${v ? `<span class="selo" data-vale="${v.id}">${v.sigla}</span>` : ""}${esc(detalhe)}</small>` : ""}</span>
+    <span class="gasto-valor">${dinheiro(g.valor)}</span>
   </button>`;
 }
 
@@ -356,7 +365,7 @@ function telaHoje(agora) {
   const contas = rt.temMes && rt.contas.length
     ? `<button type="button" class="linha-contas" data-acao="aba" data-aba="mes">
         <span><b>Contas do mês no Ritmo</b><small>${pendentes.length ? `${plural(pendentes.length, "conta ainda a pagar", "contas ainda a pagar")} · ${dinheiro(rt.aPagar)}` : "Todas pagas"}</small></span>
-        <span class="seta-dir">›</span>
+        <span class="seta-dir">${I.direita}</span>
       </button>` : "";
   const ontem = todos.filter((g) => g.dia === ontemIso);
   const vales = VALES.map((v) => resumoVale({ livre: est.livre, vale: v.id, chave: chaveMes(agora), agora }));
@@ -372,7 +381,7 @@ function telaHoje(agora) {
   const resgate = est.resgate && est.resgate.total
     ? `<button type="button" class="linha-contas destaque" data-acao="abrir-resgate">
         <span><b>Encontrei ${plural(est.resgate.total, "lançamento", "lançamentos")} nos backups do Ritmo</b><small>Coisas que o Ritmo apagou do Livre. Toque para revisar e recuperar.</small></span>
-        <span class="seta-dir">›</span>
+        <span class="seta-dir">${I.direita}</span>
       </button>` : "";
   return `${resgate}${hero}
     ${r && r.fase === "atual" ? chipRitmo(r) : ""}
@@ -475,11 +484,11 @@ function telaVales(agora) {
   const semCredito = rv.recargaPendente
     ? `<button type="button" class="linha-contas destaque" data-acao="novo-credito" data-vale="${atual}">
         <span><b>A recarga do ${v.sigla} de ${ddmm(rv.recargaDoMes)} já caiu?</b><small>Toque para registrar${rv.ultimoCredito ? ` ${dinheiro(rv.ultimoCredito)}, como da última vez` : " o valor"}</small></span>
-        <span class="seta-dir">›</span>
+        <span class="seta-dir">${I.direita}</span>
       </button>` : "";
   const movimentos = rv.movimentos.map((m) => m.tipo === "credito"
     ? `<button type="button" class="gasto" data-acao="editar-credito" data-id="${esc(m.id)}">
-        <span class="ic ic-credito">＋</span>
+        <span class="ic ic-credito">${I.mais}</span>
         <span class="gasto-txt"><strong>${esc(m.nota || "Crédito")}</strong><small>${rotuloDia(m.dia, agora)}</small></span>
         <span class="gasto-valor positivo">+ ${dinheiro(m.valor)}</span>
       </button>`
@@ -585,7 +594,7 @@ function telaPeriodos(agora) {
   const linhas = outros.length ? `<section class="bloco">
       <div class="bloco-topo"><h2>${pa ? "Outros períodos" : "Seus períodos"}</h2></div>
       <div class="lista">${[...outros].reverse().map((p) => `<button type="button" class="gasto" data-acao="editar-periodo" data-periodo="${esc(p.id)}">
-        <span class="ic ic-periodo">${p.inicio > hoje ? "⏭" : "✓"}</span>
+        <span class="ic ic-periodo">${p.inicio > hoje ? I.calendario : I.feito}</span>
         <span class="gasto-txt"><strong>${datasPeriodo(p)}</strong><small>${plural(diasEntre(p.inicio, p.fim), "dia", "dias")} · ${p.inicio > hoje ? "ainda vai começar" : "encerrado"}</small></span>
         <span class="gasto-valor">${dinheiro(p.valor)}</span>
       </button>`).join("")}</div>
@@ -810,6 +819,14 @@ function salvarFormPeriodo() {
 
 // ---------------- Folha de lançar gasto ou crédito de vale ----------------
 
+// Categorias na ordem das mais usadas nos últimos 90 dias (empate: ordem padrão).
+function categoriasPorUso(agora = new Date()) {
+  const desde = isoDia(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - 90));
+  const uso = {};
+  Object.values(est.livre.gastos).forEach((g) => { if (g.dia >= desde && !g.ajuste) uso[g.categoria] = (uso[g.categoria] || 0) + 1; });
+  return CATEGORIAS.map((c, i) => ({ c, i, n: uso[c.id] || 0 })).sort((a, b) => b.n - a.n || a.i - b.i).map((x) => x.c);
+}
+
 // tipo "gasto": valor, categoria, pagar com (dinheiro/VA/VR), descrição, dia.
 // tipo "credito": valor que entrou no VA ou no VR, descrição, dia.
 function abrirFolha(tipo, item, opcoes = {}) {
@@ -839,14 +856,16 @@ function abrirFolha(tipo, item, opcoes = {}) {
       </div>
       <p class="valor-grande" id="valor-grande" aria-live="polite"></p>
       ${credito ? "" : `<div class="cats-folha" role="radiogroup" aria-label="Categoria">
-        ${CATEGORIAS.map((c) => `<button type="button" class="cat" role="radio" data-acao="cat" data-cat="${c.id}"><span class="ic" data-cat="${c.id}">${c.icone}</span><small>${c.nome}</small></button>`).join("")}
+        ${categoriasPorUso().map((c) => `<button type="button" class="cat" role="radio" data-acao="cat" data-cat="${c.id}"><span class="ic">${c.icone}</span><small>${c.nome}</small></button>`).join("")}
       </div>`}
       ${formas}
-      <input id="nota" class="nota-campo" maxlength="120" placeholder="${credito ? "Descrição (ex.: crédito de novembro)" : "Descrição (opcional)"}" autocomplete="off" value="${esc(folha.nota)}">
-      <div class="dias-folha" role="group" aria-label="Dia">
-        <button type="button" class="chip" data-acao="dia" data-dia="hoje">Hoje</button>
-        <button type="button" class="chip" data-acao="dia" data-dia="ontem">Ontem</button>
-        <label class="chip chip-data" for="dia-outro"><span id="dia-outro-rot">Outro dia</span><input type="date" id="dia-outro" value="${folha.dia}"></label>
+      <div class="linha-dia-nota">
+        <div class="segmento dias-folha" role="group" aria-label="Dia">
+          <button type="button" data-acao="dia" data-dia="hoje">Hoje</button>
+          <button type="button" data-acao="dia" data-dia="ontem">Ontem</button>
+          <label class="chip-data" for="dia-outro" aria-label="Escolher outro dia"><span id="dia-outro-rot">Outro</span><input type="date" id="dia-outro" value="${folha.dia}"></label>
+        </div>
+        <input id="nota" class="nota-campo" maxlength="120" placeholder="Descrição" aria-label="Descrição" autocomplete="off" value="${esc(folha.nota)}">
       </div>
       <p class="saldo-vale" id="saldo-vale"></p>
       <div class="teclado">
@@ -859,6 +878,8 @@ function abrirFolha(tipo, item, opcoes = {}) {
     </section>`;
   document.body.classList.add("com-folha");
   document.getElementById("nota").addEventListener("input", (e) => { folha.nota = e.target.value; });
+  // Editando: a categoria escolhida aparece na fila, mesmo se estiver lá no fim.
+  document.querySelector(".cat[data-cat='" + folha.categoria + "']")?.scrollIntoView({ inline: "center", block: "nearest" });
   document.getElementById("dia-outro").addEventListener("change", (e) => {
     if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) { folha.dia = e.target.value; atualizarFolha(); }
   });
@@ -894,7 +915,7 @@ function atualizarFolha() {
   const qual = folha.dia === hoje ? "hoje" : folha.dia === ontem ? "ontem" : "outro";
   document.querySelectorAll(".dias-folha [data-dia]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dia === qual)));
   document.querySelector(".chip-data").classList.toggle("ativo", qual === "outro");
-  document.getElementById("dia-outro-rot").textContent = qual === "outro" ? rotuloDia(folha.dia, agora) : "Outro dia";
+  document.getElementById("dia-outro-rot").textContent = qual === "outro" ? ddmm(folha.dia) : "Outro";
 
   // Saldo do vale escolhido, já contando este lançamento.
   const qualVale = folha.tipo === "credito" ? folha.vale : folha.pagoCom;
