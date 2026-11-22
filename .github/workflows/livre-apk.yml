@@ -3,10 +3,12 @@
 # - A cada envio de código na pasta livre/: roda os testes e gera um .apk de
 #   TESTE, guardado só na página da execução (Actions). Não vai para Releases.
 # - Para publicar uma versão: Actions > "Livre - gerar APK" > Run workflow,
-#   com "publicar" marcado. Só publica com a chave fixa (segredos
-#   LIVRE_KEYSTORE_B64 e LIVRE_KEYSTORE_SENHA), para toda versão publicada
-#   instalar por cima da anterior. O nome da versão vem de livre/package.json
-#   e não pode repetir uma já publicada.
+#   com "publicar" marcado. O nome da versão vem de livre/package.json e não
+#   pode repetir uma já publicada.
+# - Assinatura: com os segredos LIVRE_KEYSTORE_B64 e LIVRE_KEYSTORE_SENHA, toda
+#   versão sai com a mesma chave e instala por cima da anterior. Sem eles (como
+#   hoje, por escolha), sai com uma chave de teste descartável: para atualizar é
+#   preciso desinstalar a versão anterior. Os dados ficam na nuvem.
 name: Livre - gerar APK
 
 on:
@@ -83,11 +85,10 @@ jobs:
           if [ -n "$CHAVE_B64" ]; then
             echo "$CHAVE_B64" | base64 -d > "$RUNNER_TEMP/livre.keystore"
             echo "LIVRE_KEYSTORE=$RUNNER_TEMP/livre.keystore" >> "$GITHUB_ENV"
-          elif [ "$PUBLICAR" = "true" ]; then
-            echo "::error::Sem o segredo LIVRE_KEYSTORE_B64 não dá para publicar: a versão não instalaria por cima da anterior."
-            exit 1
+            echo "ASSINATURA=fixa" >> "$GITHUB_ENV"
           else
-            echo "::warning::Sem o segredo LIVRE_KEYSTORE_B64: gerando .apk de teste."
+            echo "::warning::Sem o segredo LIVRE_KEYSTORE_B64: .apk com chave de teste (para atualizar, desinstale a versão anterior)."
+            echo "ASSINATURA=teste" >> "$GITHUB_ENV"
           fi
 
       - name: Gerar o APK
@@ -116,8 +117,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$ASSINATURA" = "fixa" ]; then
+            NOTAS="Baixe o livre.apk abaixo e abra no celular. Instala por cima da versão anterior, sem perder os dados (eles ficam na sua conta do Ritmo)."
+          else
+            NOTAS="Baixe o livre.apk abaixo. Antes de instalar, desinstale o Livre que está no celular (esta versão tem outra assinatura). Os dados não se perdem: ficam na nuvem, na sua conta do Ritmo; é só entrar de novo."
+          fi
           gh release create "livre-v$LIVRE_NOME_VERSAO" livre.apk \
             --target "${{ github.sha }}" \
             --title "Livre $LIVRE_NOME_VERSAO" \
-            --notes "Baixe o livre.apk abaixo e abra no celular. A partir da 1.7 todas as versões têm a mesma assinatura e instalam por cima da anterior, sem perder os dados (eles ficam na sua conta do Ritmo)." \
+            --notes "$NOTAS" \
             --latest

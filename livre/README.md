@@ -48,8 +48,9 @@ Automação `.github/workflows/livre-apk.yml`:
   que precisa ser novo. No celular, baixe o `livre.apk` e abra.
 
 Assinatura: os segredos do GitHub `LIVRE_KEYSTORE_B64` (a chave em base64) e
-`LIVRE_KEYSTORE_SENHA`. Sem eles a publicação é recusada, porque a versão não
-instalaria por cima da anterior. A chave nunca vai para o repositório; guarde uma
+`LIVRE_KEYSTORE_SENHA`. Sem eles (escolha atual) a versão sai com uma chave de
+teste descartável e, para atualizar, é preciso desinstalar a anterior e entrar de
+novo; os dados ficam na nuvem. A chave nunca vai para o repositório; guarde uma
 cópia do arquivo e da senha fora do GitHub (perder a chave obriga a desinstalar).
 A 1.6 e anteriores foram assinadas com chaves de teste descartáveis: para ir delas
 para a 1.7 é preciso desinstalar uma vez.
