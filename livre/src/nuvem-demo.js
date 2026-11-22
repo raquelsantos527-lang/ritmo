@@ -130,6 +130,11 @@ export function recuperarItens(itens) {
   mudou();
   return Promise.resolve();
 }
+export function adicionarItens(itens) {
+  for (const t of ["gastos", "creditos", "periodos"]) (itens[t] || []).forEach((x) => { dados[t] = { ...(dados[t] || {}), [x.id]: x }; });
+  mudou();
+  return Promise.resolve();
+}
 export function marcarResgate(info) { dados.resgate = { ...info, em: new Date().toISOString() }; mudou(); return Promise.resolve(); }
 export async function sincronizarAgora() { return "ok"; }
 export function aoVoltar() {}

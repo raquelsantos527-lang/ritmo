@@ -200,6 +200,10 @@ export async function procurarNosBackups() {
   const snap = await getDocs(query(col, where("rowId", "==", 10)));
   return snap.docs.map((d) => ({ quando: d.data()?.createdAt || d.id, data: d.data()?.data ?? null }));
 }
+// Acrescenta lançamentos (de um backup importado), sem apagar nada.
+export function adicionarItens(itens) {
+  return gravar(juntarItens(itens));
+}
 // Grava os itens escolhidos (só acrescenta) e marca que o resgate foi feito.
 export function recuperarItens(itens) {
   const parcial = juntarItens(itens);

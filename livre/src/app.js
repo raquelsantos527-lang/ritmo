@@ -6,6 +6,12 @@ import {
   VALES, vale, resumoVale, resumoPeriodo, periodoDe, periodoDoRitmo, sobraDoRitmo,
   gastosEntre, gastosDoMes, listarPeriodos, periodoNaData, periodoSobreposto, diasEntre, itensParaResgatar
 } from "./calculo.js";
+import {
+  atalhosFrequentes, buscarGastos, buscaAtiva, compararPeriodos, periodoAnterior, backupJSON, planilhaCSV, lerBackup
+} from "./funcoes.js";
+import {
+  ehApp, exportarArquivo, lerLembretes, salvarLembretes, pedirPermissaoAvisos, agendarLembretes, aoTocarLembrete, atualizarWidget
+} from "./nativo.js";
 
 const raiz = document.getElementById("app");
 const est = {
@@ -18,7 +24,10 @@ const est = {
   filtro: "",
   valeAberto: "va",
   sinc: { online: true, daNuvem: false, pendente: false, erroLeitura: "", erroGravar: "", cacheNoAparelho: true, ultimaSinc: null },
-  resgate: null, // lançamentos achados nos backups do Ritmo, esperando você decidir
+  resgate: null, // lançamentos achados (backups do Ritmo ou arquivo importado), esperando você decidir
+  busca: { texto: "", min: null, max: null, de: "", ate: "" }, // busca em Gastos
+  filtrosAbertos: false,
+  atalhos: [], // gastos que você repete (tela Hoje)
   erroEntrar: "",
   entrando: false
 };
@@ -75,6 +84,7 @@ nuvem.aoMudarUsuario((u) => {
     desligar.push(nuvem.ouvirLivre((dados, info) => {
       est.livre = normalizarLivre(dados);
       render();
+      efeitosNativos();
       if (info && info.daNuvem) talvezProcurarResgate();
     }));
     desligar.push(nuvem.ouvirSinc((s) => {
@@ -104,8 +114,23 @@ const I = {
   direita: icone('<path d="M9 5l7 7-7 7"/>'),
   mais: icone('<path d="M12 5v14M5 12h14"/>'),
   calendario: icone('<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'),
-  feito: icone('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
+  feito: icone('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  lupa: icone('<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>'),
+  filtro: icone('<path d="M4 6h16M7 12h10M10 18h4"/>'),
+  sobe: icone('<path d="M12 19V5M6 11l6-6 6 6"/>'),
+  desce: icone('<path d="M12 5v14M6 13l6 6 6-6"/>')
 };
+
+// Widget e lembretes acompanham os dados (com uma pequena espera, para não
+// refazer a cada gravação).
+let efeitosTimer = null;
+function efeitosNativos() {
+  clearTimeout(efeitosTimer);
+  efeitosTimer = setTimeout(() => {
+    atualizarWidget(est.livre);
+    agendarLembretes(est.livre).catch((e) => console.warn("Lembretes:", e));
+  }, 1500);
+}
 
 function montarEstrutura() {
   raiz.innerHTML = `
@@ -136,7 +161,7 @@ function render() {
   if (!conteudo) montarEstrutura();
   // Não redesenha embaixo de quem está digitando.
   const foco = document.activeElement;
-  if (foco && foco.matches("input") && document.getElementById("conteudo").contains(foco)) {
+  if (foco && foco.matches("input:not([type=checkbox]):not([type=radio]):not([type=file])") && document.getElementById("conteudo").contains(foco)) {
     renderAdiado = true;
     return;
   }
@@ -197,7 +222,7 @@ async function procurarResgate(manual) {
         ...r.creditos.map((c) => chaveItem("creditos", c.id)),
         ...r.periodos.map((p) => chaveItem("periodos", p.id))
       ]);
-      est.resgate = { ...r, marcados, backups: fontes.length };
+      est.resgate = { ...r, marcados, backups: fontes.length, origem: "ritmo" };
       render();
       if (manual) abrirResgate();
     } else {
@@ -235,15 +260,17 @@ function abrirResgate() {
   document.getElementById("folha-raiz").innerHTML = `<div class="folha-fundo" data-acao="fechar"></div>
     <section class="folha" role="dialog" aria-modal="true" aria-labelledby="folha-titulo">
       <div class="folha-topo">
-        <button type="button" class="link" data-acao="fechar">Depois</button>
-        <strong id="folha-titulo">Recuperar lançamentos</strong>
+        <button type="button" class="link" data-acao="fechar">${r.origem === "backup" ? "Cancelar" : "Depois"}</button>
+        <strong id="folha-titulo">${r.origem === "backup" ? "Importar backup" : "Recuperar lançamentos"}</strong>
         <span></span>
       </div>
-      <p class="ajuste-txt">Encontrei nos backups do Ritmo ${plural(r.total, "lançamento que não está", "lançamentos que não estão")} no Livre. Desmarque o que você já lançou de novo ou tinha excluído de propósito.</p>
+      <p class="ajuste-txt">${r.origem === "backup"
+        ? `O arquivo${r.exportadoEm ? ` de ${new Date(r.exportadoEm).toLocaleDateString("pt-BR")}` : ""} tem ${plural(r.total, "lançamento que não está", "lançamentos que não estão")} no Livre. Só entra o que você deixar marcado; nada do que já está no Livre muda.`
+        : `Encontrei nos backups do Ritmo ${plural(r.total, "lançamento que não está", "lançamentos que não estão")} no Livre. Desmarque o que você já lançou de novo ou tinha excluído de propósito.`}</p>
       <div class="lista">${itens}</div>
       ${r.conflitos.length ? `<p class="nota">${plural(r.conflitos.length, "período ficou", "períodos ficaram")} de fora porque ${r.conflitos.length === 1 ? "encosta" : "encostam"} nas datas de um período que você já tem: ${r.conflitos.map((p) => `${datasPeriodo(p)} (${dinheiro(p.valor)})`).join(", ")}.</p>` : ""}
       <div class="folha-acoes">
-        <button type="button" class="botao contorno" data-acao="resgate-ignorar">Não recuperar</button>
+        <button type="button" class="botao contorno" data-acao="resgate-ignorar">${r.origem === "backup" ? "Cancelar" : "Não recuperar"}</button>
         <button type="button" class="botao primario" data-acao="resgate-ok" id="botao-resgate"></button>
       </div>
     </section>`;
@@ -255,7 +282,7 @@ function atualizarResgate() {
   if (!b || !est.resgate) return;
   const n = est.resgate.marcados.size;
   b.disabled = !n;
-  b.textContent = n ? `Recuperar ${n}` : "Nada marcado";
+  b.textContent = n ? `${est.resgate.origem === "backup" ? "Importar" : "Recuperar"} ${n}` : "Nada marcado";
 }
 function confirmarResgate() {
   const r = est.resgate;
@@ -263,10 +290,11 @@ function confirmarResgate() {
   const escolhidos = (tipo) => r[tipo].filter((x) => r.marcados.has(chaveItem(tipo, x.id)));
   const itens = { gastos: escolhidos("gastos"), creditos: escolhidos("creditos"), periodos: escolhidos("periodos") };
   const n = itens.gastos.length + itens.creditos.length + itens.periodos.length;
-  nuvem.recuperarItens(itens);
+  const doBackup = r.origem === "backup";
+  if (doBackup) nuvem.adicionarItens(itens); else nuvem.recuperarItens(itens);
   est.resgate = null;
   fecharFolha();
-  avisar(`${plural(n, "lançamento recuperado", "lançamentos recuperados")}`);
+  avisar(`${plural(n, doBackup ? "lançamento importado" : "lançamento recuperado", doBackup ? "lançamentos importados" : "lançamentos recuperados")}`);
   render();
 }
 
@@ -378,14 +406,27 @@ function telaHoje(agora) {
     </button>`;
   }).join("")}</div>`;
 
-  const resgate = est.resgate && est.resgate.total
+  const resgate = est.resgate && est.resgate.total && est.resgate.origem === "ritmo"
     ? `<button type="button" class="linha-contas destaque" data-acao="abrir-resgate">
         <span><b>Encontrei ${plural(est.resgate.total, "lançamento", "lançamentos")} nos backups do Ritmo</b><small>Coisas que o Ritmo apagou do Livre. Toque para revisar e recuperar.</small></span>
         <span class="seta-dir">${I.direita}</span>
       </button>` : "";
+  est.atalhos = atalhosFrequentes(est.livre, agora);
+  const atalhos = est.atalhos.length ? `<section class="bloco">
+      <div class="bloco-topo"><h2>Lançar de novo</h2><span>um toque lança hoje</span></div>
+      <div class="atalhos">${est.atalhos.map((a, i) => {
+        const c = categoria(a.categoria);
+        const v = vale(a.pagoCom);
+        return `<button type="button" class="atalho" data-acao="atalho" data-i="${i}" aria-label="Lançar ${esc(a.nota || c.nome)}, ${dinheiro(a.valor)}${v ? ` no ${v.sigla}` : ""}, hoje">
+          <span class="ic">${c.icone}</span>
+          <span class="atalho-txt"><b>${esc(a.nota || c.nome)}</b><small>${v ? `<span class="selo" data-vale="${v.id}">${v.sigla}</span>` : ""}${dinheiro(a.valor)}</small></span>
+        </button>`;
+      }).join("")}</div>
+    </section>` : "";
   return `${resgate}${hero}
     ${r && r.fase === "atual" ? chipRitmo(r) : ""}
     ${cartoesVales}
+    ${atalhos}
     <section class="bloco">
       <div class="bloco-topo"><h2>Gastos de hoje</h2><span>${dinheiro(r ? r.gastoHoje : emDinheiroHoje)}${valeHoje ? ` <em class="mais-vale">+ ${dinheiro(valeHoje)} em vale</em>` : ""}</span></div>
       ${lista}
@@ -399,7 +440,32 @@ function telaHoje(agora) {
 }
 
 function telaGastos(agora) {
-  const todos = gastosDoMes(est.livre, est.mes);
+  const b = est.busca;
+  const extras = b.min != null || b.max != null || b.de || b.ate;
+  const valorCampo = (v) => (v == null ? "" : semValorR$(v));
+  return `<div class="busca">
+      <label class="campo-busca">${I.lupa}<input id="busca-texto" type="search" enterkeyhint="search" placeholder="Buscar em todos os gastos" aria-label="Buscar gastos" autocomplete="off" value="${esc(b.texto)}"></label>
+      <button type="button" class="seta${extras ? " ativo" : ""}" data-acao="filtros" aria-expanded="${est.filtrosAbertos}" aria-label="Filtrar por valor e datas">${I.filtro}</button>
+    </div>
+    ${est.filtrosAbertos ? `<div class="painel-filtros">
+      <div class="datas-periodo">
+        <label class="campo" for="busca-min"><span>Valor de</span><span class="campo-dinheiro"><i>R$</i><input id="busca-min" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${esc(valorCampo(b.min))}"></span></label>
+        <label class="campo" for="busca-max"><span>Até</span><span class="campo-dinheiro"><i>R$</i><input id="busca-max" inputmode="decimal" autocomplete="off" placeholder="sem limite" value="${esc(valorCampo(b.max))}"></span></label>
+      </div>
+      <div class="datas-periodo">
+        <label class="campo" for="busca-de"><span>De</span><input id="busca-de" class="campo-data" type="date" value="${esc(b.de)}"></label>
+        <label class="campo" for="busca-ate"><span>Até</span><input id="busca-ate" class="campo-data" type="date" value="${esc(b.ate)}"></label>
+      </div>
+      <button type="button" class="link" data-acao="limpar-busca">Limpar busca e filtros</button>
+    </div>` : ""}
+    <div id="mes-gastos">${buscaAtiva(b) ? "" : seletorMes()}</div>
+    <div id="lista-gastos" class="bloco">${listaGastos(agora)}</div>`;
+}
+// Só a lista (com filtros e total): é redesenhada a cada letra da busca, sem
+// mexer no campo em que você está digitando.
+function listaGastos(agora) {
+  const buscando = buscaAtiva(est.busca);
+  const todos = buscando ? buscarGastos(est.livre, est.busca) : gastosDoMes(est.livre, est.mes);
   const presentes = CATEGORIAS.filter((c) => todos.some((g) => g.categoria === c.id));
   const formas = VALES.filter((v) => todos.some((g) => g.pagoCom === v.id));
   const filtroValido = !est.filtro || presentes.some((c) => c.id === est.filtro) || formas.some((v) => v.id === est.filtro);
@@ -413,22 +479,32 @@ function telaGastos(agora) {
   const dias = new Map();
   lista.forEach((g) => { if (!dias.has(g.dia)) dias.set(g.dia, []); dias.get(g.dia).push(g); });
   const total = lista.reduce((n, g) => n + g.valor, 0);
+  const ano = String(agora.getFullYear());
   const grupos = [...dias.entries()].map(([dia, gs]) => {
     const soma = gs.reduce((n, g) => n + g.valor, 0);
     // Dia acima do "por dia" do período em que ele cai (só o que foi pago com dinheiro).
     const p = periodoNaData(est.livre, dia);
     const porDia = p ? p.valor / diasEntre(p.inicio, p.fim) : 0;
     const emDinheiro = gs.filter((g) => g.pagoCom === "livre" && !g.ajuste).reduce((n, g) => n + g.valor, 0);
-    const acima = !est.filtro && porDia > 0 && emDinheiro > porDia;
+    const acima = !est.filtro && !buscando && porDia > 0 && emDinheiro > porDia;
+    const rotulo = rotuloDia(dia, agora) + (buscando && !dia.startsWith(ano) ? ` de ${dia.slice(0, 4)}` : "");
     return `<section class="dia">
-      <div class="dia-topo"><h3>${rotuloDia(dia, agora)}</h3><span${acima ? ' class="acima" title="Acima do valor por dia do período"' : ""}>${dinheiro(soma)}</span></div>
+      <div class="dia-topo"><h3>${rotulo}</h3><span${acima ? ' class="acima" title="Acima do valor por dia do período"' : ""}>${dinheiro(soma)}</span></div>
       <div class="lista">${gs.map((g) => itemGasto(g, agora)).join("")}</div>
     </section>`;
   }).join("");
-  return `${seletorMes()}
-    ${chips}
-    <p class="total-linha">${plural(lista.length, "gasto", "gastos")} · <strong>${dinheiro(total)}</strong></p>
-    ${grupos || `<p class="vazio">Nenhum gasto em ${rotuloMes(est.mes)}.</p>`}`;
+  const onde = buscando ? (est.busca.de || est.busca.ate ? " no intervalo escolhido" : " em todos os meses") : "";
+  return `${chips}
+    <p class="total-linha">${plural(lista.length, buscando ? "resultado" : "gasto", buscando ? "resultados" : "gastos")}${onde} · <strong>${dinheiro(total)}</strong></p>
+    ${grupos || `<p class="vazio">${buscando ? "Nenhum gasto encontrado. Tente outra palavra ou limpe os filtros." : `Nenhum gasto em ${rotuloMes(est.mes)}.`}</p>`}`;
+}
+function atualizarListaGastos() {
+  const lista = document.getElementById("lista-gastos");
+  if (!lista) return;
+  const agora = new Date();
+  lista.innerHTML = listaGastos(agora);
+  document.getElementById("mes-gastos").innerHTML = buscaAtiva(est.busca) ? "" : seletorMes();
+  document.querySelector("[data-acao='filtros']")?.classList.toggle("ativo", est.busca.min != null || est.busca.max != null || Boolean(est.busca.de || est.busca.ate));
 }
 
 function graficoDias(r) {
@@ -524,6 +600,24 @@ function telaResumo(agora) {
   }
   const r = resumoPeriodo({ livre: est.livre, periodo: p, agora });
   const parte = r.orcamento > 0 ? Math.min(1, r.gasto / r.orcamento) : 0;
+  // Comparação com o período anterior, pela média por dia.
+  const ant = periodoAnterior(est.livre, p);
+  const comparado = ant ? compararPeriodos(r, resumoPeriodo({ livre: est.livre, periodo: ant, agora })) : null;
+  // Sem gastos no período anterior não há o que comparar.
+  const cmp = comparado && comparado.mediaDiaAnterior > 0 ? comparado : null;
+  let comparacao = "";
+  if (cmp) {
+    const v = cmp.variacao;
+    const tom = v == null ? "" : v > 0.05 ? "ruim" : v < -0.05 ? "bom" : "";
+    const frase = Math.abs(v) < 0.005 ? "igual à do período anterior"
+      : `${Math.round(Math.abs(v) * 100)}% ${v > 0 ? "maior" : "menor"} que no período anterior`;
+    comparacao = `<p class="comparacao" data-tom="${tom}">${v > 0.005 ? I.sobe : v < -0.005 ? I.desce : ""}<span>Média por dia ${frase} <small>(${datasPeriodo(ant)}: ${dinheiro(cmp.mediaDiaAnterior)} por dia)</small></span></p>`;
+  }
+  const difCat = (id) => {
+    const d = cmp?.porCategoria[id];
+    if (!d || Math.abs(d.diferenca) < 0.01) return "";
+    return ` · <span class="dif" data-tom="${d.diferenca > 0 ? "ruim" : "bom"}">${d.diferenca > 0 ? "+" : "−"}${dinheiro(Math.abs(d.diferenca))}/dia que no anterior</span>`;
+  };
   const cats = r.porCategoria.map((c) => {
     const k = categoria(c.id);
     return `<li class="cat-linha">
@@ -531,7 +625,7 @@ function telaResumo(agora) {
       <span class="cat-info">
         <span class="cat-nome"><b>${k.nome}</b><span>${dinheiro(c.total)}</span></span>
         <span class="cat-barra" data-cat="${k.id}"><span style="width:${(c.parte * 100).toFixed(1)}%"></span></span>
-        <small>${plural(c.qtd, "gasto", "gastos")} · ${Math.round(c.parte * 100)}%</small>
+        <small>${plural(c.qtd, "gasto", "gastos")} · ${Math.round(c.parte * 100)}%${difCat(c.id)}</small>
       </span>
     </li>`;
   }).join("");
@@ -550,6 +644,7 @@ function telaResumo(agora) {
       <div><dt>${r.fase === "atual" ? `Projeção até ${ddmm(p.fim)}` : "Planejado por dia"}</dt><dd${projecaoAcima ? ' class="ruim"' : ""}>${r.fase === "atual" ? dinheiroCurto(r.projecao) : dinheiro(r.porDiaPlanejado)}</dd></div>
       <div><dt>Maior gasto</dt><dd>${r.maior ? dinheiro(r.maior.valor) : "—"}</dd>${r.maior ? `<small>${esc(r.maior.nota || categoria(r.maior.categoria).nome)}</small>` : ""}</div>
     </dl>
+    ${comparacao}
     <section class="bloco">
       <div class="bloco-topo"><h2>Dia a dia</h2><span class="legenda"><i class="lg-acima"></i>acima do valor por dia</span></div>
       ${graficoDias(r)}
@@ -648,11 +743,31 @@ function telaPeriodos(agora) {
     ? `${sincronia}<button type="button" class="botao contorno" data-acao="restaurar">Restaurar dados de exemplo</button>`
     : `${sincronia}<p class="conta-email">Conectado como <b>${esc(est.usuario?.email)}</b></p>
        <button type="button" class="botao contorno" data-acao="sair">Sair da conta</button>`;
+  const l = lerLembretes();
+  const lembretes = `<section class="bloco cartao">
+      <div class="bloco-topo"><h2>Lembretes</h2></div>
+      ${ehApp() ? "" : '<p class="nota">Os lembretes funcionam no app instalado no celular.</p>'}
+      <label class="interruptor"><span><b>Lembrar de lançar</b><small>Só nos dias em que você ainda não lançou nada</small></span><input type="checkbox" role="switch" data-acao="lembrete" data-tipo="diario"${l.diario ? " checked" : ""}></label>
+      ${l.diario ? `<label class="campo" for="lembrete-hora"><span>Horário</span><input id="lembrete-hora" class="campo-data" type="time" value="${esc(l.hora)}"></label>` : ""}
+      <label class="interruptor"><span><b>Dia da recarga do VA e VR</b><small>No último dia útil do mês, às 9h</small></span><input type="checkbox" role="switch" data-acao="lembrete" data-tipo="recarga"${l.recarga ? " checked" : ""}></label>
+    </section>`;
+  let ultimoBackup = "";
+  try { ultimoBackup = localStorage.getItem("livre-ultimo-backup") || ""; } catch {}
+  const dadosCartao = `<section class="bloco cartao">
+      <div class="bloco-topo"><h2>Seus dados</h2></div>
+      <p class="nota">O backup diário do Ritmo não inclui o Livre. Exporte de vez em quando e guarde no Drive. ${ultimoBackup ? `Último backup: ${new Date(ultimoBackup).toLocaleDateString("pt-BR")}.` : "Você ainda não exportou nenhum."}</p>
+      <button type="button" class="botao contorno" data-acao="exportar-json">Exportar backup</button>
+      <button type="button" class="botao contorno" data-acao="exportar-csv">Exportar planilha (CSV)</button>
+      <button type="button" class="botao contorno" data-acao="importar">Importar backup</button>
+      <input type="file" id="importar-arquivo" accept="application/json,.json,text/plain" hidden>
+    </section>`;
   return `${vazio}
     ${atual}
     <button type="button" class="botao primario largo" data-acao="novo-periodo">+ Novo período</button>
     ${linhas}
     ${referencia}
+    ${lembretes}
+    ${dadosCartao}
     <section class="bloco conta">${conta}</section>`;
 }
 
@@ -979,14 +1094,18 @@ function salvarFolha() {
 }
 
 let avisoTimer = null;
-function avisar(texto, duracao = 2200) {
+let desfazerAcao = null;
+// Aviso que some sozinho. Com `desfazer`, ganha o botão "Desfazer" por 6 s.
+function avisar(texto, duracao = 2200, desfazer = null) {
   if (!texto) return;
   let el = document.getElementById("aviso");
   if (!el) { el = document.createElement("div"); el.id = "aviso"; el.className = "aviso-flutuante"; el.setAttribute("role", "status"); document.body.appendChild(el); }
-  el.textContent = texto;
+  desfazerAcao = desfazer;
+  el.classList.toggle("com-acao", Boolean(desfazer));
+  el.innerHTML = `<span>${esc(texto)}</span>${desfazer ? '<button type="button" class="aviso-acao" data-acao="desfazer">Desfazer</button>' : ""}`;
   el.classList.add("visivel");
   clearTimeout(avisoTimer);
-  avisoTimer = setTimeout(() => el.classList.remove("visivel"), duracao);
+  avisoTimer = setTimeout(() => { el.classList.remove("visivel"); desfazerAcao = null; }, desfazer ? Math.max(duracao, 6000) : duracao);
 }
 
 // ---------------- Toques ----------------
@@ -1002,6 +1121,27 @@ document.addEventListener("click", (e) => {
     window.scrollTo({ top: 0 });
   }
   else if (acao === "ajustar") abrirAjuste();
+  else if (acao === "desfazer") {
+    const f = desfazerAcao;
+    desfazerAcao = null;
+    document.getElementById("aviso")?.classList.remove("visivel");
+    if (f) { f(); avisar("Desfeito"); render(); }
+  }
+  else if (acao === "atalho") {
+    const a = est.atalhos[Number(alvo.dataset.i)];
+    if (!a) return;
+    const agora = new Date();
+    const gasto = { id: novoId(), valor: a.valor, categoria: a.categoria, nota: a.nota, dia: isoDia(agora), pagoCom: a.pagoCom, criadoEm: agora.toISOString() };
+    nuvem.salvarGasto(gasto);
+    const v = vale(a.pagoCom);
+    avisar(`Lançado hoje: ${a.nota || categoria(a.categoria).nome} ${dinheiro(a.valor)}${v ? ` (${v.sigla})` : ""}`, 6000, () => nuvem.apagarGasto(gasto.id));
+    render();
+  }
+  else if (acao === "filtros") { est.filtrosAbertos = !est.filtrosAbertos; render(); }
+  else if (acao === "limpar-busca") { est.busca = { texto: "", min: null, max: null, de: "", ate: "" }; est.filtrosAbertos = false; render(); }
+  else if (acao === "exportar-json" || acao === "exportar-csv") exportar(acao === "exportar-json" ? "json" : "csv");
+  else if (acao === "importar") document.getElementById("importar-arquivo")?.click();
+  else if (acao === "lembrete") alternarLembrete(alvo);
   else if (acao === "sincronizar") sincronizarAgora();
   else if (acao === "abrir-resgate") abrirResgate();
   else if (acao === "procurar-backups") procurarResgate(true);
@@ -1011,6 +1151,7 @@ document.addEventListener("click", (e) => {
     atualizarResgate();
   }
   else if (acao === "resgate-ok") confirmarResgate();
+  else if (acao === "resgate-ignorar" && est.resgate?.origem === "backup") { est.resgate = null; fecharFolha(); }
   else if (acao === "resgate-ignorar") {
     nuvem.marcarResgate({ ignorado: true, encontrados: est.resgate?.total || 0 });
     est.resgate = null;
@@ -1050,27 +1191,99 @@ document.addEventListener("click", (e) => {
     if (folha.tipo !== "periodo" && !folha.confirmarApagar) { folha.confirmarApagar = true; atualizarFolha(); return; }
     if (folha.tipo === "periodo") {
       if (!folha.confirmarApagar) { folha.confirmarApagar = true; atualizarFormPeriodo(); return; }
+      const copia = est.livre.periodos[folha.id];
       nuvem.apagarPeriodo(folha.id);
       fecharFolha();
-      avisar("Período excluído");
+      avisar("Período excluído", 6000, copia ? () => nuvem.salvarPeriodo(copia) : null);
       render();
       return;
     }
     const credito = folha.tipo === "credito";
+    const copia = credito ? est.livre.creditos[folha.id] : est.livre.gastos[folha.id];
     if (credito) nuvem.apagarCredito(folha.id); else nuvem.apagarGasto(folha.id);
     fecharFolha();
-    avisar(credito ? "Crédito excluído" : "Gasto excluído");
+    avisar(credito ? "Crédito excluído" : "Gasto excluído", 6000, copia ? () => (credito ? nuvem.salvarCredito(copia) : nuvem.salvarGasto(copia)) : null);
     render();
   }
   else if (acao === "sair") nuvem.sair();
   else if (acao === "restaurar") { nuvem.restaurarExemplo?.(); avisar("Exemplo restaurado"); }
 });
 
+// Busca em Gastos: filtra a cada letra.
+const CAMPOS_BUSCA = { "busca-texto": "texto", "busca-min": "min", "busca-max": "max", "busca-de": "de", "busca-ate": "ate" };
+document.addEventListener("input", (e) => {
+  const campo = CAMPOS_BUSCA[e.target.id];
+  if (!campo) return;
+  const v = e.target.value;
+  est.busca[campo] = campo === "min" || campo === "max" ? (lerDinheiro(v) || null) : campo === "texto" ? v : (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+  atualizarListaGastos();
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id === "lembrete-hora" && /^\d{2}:\d{2}$/.test(e.target.value)) {
+    const prefs = { ...lerLembretes(), hora: e.target.value };
+    salvarLembretes(prefs);
+    agendarLembretes(est.livre, prefs).catch(() => {});
+    avisar(`Lembrete às ${e.target.value}`);
+  }
+  if (e.target.id === "importar-arquivo" && e.target.files?.[0]) importar(e.target.files[0]).finally(() => { e.target.value = ""; });
+});
+
+// ---------------- Backup ----------------
+async function exportar(tipo) {
+  const dia = isoDia(new Date());
+  try {
+    const r = tipo === "json"
+      ? await exportarArquivo(`livre-backup-${dia}.json`, backupJSON(est.livre), "application/json")
+      : await exportarArquivo(`livre-gastos-${dia}.csv`, planilhaCSV(est.livre), "text/csv");
+    if (r !== "cancelado" && tipo === "json") { try { localStorage.setItem("livre-ultimo-backup", new Date().toISOString()); } catch {} render(); }
+    if (r === "baixado") avisar("Arquivo baixado");
+  } catch (e) {
+    console.error("Exportar:", e);
+    avisar("Não consegui gerar o arquivo. Tente de novo.", 4000);
+  }
+}
+async function importar(arquivo) {
+  try {
+    const b = lerBackup(await arquivo.text());
+    const r = itensParaResgatar(est.livre, [{ quando: b.exportadoEm, data: b.dados }]);
+    if (!r.total) return avisar("Tudo o que está nesse backup já está no Livre.", 4000);
+    est.resgate = {
+      ...r, origem: "backup", exportadoEm: b.exportadoEm,
+      marcados: new Set([...r.gastos.map((g) => chaveItem("gastos", g.id)), ...r.creditos.map((c) => chaveItem("creditos", c.id)), ...r.periodos.map((p) => chaveItem("periodos", p.id))])
+    };
+    abrirResgate();
+  } catch (e) {
+    avisar(e.message || "Não consegui ler esse arquivo.", 5000);
+  }
+}
+
+// ---------------- Lembretes ----------------
+async function alternarLembrete(caixa) {
+  const prefs = lerLembretes();
+  const ligar = caixa.checked;
+  if (ligar && ehApp() && !(await pedirPermissaoAvisos())) {
+    caixa.checked = false;
+    return avisar("Sem permissão de notificações. Ative em Configurações > Apps > Livre > Notificações.", 6000);
+  }
+  prefs[caixa.dataset.tipo] = ligar;
+  salvarLembretes(prefs);
+  agendarLembretes(est.livre, prefs).catch((e) => console.warn("Lembretes:", e));
+  if (!ehApp() && ligar) avisar("Guardado. Os avisos aparecem no app instalado.", 4000);
+  else avisar(ligar ? "Lembrete ligado" : "Lembrete desligado");
+  render();
+}
+// Tocar no aviso: o diário abre "Novo gasto"; o da recarga abre VA e VR.
+aoTocarLembrete((tipo) => {
+  if (!est.usuario) return;
+  if (tipo === "recarga") { est.aba = "vales"; render(); }
+  else if (tipo === "diario") { est.aba = "hoje"; render(); abrirFolha("gasto", null, {}); }
+});
+
 document.addEventListener("focusout", () => { if (renderAdiado) setTimeout(render, 0); });
 document.addEventListener("keydown", (e) => {
   if (!folha) return;
   if (e.key === "Escape") return fecharFolha();
-  if (e.target.matches("input")) { if (e.key === "Enter") salvarFolha(); return; }
+  if (e.target.matches("input")) { if (e.key === "Enter" && folha.tipo !== "resgate") salvarFolha(); return; }
   if (folha.tipo === "periodo" || folha.tipo === "resgate") return;
   if (/^\d$/.test(e.key)) { folha.digitos = aplicarTecla(folha.digitos, e.key); atualizarFolha(); }
   else if (e.key === "Backspace") { folha.digitos = aplicarTecla(folha.digitos, "apagar"); atualizarFolha(); }
@@ -1086,7 +1299,7 @@ if (globalThis.Capacitor?.isNativePlatform?.()) {
       else App.exitApp();
     });
     // Ao voltar para o app num dia novo, o "hoje" muda.
-    App.addListener("resume", () => { nuvem.aoVoltar?.(); render(); });
+    App.addListener("resume", () => { nuvem.aoVoltar?.(); render(); efeitosNativos(); });
   });
 }
 // Vira o dia com o app aberto.

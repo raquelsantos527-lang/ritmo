@@ -4,4 +4,6 @@
     <string name="title_activity_main">Livre</string>
     <string name="package_name">app.meuritmo.livre</string>
     <string name="custom_url_scheme">app.meuritmo.livre</string>
+    <string name="widget_nome">Livre: pode gastar hoje</string>
+    <string name="widget_descricao">Quanto ainda dá para gastar hoje no seu período</string>
 </resources>
