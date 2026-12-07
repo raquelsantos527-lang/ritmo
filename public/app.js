@@ -7925,6 +7925,66 @@ function mixRequeue(sched = studiesState.schedule, { keepToday = false } = {}) {
   saveStudies();
   return moved;
 }
+// ---- Reformular a partir de amanhã ----
+// Hoje fica como está. Do que já foi registrado nada se perde (temas feitos e
+// começados ficam; o que falta deles entra no primeiro dia). Tema que ficou
+// para trás sem começar volta para a fila, que é refeita de amanhã em diante
+// na ordem de probabilidade. As revisões vencidas não caem todas no mesmo dia:
+// no máximo `perDay` por dia, as de matéria com menos acerto primeiro, depois
+// as mais antigas; num mesmo tema só a mais antiga ganha data e as outras
+// vêm depois, com o mesmo espaço entre elas.
+const FLOW_REVIEWS_PER_DAY = 3;
+function flowSpreadLateReviews(sched, perDay = FLOW_REVIEWS_PER_DAY) {
+  const iso = today();
+  const entries = studiesState.reviewTopics.map((topic) => {
+    const late = topic.reviews.filter((r) => !r.done && r.dueDate && r.dueDate <= iso);
+    return late.length ? { topic, late, lv: studySubjectLevel(topic.subject) } : null;
+  }).filter(Boolean);
+  entries.sort((a, b) => {
+    const wa = a.lv.level === "weak" ? 0 : 1, wb = b.lv.level === "weak" ? 0 : 1;
+    if (wa !== wb) return wa - wb;
+    if (wa === 0 && a.lv.pct !== b.lv.pct) return a.lv.pct - b.lv.pct;
+    return a.late[0].dueDate.localeCompare(b.late[0].dueDate);
+  });
+  const free = [];
+  for (let n = 1; free.length < Math.ceil(entries.length / perDay) + 1 && n < 120; n++) {
+    const d = addDaysIso(iso, n);
+    if (!schedulePaused(d, sched)) free.push(d);
+  }
+  let last = "";
+  entries.forEach(({ topic, late }, i) => {
+    const day = free[Math.floor(i / perDay)];
+    const first = late[0];
+    first.dueDate = day;
+    last = day;
+    topic.reviews.forEach((r, k) => {
+      if (k <= topic.reviews.indexOf(first) || r.done) return;
+      const gap = Math.max(1, Number(r.dayOffset) - Number(first.dayOffset) || 1);
+      const want = addDaysIso(day, gap);
+      if (!r.dueDate || r.dueDate < want) r.dueDate = want;
+    });
+  });
+  return { topics: entries.length, reviews: entries.reduce((n, e) => n + e.late.length, 0), last };
+}
+function flowRestartTomorrow() {
+  const sched = studiesState.schedule;
+  const iso = today();
+  const tomorrow = addDaysIso(iso, 1);
+  // Temas sem começar com data passada voltam para a fila (antes ficavam todos no primeiro dia).
+  const late = mixContentTasks(sched).filter((t) => !t.done && !flowStarted(t) && t.date && t.date < iso);
+  late.forEach((t) => { t.date = tomorrow; STUDY_STAGE_KEYS.forEach((k) => (t.stages[k] || []).forEach((i) => { if (!i.done) i.date = tomorrow; })); });
+  sched.hold = iso;
+  delete sched.carry;
+  const queued = mixRequeue(sched, { keepToday: true });
+  const reviews = flowSpreadLateReviews(sched);
+  mixScheduleTasks(sched).filter((t) => !t.done && t.date && t.date < iso && scheduleIsSkill({ subject: studiesSubjectName(t.subject) })).forEach((t) => {
+    const next = studyPlanDays(tomorrow, addDaysIso(tomorrow, 6), [SCHEDULE_SKILL_WEEKDAY[studiesSubjectName(t.subject)]])[0];
+    if (next) t.date = next;
+  });
+  saveStudies();
+  return { late: late.length, queued, reviews };
+}
+
 // Excluir uma prova: o tema que também cai em outra passa para ela; o que só
 // era dela sai (pendente). Os dias que ficaram livres são usados pela fila.
 function mixRemoveTrack(planId) {
@@ -8422,8 +8482,13 @@ function scheduleSkillBlock(track, iso, subject, text) {
 function scheduleReviewBlock(track, iso) {
   const due = reviewEntries((r) => !r.done && r.dueDate <= iso).length;
   const list = scheduleTrackTasks(track).filter((t) => t.date < iso && !scheduleIsSkill({ subject: studiesSubjectName(t.subject) }));
-  const prev = list[list.length - 1];
-  const reviews = due ? plural(due, "revisão para hoje", "revisões para hoje") : "sem revisão vencida";
+  // Matéria com acerto baixo ganha o bloco: a mais fraca primeiro e, nos dias
+  // seguintes, as outras fracas em rodízio.
+  const weak = studyWeakSubjects().filter((s) => list.some((t) => studiesSubjectName(t.subject) === s.name));
+  const focus = weak.length ? weak[Math.round(dateOfIsoSafe(iso) / 86400000) % weak.length] : null;
+  const focusTask = focus ? list.filter((t) => studiesSubjectName(t.subject) === focus.name).pop() : null;
+  const prev = focusTask || list[list.length - 1];
+  const reviews = (due ? plural(due, "revisão para hoje", "revisões para hoje") : "sem revisão vencida") + (focus ? ` · ${focus.name} com ${focus.pct}% de acerto` : "");
   return prev
     ? scheduleBlock(track, "review", "Questões e revisões: " + prev.title, reviews, prev)
     : scheduleBlock(track, "review", "Revisões do dia", reviews);
@@ -8846,6 +8911,7 @@ function renderStudySchedule() {
     <section class="hj-card">${scheduleView === "week" ? scheduleWeekHtml(iso) : scheduleView === "list" ? scheduleListHtml() : scheduleView === "phases" ? schedulePhasesHtml() : scheduleView === "edit" ? scheduleEditHtml() : scheduleDayHtml(iso)}</section>
     <div class="cr-actions">
       ${behind ? `<button type="button" class="hj-btn primary" data-cr-replan>Replanejar ${plural(behind, "tema atrasado", "temas atrasados")}</button>` : ""}
+      ${isMixSchedule() ? `<button type="button" class="hj-btn${behind ? "" : " primary"}" data-cr-restart>Reformular a partir de amanhã</button>` : ""}
       <button type="button" class="exam-link" data-cr-edital>Ver os editais</button>
       <button type="button" class="exam-link" data-cr-remove>Desfazer cronograma</button>
     </div>${isMixSchedule() ? "" : mixIntroHtml(true)}`;
@@ -9116,6 +9182,12 @@ function initStudySchedule() {
         alert(error.message);
       }
       return;
+    }
+    if (d.crRestart !== undefined) {
+      if (!confirm("Reformular o cronograma a partir de amanhã? Hoje fica como está, o que você já registrou continua, os temas atrasados voltam para a fila e as revisões vencidas se espalham (até 3 por dia).")) return;
+      const r = flowRestartTomorrow();
+      scheduleRerender();
+      return showToast(`Cronograma refeito a partir de amanhã: ${plural(r.queued + r.late, "tema reorganizado", "temas reorganizados")}${r.reviews.reviews ? `, ${plural(r.reviews.reviews, "revisão vencida espalhada", "revisões vencidas espalhadas")} até ${formatShortDateBR(r.reviews.last)}` : ""}.`);
     }
     if (d.crView) { scheduleView = d.crView; return renderStudySchedule(); }
     if (d.crPin !== undefined) {
@@ -9625,7 +9697,7 @@ function renderSubjectsPanel() {
       <td>${bar}<small class="subj-counts">${st.counts.map((c, i) => c ? `${c} ${SUBJECT_COLUMNS[i][1].toLowerCase()}` : "").filter(Boolean).join(" · ") || "nenhum assunto"}</small></td>
       <td class="num">${st.total}</td>
       <td>${grades}</td>
-      <td class="num">${st.accuracy.total ? `<span class="study-acc-chip ${studyAccuracyClass(st.accuracy.pct)}">${st.accuracy.pct}%</span> <small class="subj-counts">${st.accuracy.total} questões</small>` : "—"}</td>
+      <td class="num">${st.accuracy.total ? `<span class="study-acc-chip ${studyAccuracyClass(st.accuracy.pct)}">${st.accuracy.pct}%</span> <small class="subj-counts">${st.accuracy.total} questões${studySubjectLevel(g.name).level === "weak" ? " · revisa mais cedo" : studySubjectLevel(g.name).level === "strong" ? " · revisa mais espaçado" : ""}</small>` : "—"}</td>
       <td class="num">${st.juris || "—"}</td>
       <td><span class="subj-status ${st.status[0]}">${escapeHtml(st.status[1])}</span></td>
     </tr>`;
@@ -9847,6 +9919,30 @@ function studyAccuracy(tasks) {
 function studyAccuracyClass(pct) {
   return pct == null ? "" : pct >= 80 ? "good" : pct >= 65 ? "mid" : "low";
 }
+// Acerto da matéria inteira (todas as questões dos assuntos dela). Só vale com
+// questões suficientes: matéria fraca (< 65%) revisa mais cedo e ganha foco no
+// Cronograma; matéria forte (>= 85%) espaça mais as revisões.
+const SUBJECT_ACC_MIN = 10;
+const SUBJECT_ACC_WEAK = 65;
+const SUBJECT_ACC_STRONG = 85;
+function studySubjectLevel(name) {
+  const key = normalizeSearchText(name || "");
+  const acc = studyAccuracy(studiesState.tasks.filter((t) => normalizeSearchText(studiesSubjectName(t.subject)) === key));
+  const level = acc.total < SUBJECT_ACC_MIN ? "" : acc.pct < SUBJECT_ACC_WEAK ? "weak" : acc.pct >= SUBJECT_ACC_STRONG ? "strong" : "mid";
+  return { level, pct: acc.pct, total: acc.total };
+}
+// Matérias fracas, da pior para a melhor.
+function studyWeakSubjects() {
+  const names = [...new Set(studiesState.tasks.map((t) => studiesSubjectName(t.subject)).filter(Boolean))];
+  return names.map((name) => ({ name, ...studySubjectLevel(name) })).filter((s) => s.level === "weak").sort((a, b) => a.pct - b.pct);
+}
+function studySubjectHint(name) {
+  const s = studySubjectLevel(name);
+  if (s.level === "weak") return `${name}: ${s.pct}% de acerto em ${s.total} questões. Matéria fraca: as revisões vêm mais cedo.`;
+  if (s.level === "strong") return `${name}: ${s.pct}% de acerto em ${s.total} questões. Matéria forte: as revisões vão mais espaçadas.`;
+  return "";
+}
+
 function studyAccuracyChip(task) {
   const acc = studyAccuracy([task]);
   if (!acc.total) return "";
@@ -10018,7 +10114,8 @@ function showCompleteReviewTopic(topic, stageIndex) {
     const prev = topic.reviews.slice(0, stageIndex).filter((r) => r.done && r.grade).map((r) => r.stage + " " + ({ bem: "bem", medio: "mais ou menos", mal: "fui mal" })[r.grade]);
     recapEl.innerHTML = studyTrailHtml(studyTrail(task || null, topic)) +
       (recap ? "<div class='review-recap'><b>O que você fez nas etapas</b><span>" + escapeHtml(recap).replace(/\n/g, "</span><span>") + "</span></div>" : "") +
-      (prev.length ? "<small class='review-recap-prev'>Antes: " + escapeHtml(prev.join(" · ")) + "</small>" : "");
+      (prev.length ? "<small class='review-recap-prev'>Antes: " + escapeHtml(prev.join(" · ")) + "</small>" : "") +
+      (studySubjectHint(topic.subject) ? "<small class='review-recap-prev'>🎯 " + escapeHtml(studySubjectHint(topic.subject)) + "</small>" : "");
   }
 }
 
@@ -10145,7 +10242,7 @@ function submitCompleteReview(event) {
   studyRerender();
   const parts = [pct != null ? `Revisão concluída: ${pct}% de acerto.` : "Revisão concluída!"];
   if (wentBad) parts.push(`"Refazer questões" entrou na Solidificação para ${formatDate(wentBad.date)}.`);
-  if (paced) parts.push(`A ${paced.review.stage} ${paced.sooner ? "veio para" : "foi para"} ${formatDate(paced.review.dueDate)}${paced.sooner ? ", para reforçar" : ", porque você foi bem"}.`);
+  if (paced) parts.push(`A ${paced.review.stage} ${paced.sooner ? "veio para" : "foi para"} ${formatDate(paced.review.dueDate)}${paced.bySubject ? `, porque ${paced.subject.pct}% de acerto na matéria ainda pede reforço` : paced.sooner ? ", para reforçar" : ", porque você foi bem"}.`);
   else if (wentBad && !low) parts.push("As próximas revisões andaram 2 dias.");
   if (moved) parts.push(`As outras atrasadas foram reprogramadas: a ${moved.stage} ficou para ${formatDate(moved.dueDate)}.`);
   showToast(parts.length > 1 ? parts.join(" ") : parts[0] + " 🎉");
@@ -10304,6 +10401,11 @@ function sendStudyTaskToReview(task, studyDate = today()) {
     notes: task.kind === "juris" ? "" : studyStagesRecap(task).slice(0, 1500),
     createdAt: new Date().toISOString()
   };
+  // Matéria fraca começa revisando mais cedo; forte, mais espaçado (o nome R7,
+  // R15... não muda, só a data).
+  const subj = studySubjectLevel(topic.subject);
+  const factor = subj.level === "weak" ? 0.75 : subj.level === "strong" ? 1.25 : 1;
+  if (factor !== 1) topic.reviews.forEach((r) => { r.dueDate = addDaysIso(studyDate, Math.max(2, Math.round(r.dayOffset * factor))); });
   studiesState.reviewTopics.unshift(topic);
   task.reviewTopicId = topic.id;
   return topic;
@@ -10464,14 +10566,19 @@ function studyReviewPace(topic, review, pct, { minDays = 1, grade = "" } = {}) {
   const gap = Math.max(1, Number(next.dayOffset) - Number(review.dayOffset) || days(review.dueDate, next.dueDate));
   const now = today();
   let target = "";
+  // A matéria pesa junto: fraca (acerto geral baixo) não espaça e, na faixa do
+  // meio, também antecipa (3/4 do intervalo); forte espaça um pouco mais.
+  const subj = studySubjectLevel(topic.subject);
+  let bySubject = false;
   if (pct < REVIEW_PACE_LOW) target = addDaysIso(now, Math.max(minDays, Math.ceil(gap / 2)));
-  else if (pct >= REVIEW_PACE_HIGH && grade !== "mal") target = addDaysIso(now, Math.round(gap * 1.5));
+  else if (pct >= REVIEW_PACE_HIGH && grade !== "mal" && subj.level !== "weak") target = addDaysIso(now, Math.round(gap * (subj.level === "strong" ? 1.7 : 1.5)));
+  else if (subj.level === "weak" && pct < REVIEW_PACE_HIGH) { target = addDaysIso(now, Math.max(minDays, Math.ceil(gap * 0.75))); bySubject = true; }
   if (!target) return null;
-  const sooner = pct < REVIEW_PACE_LOW;
+  const sooner = pct < REVIEW_PACE_LOW || bySubject;
   if (sooner ? target >= next.dueDate : target <= next.dueDate) return null;
   const delta = days(next.dueDate, target);
   topic.reviews.forEach((r, i) => { if (i > at && !r.done && r.dueDate) r.dueDate = addDaysIso(r.dueDate, delta); });
-  return { review: next, sooner };
+  return { review: next, sooner, bySubject, subject: subj };
 }
 
 function initStudyTrail() {
