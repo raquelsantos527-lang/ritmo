@@ -2603,3 +2603,67 @@ body.beauty-body .topbar .eyebrow { color: var(--rose); }
 .an-when input[type="time"] { font: 600 12px "Work Sans", sans-serif; border: 1px solid #e3d9c6; border-radius: 8px; padding: 2px 6px; background: #fff; color: #2d2a3e; min-height: 28px; }
 .an-time { font-weight: 700; color: #5b4bc4; }
 .an-drop { outline: 2px dashed #5b4bc4; outline-offset: 2px; border-radius: 14px; }
+
+/* ===== Estudos · Biblioteca, blocos e painel ===== */
+.bib-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 2px; }
+.bib-muted { color: #8a87a0; font-size: 12.5px; margin: 6px 0; }
+.bib-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: baseline; flex: none; }
+.bib-undo { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #fff7e6; border: 1px solid #f0cf91; border-radius: 12px; padding: 8px 12px; margin: 8px 0; font-size: 13px; }
+.bib-empty p { color: #5d5a73; font-size: 13.5px; }
+.bib-toolbar .bib-check, .bib-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: #5d5a73; }
+.bib-search input { width: 100%; box-sizing: border-box; border: 1px solid #f0cf91; border-radius: 12px; padding: 10px 12px; font: 500 14px "Work Sans", sans-serif; background: #fff; }
+.bib-hits { margin-bottom: 12px; }
+.bib-blocks { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.bib-block { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px; border: 1px solid #f0e3c8; border-radius: 12px; background: #fff; }
+.bib-block.feito { opacity: .65; }
+.bib-block.feito .bib-block-main > b { text-decoration: line-through; }
+.bib-block.adiado { border-style: dashed; }
+.bib-block-time { display: grid; gap: 2px; font-size: 13px; }
+.bib-block-time small, .bib-block-main small { color: #8a87a0; font-size: 11.5px; display: block; }
+.bib-block-main { min-width: 0; display: grid; gap: 3px; }
+.bib-block-main > b { font-size: 14px; color: #2a2440; overflow-wrap: anywhere; }
+.bib-block-act { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.bib-today { border-color: #c58a3a; }
+.bib-study { margin-top: 8px; padding: 10px; border-radius: 10px; background: #fffbf0; border: 1px solid #f4e3bd; }
+.bib-study h4 { margin: 0 0 6px; font-size: 13px; color: #b45309; }
+.bib-focus { font-size: 12.5px; color: #5d5a73; margin: 4px 0 8px; }
+.bib-srcs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bib-src { display: flex; gap: 8px; justify-content: space-between; align-items: flex-start; padding: 8px 0; border-top: 1px solid #f5ecd9; }
+.bib-src:first-child { border-top: 0; }
+.bib-src-main { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.bib-src-main small { display: block; color: #8a87a0; font-size: 11.5px; margin-top: 2px; }
+.bib-src-act { display: flex; gap: 6px; flex: none; align-items: center; }
+.bib-type { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: #7a6a4a; background: #f6efdd; border-radius: 6px; padding: 2px 6px; }
+.bib-prov { font-weight: 700; color: #b45309; }
+.bib-nolink { font-size: 11.5px; color: #a8a5b8; }
+.bib-verify { font-size: 10.5px; font-weight: 700; color: #92400e; background: #fde68a; border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+.bib-due { font-size: 10.5px; font-weight: 700; color: #fff; background: #d1654f; border-radius: 6px; padding: 2px 6px; }
+.bib-disc > summary, .bib-matter > summary, .bib-topic > summary, .bib-tpl > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; list-style: none; }
+.bib-disc > summary small, .bib-matter > summary small, .bib-tpl > summary small { color: #8a87a0; font-size: 12px; margin-left: auto; }
+.bib-matter { margin: 8px 0 0 8px; padding-left: 10px; border-left: 3px solid #f4e3bd; }
+.bib-topic { margin: 6px 0; border: 1px solid #f0e3c8; border-radius: 10px; background: #fff; }
+.bib-topic > summary { padding: 8px 10px; justify-content: space-between; }
+.bib-topic-name { font-size: 13.5px; font-weight: 600; color: #2a2440; min-width: 0; overflow-wrap: anywhere; flex: 1 1 200px; }
+.bib-chips { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.bib-chips small { color: #8a87a0; font-size: 11.5px; }
+.bib-topic-body { padding: 0 10px 10px; }
+.bib-status { border: 1px solid #e5d9bb; border-radius: 8px; padding: 5px 8px; font: 600 12px "Work Sans", sans-serif; background: #fff; }
+.bib-status.em_estudo { background: #fff4d6; } .bib-status.revisado { background: #e3f1e6; } .bib-status.dominado { background: #cfe8d6; }
+.bib-danger { color: #b91c1c !important; }
+.bib-picks { display: grid; gap: 6px; max-height: 40vh; overflow: auto; margin: 8px 0; }
+.bib-pick { text-align: left; border: 1px solid #f0e3c8; background: #fff; border-radius: 10px; padding: 10px; display: grid; gap: 2px; font: 500 13px "Work Sans", sans-serif; cursor: pointer; }
+.bib-pick small { color: #8a87a0; font-size: 11.5px; }
+.bib-pick:hover { border-color: #c58a3a; }
+.bib-bars { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.bib-bars li { display: grid; grid-template-columns: minmax(90px, 40%) 1fr auto; gap: 10px; align-items: center; font-size: 12.5px; }
+.bib-bars li > span:first-child { overflow-wrap: anywhere; }
+.bib-big { margin: 6px 0; font-size: 13.5px; color: #5d5a73; } .bib-big b { font-size: 20px; color: #2a2440; }
+.bib-next { display: grid; gap: 6px; }
+.bib-rt { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; }
+.bib-rt.done b { text-decoration: line-through; color: #9a98ac; }
+.an-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 560px) {
+  .bib-block { grid-template-columns: 52px minmax(0, 1fr); }
+  .bib-block-act { grid-column: 1 / -1; justify-content: flex-start; }
+  .bib-bars li { grid-template-columns: 1fr; gap: 4px; }
+}

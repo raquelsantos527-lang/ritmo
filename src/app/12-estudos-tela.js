@@ -6,7 +6,7 @@
 // (provas, progresso por matéria e editais) e Caderno (consultar teses, erros e
 // notas soltas). Os nomes antigos das abas ainda funcionam em setStudiesTab
 // (atalhos do ícone, botões antigos).
-let studiesTab = "panel";
+let studiesTab = "bhoje";
 let examsSub = "exams";
 let notebookSub = "theses";
 const actFilters = { kind: "", phase: "", exam: "" };
@@ -18,6 +18,8 @@ const STUDIES_TAB_ALIASES = {
 
 
 function studiesCountBadge() {
+  // Com blocos na biblioteca, o contador mostra os blocos de hoje que faltam.
+  if (bibState.blocks.length) return bibState.blocks.filter((b) => b.date === today() && b.status !== "feito").length;
   // Com o plano de hoje da preparação ANPD, o contador mostra o que falta fazer hoje.
   const plan = studiesState.anpd && studiesState.anpd.plan[today()];
   if (plan) return plan.items.filter((it) => !it.done).length;
@@ -51,9 +53,23 @@ function renderStudies() {
   if (currentView !== "studies") return;
   updateStudiesNavCount();
   updateReviewTabBadge();
+  const isBib = BIB_TABS.includes(studiesTab);
   const legacy = ["exams", "notebook"].includes(studiesTab);
   const mainTab = legacy ? "legacy" : studiesTab;
-  $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === mainTab));
+  // Abas novas (biblioteca) sempre à vista; as antigas da ANPD só aparecem quando
+  // se está nelas, e "Anteriores" leva até elas.
+  $$("#studiesTabs .studies-tab").forEach((t) => {
+    const isNew = t.dataset.bib === "1", isOld = t.id === "studiesOldTab";
+    t.classList.toggle("hidden", isNew ? false : isOld ? !isBib : isBib);
+    t.classList.toggle("active", !isOld && t.dataset.studiesTab === mainTab);
+  });
+  $("#studiesPanelBib")?.classList.toggle("hidden", !isBib);
+  if (isBib) {
+    $("#studiesLegacyTabs")?.classList.add("hidden");
+    $("#studiesPanelAnpd")?.classList.add("hidden");
+    ["Today", "Schedule", "Activities", "Exams", "Notebook"].forEach((n) => $("#studiesPanel" + n)?.classList.add("hidden"));
+    return renderBibTab();
+  }
   $("#studiesLegacyTabs")?.classList.toggle("hidden", !legacy);
   $$("#studiesLegacyTabs [data-studies-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.studiesTab === studiesTab)));
   $("#studiesPanelAnpd")?.classList.toggle("hidden", legacy);
@@ -355,8 +371,8 @@ function setStudiesTab(tab, sub) {
   const alias = STUDIES_TAB_ALIASES[tab];
   if (alias) { tab = alias[0]; sub = sub || alias[1]; }
   const legacyTabs = ["exams", "notebook"];
-  const known = ["panel", "t1", "t2", "t3", "maps", "anpdrev", ...legacyTabs];
-  studiesTab = tab === "legacy" ? (legacyTabs.includes(studiesTab) ? studiesTab : "exams") : known.includes(tab) ? tab : "panel";
+  const known = ["panel", "t1", "t2", "t3", "maps", "anpdrev", ...legacyTabs, ...BIB_TABS];
+  studiesTab = tab === "legacy" ? (legacyTabs.includes(studiesTab) ? studiesTab : "exams") : known.includes(tab) ? tab : "bhoje";
   if (sub && studiesTab === "exams") examsSub = sub;
   if (sub && studiesTab === "notebook") notebookSub = sub;
   renderStudies();

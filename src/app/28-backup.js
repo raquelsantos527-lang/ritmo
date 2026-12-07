@@ -14,6 +14,7 @@ const BACKUP_SECTIONS = [
   { id: STUDIES_ROW_ID, label: "Estudos" },
   { id: BEAUTY_ROW_ID, label: "Beleza" },
   { id: STUDY_LIB_ROW_ID, label: "Jurisprudência e provas" },
+  { id: BIB_ROW_ID, label: "Biblioteca de estudos" },
   { id: VAULT_ROW_ID, label: "Senhas (cifradas)" },
   { id: WORKOUT_ROW_ID, label: "Treinos (arquivado)" }
 ];
@@ -32,6 +33,7 @@ function backupSectionSummary(id, data) {
   if (id === FINANCE_ROW_ID) return (Array.isArray(data.months) ? data.months.length : 0) + " meses";
   if (id === STUDIES_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " atividades de estudo";
   if (id === STUDY_LIB_ROW_ID) return (Array.isArray(data.jurisprudence) ? data.jurisprudence.length : 0) + " julgados, " + (Array.isArray(data.exams) ? data.exams.length : 0) + " provas";
+  if (id === BIB_ROW_ID) return (Array.isArray(data.topics) ? data.topics.length : 0) + " tópicos, " + (Array.isArray(data.blocks) ? data.blocks.length : 0) + " blocos, " + (Array.isArray(data.logs) ? data.logs.length : 0) + " registros";
   if (id === WORKOUT_ROW_ID) return (Array.isArray(data.plans) ? data.plans.length : 0) + " treinos no cronograma, " + (Array.isArray(data.logs) ? data.logs.length : 0) + " registros";
   if (id === VAULT_ROW_ID) return (Array.isArray(data.items) ? data.items.length : 0) + " senhas cifradas";
   if (id === BEAUTY_ROW_ID) return (Array.isArray(data.products) ? data.products.length : 0) + " produtos, " + (Array.isArray(data.perfumes) ? data.perfumes.length : 0) + " perfumes";
@@ -181,6 +183,7 @@ async function restoreCloudBackup(manifest) {
       [STUDIES_ROW_ID]: applyStudiesRemote,
       [BEAUTY_ROW_ID]: applyBeautyRemote,
       [STUDY_LIB_ROW_ID]: applyStudyLibRemote,
+      [BIB_ROW_ID]: applyBibRemote,
       [VAULT_ROW_ID]: applyVaultRemote
     };
     for (const s of manifest.sections || []) {
@@ -319,6 +322,8 @@ function listenToFirestore() {
   if (unBeauty) unsubscribeFirestore.push(unBeauty);
   const unStudyLib = listenToStudyLib();
   if (unStudyLib) unsubscribeFirestore.push(unStudyLib);
+  const unBib = listenToBib();
+  if (unBib) unsubscribeFirestore.push(unBib);
   const unVault = listenToVault();
   if (unVault) unsubscribeFirestore.push(unVault);
 

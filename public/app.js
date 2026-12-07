@@ -125,6 +125,7 @@ let financeHydrated = false;
 let studiesHydrated = false;
 let beautyHydrated = false;
 let studyLibHydrated = false;
+let bibHydrated = false;
 let vaultHydrated = false;
 
 // Assinatura do último conteúdo que NÓS gravamos em cada documento, usada para
@@ -155,7 +156,7 @@ function isTypingNow() {
 }
 
 // Qual documento da nuvem cada atualização adiada representa.
-const DEFERRED_APPLY_DOC = { finance: 2, studies: 4, beauty: 5, studyLib: 6, vault: 7 };
+const DEFERRED_APPLY_DOC = { finance: 2, studies: 4, beauty: 5, studyLib: 6, vault: 7, bib: 10 };
 
 function retryRemoteApplyLater(key, apply) {
   // Enquanto a mudança do outro aparelho espera, a tela daqui ainda não a tem.
@@ -179,6 +180,7 @@ function resetSyncGuards() {
   studiesHydrated = false;
   beautyHydrated = false;
   studyLibHydrated = false;
+  bibHydrated = false;
   vaultHydrated = false;
   resetVaultForAccount();
   fsLastWritten.clear();
@@ -286,6 +288,205 @@ let financeState = (() => {
   return defaultFinanceState();
 })();
 
+// ==================== Estudos · Biblioteca · Dados ====================
+// Núcleo novo dos estudos: Disciplina > Matéria > Tópico > Fontes, mais o
+// cronograma de blocos e os registros de estudo. Tudo vive num documento só do
+// Firestore (doc 10, "Biblioteca de estudos"), separado do doc 4 (Estudos) para
+// que um aparelho com versão antiga do app não apague estes dados ao salvar.
+//
+// Por que um documento e não uma subcoleção por tópico? Todo o app sincroniza,
+// faz backup e junta alterações feitas offline por documento (27-offline-merge.js).
+// A biblioteca inicial tem ~70 KB e o limite do Firestore é 1 MB; avisamos aos
+// 900 KB. Se um dia crescer, o caminho é um documento por disciplina.
+//
+// Listas planas (nada de lista dentro de lista, que o Firestore recusa) e
+// todo item com `id`: é assim que a junção de dois aparelhos acha cada item.
+//
+// ATENÇÃO À ORDEM: bibState é montado ao carregar (abaixo), então tudo o que o
+// normalizador usa (constantes) precisa estar declarado ANTES dele.
+const BIB_STORAGE_KEY = "ritmo-biblioteca-v1";
+const BIB_ROW_ID = 10;
+const BIB_SOURCE_TYPES = {
+  lei: "Lei", artigos: "Artigos", decreto: "Decreto", resolucao: "Resolução", constituicao: "Constituição",
+  enunciado: "Enunciado", sumula: "Súmula", jurisprudencia: "Jurisprudência / informativo", guia_oficial: "Guia oficial",
+  apostila: "Apostila", artigo: "Artigo", video: "Vídeo", curso: "Curso", site: "Site", questoes: "Questões",
+  estudo_com_claude: "Estudo com o Claude"
+};
+const BIB_TOPIC_STATUS = { nao_iniciado: "Não iniciado", em_estudo: "Em estudo", revisado: "Revisado", dominado: "Dominado" };
+const BIB_BLOCK_STATUS = { pendente: "Pendente", feito: "Feito", adiado: "Adiado" };
+const BIB_BLOCK_TYPES = { teoria: "Teoria", aula: "Aula", questoes: "Questões", revisao: "Revisão", outro: "Outro" };
+// Mesmos intervalos das revisões que já existem em Estudos (R1, 7, 15, 30, 60).
+const BIB_REVIEW_DAYS = [1, 7, 15, 30, 60];
+const BIB_WEEKDAYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
+const BIB_WEEKDAY_NAMES = { dom: "Domingo", seg: "Segunda", ter: "Terça", qua: "Quarta", qui: "Quinta", sex: "Sexta", sab: "Sábado" };
+const BIB_PALETTE = ["#2563EB", "#7C3AED", "#059669", "#BE185D", "#DC2626", "#D97706", "#0891B2", "#4B5563"];
+const BIB_LIMITS = { topics: 4000, logs: 4000, blocks: 4000 };
+
+function bibEmpty() {
+  return { version: 1, concurso: null, disciplines: [], matters: [], topics: [], blocks: [], logs: [], template: [], trail: [] };
+}
+
+function normalizeBib(raw) {
+  const r = raw && typeof raw === "object" ? raw : {};
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const str = (v, max) => String(v == null ? "" : v).slice(0, max);
+  const num = (v, min, max, dflt) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : dflt; };
+  const iso = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : "");
+  const hhmm = (v) => (/^\d{2}:\d{2}$/.test(String(v || "")) ? String(v) : "");
+  const url = (v) => (/^https?:\/\//i.test(String(v || "").trim()) ? str(String(v).trim(), 600) : "");
+  const pick = (v, map, dflt) => (Object.prototype.hasOwnProperty.call(map, v) ? v : dflt);
+  const uniq = (arr) => { const seen = new Set(); return arr.filter((x) => (seen.has(x.id) ? false : (seen.add(x.id), true))); };
+
+  const disciplines = uniq(list(r.disciplines).map((d, i) => ({
+    id: str(d && d.id, 80) || makeId(),
+    name: str(d && d.name, 80).trim(),
+    color: /^#[0-9a-fA-F]{6}$/.test(String((d && d.color) || "")) ? d.color : BIB_PALETTE[i % BIB_PALETTE.length],
+    weight: str(d && d.weight, 20),
+    contest: str(d && d.contest, 80),
+    note: str(d && d.note, 600),
+    archived: Boolean(d && d.archived),
+    order: num(d && d.order, 0, 100000, i)
+  })).filter((d) => d.name));
+
+  const matters = uniq(list(r.matters).map((m, i) => ({
+    id: str(m && m.id, 80) || makeId(),
+    disciplineId: str(m && m.disciplineId, 80),
+    name: str(m && m.name, 160).trim(),
+    order: num(m && m.order, 0, 100000, i)
+  })).filter((m) => m.name));
+
+  const topics = uniq(list(r.topics).slice(0, BIB_LIMITS.topics).map((t, i) => {
+    const id = str(t && t.id, 80) || makeId();
+    return {
+      id,
+      matterId: str(t && t.matterId, 80),
+      order: num(t && t.order, 0, 100000, i),
+      name: str(t && t.name, 240).trim(),
+      sessions: num(t && t.sessions, 0, 100, 1),
+      focus: str(t && t.focus, 1200),
+      status: pick(t && t.status, BIB_TOPIC_STATUS, "nao_iniciado"),
+      lastReview: iso(t && t.lastReview),
+      lastStudied: iso(t && t.lastStudied),
+      sources: uniq(list(t && t.sources).slice(0, 40).map((s, j) => ({
+        id: str(s && s.id, 100) || id + "-f" + (j + 1) + "-" + Math.random().toString(36).slice(2, 6),
+        type: pick(s && s.type, BIB_SOURCE_TYPES, "site"),
+        name: str(s && s.name, 300).trim(),
+        provisions: str(s && s.provisions, 300).trim(),
+        url: url(s && s.url),
+        // "a_verificar" = conferir antes de confiar (selo visual na tela).
+        verify: s && (s.verify === true || s.status === "a_verificar"),
+        note: str(s && s.note, 600)
+      })).filter((s) => s.name)),
+      // Revisões espaçadas: { id, days, due, done }.
+      reviews: list(t && t.reviews).slice(0, 10).map((rv) => ({
+        id: str(rv && rv.id, 40) || "r" + num(rv && rv.days, 0, 999, 0),
+        days: num(rv && rv.days, 0, 999, 0),
+        due: iso(rv && rv.due),
+        done: iso(rv && rv.done)
+      })).filter((rv) => rv.due)
+    };
+  }).filter((t) => t.name));
+
+  const blocks = uniq(list(r.blocks).slice(0, BIB_LIMITS.blocks).map((b) => ({
+    id: str(b && b.id, 80) || makeId(),
+    date: iso(b && b.date),
+    time: hhmm(b && b.time),
+    duration: num(b && b.duration, 5, 600, 60),
+    disciplineId: str(b && b.disciplineId, 80),
+    topicId: str(b && b.topicId, 80),
+    // Texto livre quando o bloco não aponta para um tópico da biblioteca.
+    freeText: str(b && b.freeText, 240),
+    type: pick(b && b.type, BIB_BLOCK_TYPES, "teoria"),
+    status: pick(b && b.status, BIB_BLOCK_STATUS, "pendente"),
+    note: str(b && b.note, 1200),
+    logId: str(b && b.logId, 80),
+    // Bloco gerado pelo modelo semanal (evita gerar a mesma semana duas vezes).
+    tplId: str(b && b.tplId, 80)
+  })).filter((b) => b.date));
+
+  const logs = uniq(list(r.logs).slice(-BIB_LIMITS.logs).map((l) => {
+    const questions = Math.round(num(l && l.questions, 0, 100000, 0));
+    return {
+      id: str(l && l.id, 80) || makeId(),
+      date: iso(l && l.date) || today(),
+      blockId: str(l && l.blockId, 80),
+      disciplineId: str(l && l.disciplineId, 80),
+      topicId: str(l && l.topicId, 80),
+      freeText: str(l && l.freeText, 240),
+      minutes: Math.round(num(l && l.minutes, 0, 1440, 0)),
+      questions,
+      correct: Math.min(questions, Math.round(num(l && l.correct, 0, 100000, 0))),
+      note: str(l && l.note, 2000),
+      createdAt: num(l && l.createdAt, 0, 9e15, Date.now())
+    };
+  }));
+
+  const template = uniq(list(r.template).map((b) => ({
+    id: str(b && b.id, 80) || makeId(),
+    day: pick(b && b.day, BIB_WEEKDAY_NAMES, "seg"),
+    time: hhmm(b && (b.time || b.start)) || "19:00",
+    duration: num(b && b.duration, 5, 600, 60),
+    disciplineId: str(b && b.disciplineId, 80),
+    type: pick(b && b.type, BIB_BLOCK_TYPES, "teoria"),
+    // "proximo" = próximo tópico não estudado da disciplina; "livre" = escolho depois.
+    topic: ["proximo", "livre", "semana", "revisoes"].includes(b && b.topic) ? b.topic : "livre"
+  })));
+
+  const trail = uniq(list(r.trail).map((w, i) => ({
+    id: str(w && w.id, 40) || "s" + (i + 1),
+    week: num(w && w.week, 1, 999, i + 1),
+    start: iso(w && w.start),
+    mark: str(w && w.mark, 400),
+    topicIds: list(w && w.topicIds).map((x) => str(x, 80)).filter(Boolean).slice(0, 60)
+  })));
+
+  const c = r.concurso && typeof r.concurso === "object" ? r.concurso : null;
+  return {
+    version: 1,
+    concurso: c ? { name: str(c.name, 200), organ: str(c.organ, 200), board: str(c.board, 80), style: str(c.style, 300), note: str(c.note, 1000), editalDate: iso(c.editalDate) } : null,
+    disciplines, matters, topics, blocks, logs, template, trail
+  };
+}
+
+let bibState = (() => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(BIB_STORAGE_KEY) || "null");
+    if (stored) return normalizeBib(stored);
+  } catch {}
+  return bibEmpty();
+})();
+
+function saveBib() {
+  bibState = normalizeBib(bibState);
+  try { localStorage.setItem(BIB_STORAGE_KEY, JSON.stringify(bibState)); }
+  catch (e) { console.warn("localStorage da biblioteca cheio:", e); }
+  syncBibToCloud();
+}
+function syncBibToCloud() {
+  if (!passwordReady || !fsDb) return;
+  if (!bibHydrated) return deferCloudWrite(BIB_ROW_ID);
+  // O Firestore recusa documentos acima de 1 MB: avisa antes de chegar lá.
+  try {
+    const size = new Blob([JSON.stringify(bibState)]).size;
+    if (size > 900000) showToast("A biblioteca de estudos está perto do limite de espaço. Apague registros antigos ou exporte e limpe.");
+  } catch {}
+  fsSet(BIB_ROW_ID, bibState).catch((error) => console.warn("Biblioteca sync error:", error));
+}
+function applyBibRemote(data) {
+  bibHydrated = true;
+  if (!data) return;
+  if (isTypingNow()) { retryRemoteApplyLater("bib", () => applyBibRemote(data)); return; }
+  bibState = normalizeBib(data);
+  try { localStorage.setItem(BIB_STORAGE_KEY, JSON.stringify(bibState)); } catch {}
+  bibAfterChange();
+}
+function listenToBib() {
+  if (!fsDb) return;
+  return fsWatch(BIB_ROW_ID, (data) => {
+    if (data) applyBibRemote(data);
+    else bibHydrated = true;
+  });
+}
 // ===== Saúde (removida) =====
 // A tela saiu antes da v69 e o código em set/2026. O documento 3 continua na
 // nuvem, intacto, e segue nos backups diários; o app só não lê nem grava mais.
@@ -4895,7 +5096,7 @@ function buildExamReminders(now) {
 // (provas, progresso por matéria e editais) e Caderno (consultar teses, erros e
 // notas soltas). Os nomes antigos das abas ainda funcionam em setStudiesTab
 // (atalhos do ícone, botões antigos).
-let studiesTab = "panel";
+let studiesTab = "bhoje";
 let examsSub = "exams";
 let notebookSub = "theses";
 const actFilters = { kind: "", phase: "", exam: "" };
@@ -4907,6 +5108,8 @@ const STUDIES_TAB_ALIASES = {
 
 
 function studiesCountBadge() {
+  // Com blocos na biblioteca, o contador mostra os blocos de hoje que faltam.
+  if (bibState.blocks.length) return bibState.blocks.filter((b) => b.date === today() && b.status !== "feito").length;
   // Com o plano de hoje da preparação ANPD, o contador mostra o que falta fazer hoje.
   const plan = studiesState.anpd && studiesState.anpd.plan[today()];
   if (plan) return plan.items.filter((it) => !it.done).length;
@@ -4940,9 +5143,23 @@ function renderStudies() {
   if (currentView !== "studies") return;
   updateStudiesNavCount();
   updateReviewTabBadge();
+  const isBib = BIB_TABS.includes(studiesTab);
   const legacy = ["exams", "notebook"].includes(studiesTab);
   const mainTab = legacy ? "legacy" : studiesTab;
-  $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === mainTab));
+  // Abas novas (biblioteca) sempre à vista; as antigas da ANPD só aparecem quando
+  // se está nelas, e "Anteriores" leva até elas.
+  $$("#studiesTabs .studies-tab").forEach((t) => {
+    const isNew = t.dataset.bib === "1", isOld = t.id === "studiesOldTab";
+    t.classList.toggle("hidden", isNew ? false : isOld ? !isBib : isBib);
+    t.classList.toggle("active", !isOld && t.dataset.studiesTab === mainTab);
+  });
+  $("#studiesPanelBib")?.classList.toggle("hidden", !isBib);
+  if (isBib) {
+    $("#studiesLegacyTabs")?.classList.add("hidden");
+    $("#studiesPanelAnpd")?.classList.add("hidden");
+    ["Today", "Schedule", "Activities", "Exams", "Notebook"].forEach((n) => $("#studiesPanel" + n)?.classList.add("hidden"));
+    return renderBibTab();
+  }
   $("#studiesLegacyTabs")?.classList.toggle("hidden", !legacy);
   $$("#studiesLegacyTabs [data-studies-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.studiesTab === studiesTab)));
   $("#studiesPanelAnpd")?.classList.toggle("hidden", legacy);
@@ -5244,8 +5461,8 @@ function setStudiesTab(tab, sub) {
   const alias = STUDIES_TAB_ALIASES[tab];
   if (alias) { tab = alias[0]; sub = sub || alias[1]; }
   const legacyTabs = ["exams", "notebook"];
-  const known = ["panel", "t1", "t2", "t3", "maps", "anpdrev", ...legacyTabs];
-  studiesTab = tab === "legacy" ? (legacyTabs.includes(studiesTab) ? studiesTab : "exams") : known.includes(tab) ? tab : "panel";
+  const known = ["panel", "t1", "t2", "t3", "maps", "anpdrev", ...legacyTabs, ...BIB_TABS];
+  studiesTab = tab === "legacy" ? (legacyTabs.includes(studiesTab) ? studiesTab : "exams") : known.includes(tab) ? tab : "bhoje";
   if (sub && studiesTab === "exams") examsSub = sub;
   if (sub && studiesTab === "notebook") notebookSub = sub;
   renderStudies();
@@ -5984,6 +6201,1030 @@ function addSelectedEditalTopics() {
   showToast(addedCount + (addedCount === 1 ? " tema virou assunto" : " temas viraram assuntos") + " com as 3 etapas. Para espalhar pelos dias até a prova, use \"Montar plano\" em Provas.");
 }
 
+// ==================== Estudos · Biblioteca · Lógica ====================
+// Funções que mexem nos dados (sem HTML). A tela fica em 16-biblioteca-tela.js
+// e os indicadores em 16-biblioteca-painel.js. Toda alteração termina em
+// saveBib() (grava no aparelho e na nuvem) e bibAfterChange() (redesenha).
+
+// ---- Desfazer (só a última ação destrutiva, na memória) ----
+let bibUndoSnap = null;
+function bibSnapshot(label) { bibUndoSnap = { label, json: JSON.stringify(bibState), ts: Date.now() }; }
+// O desfazer vale por 2 minutos: depois disso voltar a cópia apagaria o que veio depois.
+const bibUndoAvailable = () => Boolean(bibUndoSnap) && Date.now() - bibUndoSnap.ts < 120000;
+function bibUndo() {
+  if (!bibUndoAvailable()) { bibUndoSnap = null; return false; }
+  bibState = normalizeBib(JSON.parse(bibUndoSnap.json));
+  bibUndoSnap = null;
+  saveBib();
+  bibAfterChange();
+  return true;
+}
+
+// Redesenha o que depende da biblioteca (só se a tela estiver aberta).
+function bibAfterChange() {
+  try {
+    if (currentView === "studies" && typeof renderStudies === "function") {
+      const scrollBefore = window.scrollY;
+      renderStudies();
+      if (scrollBefore > 0) window.scrollTo({ top: scrollBefore });
+    }
+    if (typeof renderBibToday === "function") renderBibToday();
+  } catch (e) { console.warn("bibAfterChange:", e); }
+}
+function bibCommit() { saveBib(); bibAfterChange(); }
+
+// ---- Consultas ----
+const bibDiscipline = (id) => bibState.disciplines.find((d) => d.id === id) || null;
+const bibMatter = (id) => bibState.matters.find((m) => m.id === id) || null;
+const bibTopic = (id) => bibState.topics.find((t) => t.id === id) || null;
+function bibDisciplineOfTopic(topic) {
+  const m = topic && bibMatter(topic.matterId);
+  return m ? bibDiscipline(m.disciplineId) : null;
+}
+function bibActiveDisciplines() { return bibState.disciplines.filter((d) => !d.archived).sort((a, b) => a.order - b.order); }
+function bibMattersOf(disciplineId) { return bibState.matters.filter((m) => m.disciplineId === disciplineId).sort((a, b) => a.order - b.order); }
+function bibTopicsOf(matterId) { return bibState.topics.filter((t) => t.matterId === matterId).sort((a, b) => a.order - b.order); }
+function bibTopicsOfDiscipline(disciplineId) {
+  const ids = new Set(bibMattersOf(disciplineId).map((m) => m.id));
+  const matterOrder = new Map(bibState.matters.map((m) => [m.id, m.order]));
+  return bibState.topics.filter((t) => ids.has(t.matterId))
+    .sort((a, b) => (matterOrder.get(a.matterId) - matterOrder.get(b.matterId)) || (a.order - b.order));
+}
+function bibTopicLabel(topic) {
+  const m = topic && bibMatter(topic.matterId);
+  return topic ? (m ? m.name + " › " : "") + topic.name : "";
+}
+// Nome do bloco: tópico da biblioteca OU texto livre.
+function bibBlockTitle(block) {
+  const t = block.topicId && bibTopic(block.topicId);
+  if (t) return t.name;
+  return block.freeText || BIB_BLOCK_TYPES[block.type] || "Estudo";
+}
+
+// ---- Importar / exportar ----
+const BIB_SEED_TYPE_MAP = {
+  lei: "lei", artigos: "artigos", decreto: "decreto", resolucao: "resolucao", enunciado: "enunciado", guia_oficial: "guia_oficial",
+  jurisprudencia: "jurisprudencia", constituicao: "constituicao", site: "site", questoes: "questoes", estudo_com_claude: "estudo_com_claude", curso: "curso"
+};
+const BIB_SEED_TOPIC_MAP = { proximo_da_trilha: "proximo", livre: "livre", topicos_da_semana: "semana", revisoes_pendentes: "revisoes" };
+
+// Converte o formato do arquivo seed (disciplinas > materias > topicos > fontes)
+// no formato plano da biblioteca.
+function bibFromSeed(seed) {
+  const out = bibEmpty();
+  const c = seed.concurso;
+  if (c) out.concurso = { name: c.nome, organ: c.orgao, board: c.banca, style: c.estilo_prova, note: c.observacao, editalDate: c.edital_previsto };
+  (seed.disciplinas || []).forEach((d, di) => {
+    out.disciplines.push({ id: d.id, name: d.nome, color: d.cor, weight: d.peso, contest: d.concurso, note: d.observacao || "", order: di });
+    (d.materias || []).forEach((m, mi) => {
+      out.matters.push({ id: m.id, disciplineId: d.id, name: m.nome, order: mi });
+      (m.topicos || []).forEach((t, ti) => {
+        out.topics.push({
+          id: t.id, matterId: m.id, order: t.ordem != null ? t.ordem : ti, name: t.nome, sessions: t.sessoes_estimadas, focus: t.foco_cebraspe || "",
+          sources: (t.fontes || []).map((f, fi) => ({
+            id: t.id + "-f" + (fi + 1), type: BIB_SEED_TYPE_MAP[f.tipo] || "site", name: f.nome, provisions: f.dispositivos || "",
+            url: f.url || "", verify: f.status === "a_verificar", note: f.obs || ""
+          }))
+        });
+      });
+    });
+  });
+  (seed.trilha && seed.trilha.semanas || []).forEach((w) => out.trail.push({ id: "s" + w.semana, week: w.semana, start: w.inicio, mark: w.marco || "", topicIds: w.topicos || [] }));
+  ((seed.modelo_semanal && seed.modelo_semanal.blocos) || []).forEach((b, i) => out.template.push({
+    id: "t" + (i + 1), day: b.dia, time: b.inicio, duration: b.duracao_min, disciplineId: b.disciplina,
+    type: b.tipo, topic: BIB_SEED_TOPIC_MAP[b.topico] || "livre"
+  }));
+  return out;
+}
+
+// Junta `incoming` (já no formato da biblioteca) com o que existe, SEM apagar
+// nem sobrescrever nada: só entra o que ainda não existe (pelo id). Assim dá
+// para importar o mesmo arquivo de novo sem duplicar e sem perder o que você
+// editou ou o progresso dos tópicos.
+function bibMergeIn(incoming) {
+  const inc = normalizeBib(incoming);
+  const added = { disciplines: 0, matters: 0, topics: 0, sources: 0 };
+  const addMissing = (key, counter) => {
+    const have = new Set(bibState[key].map((x) => x.id));
+    inc[key].forEach((x) => { if (!have.has(x.id)) { bibState[key].push(x); if (counter) added[counter]++; } });
+  };
+  addMissing("disciplines", "disciplines");
+  addMissing("matters", "matters");
+  const haveTopics = new Map(bibState.topics.map((t) => [t.id, t]));
+  inc.topics.forEach((t) => {
+    const cur = haveTopics.get(t.id);
+    if (!cur) { bibState.topics.push(t); added.topics++; added.sources += t.sources.length; return; }
+    const haveSrc = new Set(cur.sources.map((s) => s.id));
+    t.sources.forEach((s) => { if (!haveSrc.has(s.id)) { cur.sources.push(s); added.sources++; } });
+  });
+  addMissing("trail");
+  addMissing("template");
+  if (!bibState.concurso && inc.concurso) bibState.concurso = inc.concurso;
+  return added;
+}
+
+// Recebe o texto de um arquivo .json (seed ou exportação da própria biblioteca).
+function bibImportText(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { return { ok: false, error: "O arquivo não é um JSON válido." }; }
+  let incoming;
+  if (data && Array.isArray(data.disciplinas)) incoming = bibFromSeed(data);
+  else if (data && Array.isArray(data.disciplines)) incoming = data;
+  else if (data && data.biblioteca && Array.isArray(data.biblioteca.disciplines)) incoming = data.biblioteca;
+  else return { ok: false, error: "Não reconheci este arquivo. Use o seed da biblioteca ou uma exportação do Ritmo." };
+  bibSnapshot("importação");
+  const added = bibMergeIn(incoming);
+  bibCommit();
+  return { ok: true, added };
+}
+
+function bibExportObject() {
+  return { app: "Ritmo", tipo: "biblioteca", versao: 1, exportedAt: new Date().toISOString(), biblioteca: JSON.parse(JSON.stringify(normalizeBib(bibState))) };
+}
+
+// ---- Disciplinas, matérias, tópicos, fontes ----
+function bibSaveDiscipline(data) {
+  const d = data.id && bibDiscipline(data.id);
+  if (d) Object.assign(d, data);
+  else bibState.disciplines.push({ id: makeId(), order: bibState.disciplines.length, ...data });
+  bibCommit();
+}
+function bibDeleteDiscipline(id) {
+  const d = bibDiscipline(id);
+  if (!d) return;
+  bibSnapshot("exclusão de “" + d.name + "”");
+  const mIds = new Set(bibMattersOf(id).map((m) => m.id));
+  bibState.topics = bibState.topics.filter((t) => !mIds.has(t.matterId));
+  bibState.matters = bibState.matters.filter((m) => m.disciplineId !== id);
+  bibState.disciplines = bibState.disciplines.filter((x) => x.id !== id);
+  // Blocos e registros antigos ficam (viram texto livre) para não perder histórico.
+  bibState.blocks.forEach((b) => { if (b.disciplineId === id) { b.disciplineId = ""; } });
+  bibState.logs.forEach((l) => { if (l.disciplineId === id) { l.disciplineId = ""; } });
+  bibCommit();
+}
+function bibSaveMatter(data) {
+  const m = data.id && bibMatter(data.id);
+  if (m) Object.assign(m, data);
+  else bibState.matters.push({ id: makeId(), order: bibMattersOf(data.disciplineId).length, ...data });
+  bibCommit();
+}
+function bibDeleteMatter(id) {
+  const m = bibMatter(id);
+  if (!m) return;
+  bibSnapshot("exclusão de “" + m.name + "”");
+  bibState.topics = bibState.topics.filter((t) => t.matterId !== id);
+  bibState.matters = bibState.matters.filter((x) => x.id !== id);
+  bibCommit();
+}
+function bibSaveTopic(data) {
+  const t = data.id && bibTopic(data.id);
+  if (t) Object.assign(t, data);
+  else bibState.topics.push({ id: makeId(), order: bibTopicsOf(data.matterId).length, status: "nao_iniciado", sources: [], reviews: [], ...data });
+  bibCommit();
+}
+function bibDeleteTopic(id) {
+  const t = bibTopic(id);
+  if (!t) return;
+  bibSnapshot("exclusão de “" + t.name + "”");
+  bibState.topics = bibState.topics.filter((x) => x.id !== id);
+  // Blocos que apontavam para ele passam a texto livre.
+  bibState.blocks.forEach((b) => { if (b.topicId === id) { b.freeText = b.freeText || t.name; b.topicId = ""; } });
+  bibCommit();
+}
+function bibSetTopicStatus(id, status) {
+  const t = bibTopic(id);
+  if (!t || !BIB_TOPIC_STATUS[status]) return;
+  t.status = status;
+  if (status === "revisado" || status === "dominado") t.lastReview = today();
+  bibCommit();
+}
+function bibSaveSource(topicId, data) {
+  const t = bibTopic(topicId);
+  if (!t) return;
+  const s = data.id && t.sources.find((x) => x.id === data.id);
+  if (s) Object.assign(s, data);
+  else t.sources.push({ id: topicId + "-f" + Date.now().toString(36), ...data });
+  bibCommit();
+}
+function bibDeleteSource(topicId, sourceId) {
+  const t = bibTopic(topicId);
+  if (!t) return;
+  bibSnapshot("exclusão de uma fonte");
+  t.sources = t.sources.filter((s) => s.id !== sourceId);
+  bibCommit();
+}
+
+// ---- Busca (lei, artigo, palavra) ----
+function bibSearch(query) {
+  const q = normalizeSearchText(query);
+  if (!q) return [];
+  const words = q.split(/\s+/).filter(Boolean);
+  const hits = [];
+  bibState.topics.forEach((t) => {
+    const m = bibMatter(t.matterId);
+    const d = m && bibDiscipline(m.disciplineId);
+    const hay = normalizeSearchText([
+      t.name, t.focus, m && m.name, d && d.name,
+      ...t.sources.map((s) => [s.name, s.provisions, s.note, BIB_SOURCE_TYPES[s.type]].join(" "))
+    ].join(" "));
+    if (words.every((w) => hay.includes(w))) hits.push(t);
+  });
+  return hits.slice(0, 80);
+}
+
+// ---- Blocos do cronograma ----
+function bibWeekStart(iso) {
+  const d = dateOfIsoSafe(iso);
+  const back = (d.getDay() + 6) % 7; // segunda = 0
+  return addDaysIso(iso, -back);
+}
+// Próximo tópico ainda não estudado da disciplina: segue a trilha e depois a
+// ordem da biblioteca; ignora os que já estão em outro bloco pendente.
+function bibNextTopic(disciplineId, skipIds) {
+  const skip = new Set(skipIds || []);
+  bibState.blocks.forEach((b) => { if (b.status !== "feito" && b.topicId) skip.add(b.topicId); });
+  const all = bibTopicsOfDiscipline(disciplineId);
+  const trailOrder = [];
+  bibState.trail.slice().sort((a, b) => a.week - b.week).forEach((w) => w.topicIds.forEach((id) => trailOrder.push(id)));
+  const rank = new Map(trailOrder.map((id, i) => [id, i]));
+  const sorted = all.slice().sort((a, b) => (rank.has(a.id) ? rank.get(a.id) : 1e6) - (rank.has(b.id) ? rank.get(b.id) : 1e6));
+  return sorted.find((t) => t.status === "nao_iniciado" && !skip.has(t.id)) || null;
+}
+function bibSaveBlock(data) {
+  const b = data.id && bibState.blocks.find((x) => x.id === data.id);
+  if (b) Object.assign(b, data);
+  else bibState.blocks.push({ id: makeId(), status: "pendente", type: "teoria", duration: 60, ...data });
+  bibCommit();
+}
+function bibDeleteBlock(id) {
+  const b = bibState.blocks.find((x) => x.id === id);
+  if (!b) return;
+  bibSnapshot("exclusão do bloco");
+  bibState.blocks = bibState.blocks.filter((x) => x.id !== id);
+  // Registro gerado por este bloco continua (é histórico), só perde o vínculo.
+  bibState.logs.forEach((l) => { if (l.blockId === id) l.blockId = ""; });
+  bibCommit();
+}
+function bibDuplicateBlock(id, date) {
+  const b = bibState.blocks.find((x) => x.id === id);
+  if (!b) return;
+  bibState.blocks.push({ ...b, id: makeId(), date: date || b.date, status: "pendente", logId: "", tplId: "" });
+  bibCommit();
+}
+function bibPostponeBlock(id, date) {
+  const b = bibState.blocks.find((x) => x.id === id);
+  if (!b) return;
+  b.status = "adiado";
+  if (date) { b.date = date; b.status = "pendente"; }
+  bibCommit();
+}
+// Cria os blocos de uma semana (segunda a domingo) a partir do modelo semanal.
+// Não repete blocos já gerados. Devolve quantos criou.
+function bibGenerateWeek(weekStartIso) {
+  const start = bibWeekStart(weekStartIso);
+  const used = [];
+  let n = 0;
+  bibState.template.forEach((tpl) => {
+    const date = addDaysIso(start, BIB_WEEKDAYS.indexOf(tpl.day) === 0 ? 6 : BIB_WEEKDAYS.indexOf(tpl.day) - 1);
+    if (bibState.blocks.some((b) => b.tplId === tpl.id && b.date === date)) return;
+    const block = { id: makeId(), date, time: tpl.time, duration: tpl.duration, disciplineId: tpl.disciplineId, type: tpl.type, status: "pendente", topicId: "", freeText: "", note: "", tplId: tpl.id };
+    if (tpl.topic === "proximo") {
+      const t = bibNextTopic(tpl.disciplineId, used);
+      if (t) { block.topicId = t.id; used.push(t.id); }
+    } else if (tpl.topic === "semana") block.freeText = "Questões dos tópicos da semana";
+    else if (tpl.topic === "revisoes") block.freeText = "Revisões pendentes";
+    bibState.blocks.push(block);
+    n++;
+  });
+  if (n) bibCommit();
+  return n;
+}
+
+// ---- Concluir bloco → registro + progresso do tópico ----
+function bibScheduleReviews(topic, fromIso) {
+  if (topic.reviews.length) return;
+  topic.reviews = BIB_REVIEW_DAYS.map((d) => ({ id: "r" + d, days: d, due: addDaysIso(fromIso, d), done: "" }));
+}
+// opts: { minutes, questions, correct, note, topicStatus }
+function bibCompleteBlock(blockId, opts) {
+  const b = bibState.blocks.find((x) => x.id === blockId);
+  if (!b) return null;
+  const o = opts || {};
+  const log = {
+    id: b.logId && bibState.logs.some((l) => l.id === b.logId) ? b.logId : makeId(),
+    date: b.date <= today() ? b.date : today(),
+    blockId: b.id, disciplineId: b.disciplineId, topicId: b.topicId, freeText: b.topicId ? "" : bibBlockTitle(b),
+    minutes: o.minutes != null ? o.minutes : b.duration,
+    questions: o.questions || 0, correct: o.correct || 0, note: o.note || "", createdAt: Date.now()
+  };
+  const existing = bibState.logs.findIndex((l) => l.id === log.id);
+  if (existing >= 0) bibState.logs[existing] = { ...bibState.logs[existing], ...log, createdAt: bibState.logs[existing].createdAt };
+  else bibState.logs.push(log);
+  b.status = "feito";
+  b.logId = log.id;
+  const t = b.topicId && bibTopic(b.topicId);
+  if (t) {
+    t.lastStudied = log.date;
+    if (o.topicStatus && BIB_TOPIC_STATUS[o.topicStatus]) t.status = o.topicStatus;
+    else if (t.status === "nao_iniciado") t.status = "em_estudo";
+    if (t.status === "revisado" || t.status === "dominado") t.lastReview = log.date;
+    if (b.type !== "revisao") bibScheduleReviews(t, log.date);
+  }
+  bibCommit();
+  return log;
+}
+// Desmarcar um bloco feito: tira o registro gerado por ele e volta para pendente.
+function bibReopenBlock(blockId) {
+  const b = bibState.blocks.find((x) => x.id === blockId);
+  if (!b) return;
+  bibSnapshot("desmarcar bloco");
+  bibState.logs = bibState.logs.filter((l) => l.id !== b.logId);
+  b.logId = "";
+  b.status = "pendente";
+  bibCommit();
+}
+function bibSaveLog(data) {
+  const l = data.id && bibState.logs.find((x) => x.id === data.id);
+  if (l) Object.assign(l, data);
+  else bibState.logs.push({ id: makeId(), createdAt: Date.now(), date: today(), ...data });
+  bibCommit();
+}
+function bibDeleteLog(id) {
+  const l = bibState.logs.find((x) => x.id === id);
+  if (!l) return;
+  bibSnapshot("exclusão do registro");
+  bibState.logs = bibState.logs.filter((x) => x.id !== id);
+  bibState.blocks.forEach((b) => { if (b.logId === id) { b.logId = ""; b.status = "pendente"; } });
+  bibCommit();
+}
+
+// ---- Revisões espaçadas dos tópicos ----
+function bibDueReviews(iso) {
+  const now = iso || today();
+  const out = [];
+  bibState.topics.forEach((t) => t.reviews.forEach((rv) => { if (!rv.done && rv.due <= now) out.push({ topic: t, review: rv }); }));
+  return out.sort((a, b) => a.review.due.localeCompare(b.review.due));
+}
+function bibDoReview(topicId, reviewId) {
+  const t = bibTopic(topicId);
+  const rv = t && t.reviews.find((x) => x.id === reviewId);
+  if (!rv) return;
+  rv.done = today();
+  t.lastReview = today();
+  if (t.status === "em_estudo" || t.status === "nao_iniciado") t.status = "revisado";
+  bibCommit();
+}
+// ==================== Estudos · Biblioteca · Painel e indicadores ====================
+// Tudo aqui é CALCULADO na hora a partir da biblioteca, dos blocos e dos
+// registros (doc 10). Não existe contador próprio guardado: assim nada pode
+// divergir. O Firestore em tempo real (fsWatch) já redesenha a tela quando
+// outro aparelho muda algo.
+
+function bibMetrics(iso) {
+  const now = iso || today();
+  const ws = bibWeekStart(now), we = addDaysIso(ws, 6);
+  const logsWeek = bibState.logs.filter((l) => l.date >= ws && l.date <= we);
+  const minutesByDisc = new Map();
+  logsWeek.forEach((l) => minutesByDisc.set(l.disciplineId, (minutesByDisc.get(l.disciplineId) || 0) + l.minutes));
+  const blocksWeek = bibState.blocks.filter((b) => b.date >= ws && b.date <= we);
+
+  // Sequência: dias seguidos com algum registro, contando até hoje (ou até ontem,
+  // se hoje ainda não tem registro, para não "zerar" de manhã).
+  const days = new Set(bibState.logs.map((l) => l.date));
+  let cursor = days.has(now) ? now : addDaysIso(now, -1);
+  let streak = 0;
+  while (days.has(cursor)) { streak++; cursor = addDaysIso(cursor, -1); }
+
+  const nowTime = new Date().toTimeString().slice(0, 5);
+  const pendingToday = bibState.blocks.filter((b) => b.date === now && b.status !== "feito").sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99"));
+  const nextBlock = pendingToday.find((b) => (b.time || "99:99") >= nowTime) || pendingToday[0] || null;
+
+  const matters = bibState.matters.map((m) => {
+    const t = bibTopicsOf(m.id);
+    const reviewed = t.filter((x) => x.status === "revisado" || x.status === "dominado").length;
+    const d = bibDiscipline(m.disciplineId);
+    return { matter: m, discipline: d, total: t.length, reviewed, pct: t.length ? Math.round((reviewed / t.length) * 100) : null };
+  }).filter((x) => x.total && x.discipline && !x.discipline.archived);
+
+  // Parados: já começados (em estudo ou revisados) e sem mexer há mais tempo.
+  const daysSince = (a, b) => Math.round((dateOfIsoSafe(a) - dateOfIsoSafe(b)) / 86400000);
+  const stale = bibState.topics.filter((t) => t.status === "em_estudo" || t.status === "revisado").map((t) => {
+    const last = [t.lastReview, t.lastStudied].filter(Boolean).sort().pop() || "";
+    return { topic: t, last, days: last ? daysSince(now, last) : null };
+  }).filter((x) => x.days === null || x.days >= 7).sort((a, b) => (b.days === null ? 1e6 : b.days) - (a.days === null ? 1e6 : a.days)).slice(0, 6);
+
+  return {
+    weekStart: ws, weekEnd: we, minutesByDisc, totalMinutes: logsWeek.reduce((n, l) => n + l.minutes, 0),
+    planned: blocksWeek.length, done: blocksWeek.filter((b) => b.status === "feito").length,
+    streak, nextBlock, matters, stale, dueReviews: bibDueReviews(now).length
+  };
+}
+
+function bibPanelHtml() {
+  let html = bibHead("Painel de estudos", "Calculado ao vivo da biblioteca, dos blocos e dos registros.") + bibUndoBar();
+  if (!bibState.disciplines.length) return html + bibEmptyLibraryHtml();
+  const m = bibMetrics(today());
+  const go = (tab, label) => bibBtn("goto", label, `data-tab="${tab}"`);
+  // Próximo bloco, com o material para abrir.
+  let next = `<p class="bib-muted">Nada pendente para hoje.</p>`;
+  if (m.nextBlock) {
+    const t = m.nextBlock.topicId && bibTopic(m.nextBlock.topicId);
+    const links = t ? t.sources.filter((s) => s.url).slice(0, 3).map((s) => `<a class="hj-btn" href="${bibEsc(s.url)}" target="_blank" rel="noopener noreferrer">${bibEsc(s.provisions || s.name).slice(0, 40)} ↗</a>`).join("") : "";
+    next = `<div class="bib-next"><b>${bibEsc(m.nextBlock.time || "")} · ${bibEsc(bibBlockTitle(m.nextBlock))}</b>
+      <div class="bib-row">${links}${bibBtn("block-edit", "Abrir bloco", `data-id="${bibEsc(m.nextBlock.id)}"`)}${go("bhoje", "Ir para Hoje")}</div></div>`;
+  }
+  const maxMin = Math.max(1, ...m.minutesByDisc.values());
+  const hours = [...m.minutesByDisc.entries()].sort((a, b) => b[1] - a[1]).map(([id, min]) => {
+    const d = bibDiscipline(id);
+    return `<li><span>${d ? bibDot(d.color) + bibEsc(d.name) : "Sem disciplina"}</span><span class="an-bar"><i style="width:${(min / maxMin) * 100}%;background:${bibEsc(d ? d.color : "#c58a3a")}"></i></span><small>${bibEsc(formatMinutes(min))}</small></li>`;
+  }).join("");
+  const pctDone = m.planned ? Math.round((m.done / m.planned) * 100) : 0;
+  html += `<div class="hj-grid">
+    <section class="hj-card"><div class="hj-card-head"><h3>Próximo bloco</h3></div>${next}</section>
+    <section class="hj-card"><div class="hj-card-head"><h3>Semana</h3><span>${bibEsc(bibDayLabel(m.weekStart))} a ${bibEsc(bibDayLabel(m.weekEnd))}</span></div>
+      <p class="bib-big"><b>${m.done}</b> de ${m.planned} blocos feitos${m.planned ? ` <small>(${pctDone}%)</small>` : ""}</p>
+      <p class="bib-big"><b>${m.streak}</b> ${m.streak === 1 ? "dia seguido" : "dias seguidos"} estudando</p>
+      <p class="bib-big"><b>${m.dueReviews}</b> ${m.dueReviews === 1 ? "revisão vencida" : "revisões vencidas"}</p>
+      <div class="bib-row">${go("bsemana", "Ver semana")}</div></section></div>
+    <section class="hj-card"><div class="hj-card-head"><h3>Horas na semana por disciplina</h3><span>${bibEsc(formatMinutes(m.totalMinutes))} no total</span></div>
+      ${hours ? `<ul class="bib-bars">${hours}</ul>` : `<p class="bib-muted">Nenhum registro nesta semana ainda. Conclua um bloco para aparecer aqui.</p>`}
+      <div class="bib-row">${go("blog", "Ver registros")}</div></section>
+    <section class="hj-card"><div class="hj-card-head"><h3>Tópicos revisados por matéria</h3></div>
+      ${m.matters.length ? `<ul class="bib-bars">${m.matters.map((x) => `<li><span>${bibDot(x.discipline.color)}${bibEsc(x.matter.name)}</span><span class="an-bar"><i style="width:${x.pct || 0}%;background:${bibEsc(x.discipline.color)}"></i></span><small>${x.reviewed}/${x.total}</small></li>`).join("")}</ul>` : `<p class="bib-muted">Sem tópicos na biblioteca.</p>`}</section>
+    <section class="hj-card"><div class="hj-card-head"><h3>Parados há mais tempo</h3><span>para revisar</span></div>
+      ${m.stale.length ? `<ul class="an-list">${m.stale.map((x) => `<li class="an-item"><div class="an-item-main"><b>${bibEsc(x.topic.name)}</b><small>${x.days === null ? "sem data de estudo" : "parado há " + x.days + " dias"} · ${bibEsc(BIB_TOPIC_STATUS[x.topic.status])}</small></div><div class="an-actions">${bibBtn("topic-open", "Abrir", `data-id="${bibEsc(x.topic.id)}"`)}</div></li>`).join("")}</ul>` : `<p class="bib-muted">Nada parado. Os tópicos em estudo foram mexidos há menos de 7 dias.</p>`}</section>`;
+  return html;
+}
+
+function onBibPanelClick(d) {
+  if (d.bibAct === "goto") setStudiesTab(d.tab);
+}
+
+// ---------------- Cartão na tela Hoje ----------------
+// Mesma fonte dos Estudos: lê os blocos de hoje direto da biblioteca.
+function bibRoutineHtml() {
+  const iso = today();
+  const blocks = bibBlocksOn(iso);
+  if (!blocks.length) return `<div class="cr-today crt-routine"><div class="day-studies-head"><span aria-hidden="true">🗓</span> <strong>Blocos de hoje</strong></div><p class="rt-empty">Nenhum bloco de estudo hoje.</p></div>`;
+  const done = blocks.filter((b) => b.status === "feito").length;
+  return `<div class="cr-today crt-routine"><div class="day-studies-head"><span aria-hidden="true">🗓</span> <strong>Blocos de hoje</strong><span class="crt-count">${done} de ${plural(blocks.length, "bloco", "blocos")}</span></div>
+    <ol class="crt-list">${blocks.map((b) => {
+      const t = b.topicId && bibTopic(b.topicId);
+      const link = t ? (t.sources.find((s) => s.url) || null) : null;
+      return `<li class="bib-rt${b.status === "feito" ? " done" : ""}"><span>${bibEsc(b.time || "")}</span><b>${bibEsc(bibBlockTitle(b))}</b>
+        ${link && b.status !== "feito" ? `<a class="hj-btn" href="${bibEsc(link.url)}" target="_blank" rel="noopener noreferrer">Material ↗</a>` : ""}
+        ${b.status === "feito" ? `<span class="an-check">✓</span>` : `<button type="button" class="hj-btn primary" data-bib-rt="${bibEsc(b.id)}">Concluir</button>`}</li>`;
+    }).join("")}</ol></div>`;
+}
+// Atualiza o cartão do Hoje quando a biblioteca muda (sem redesenhar a tela toda).
+function renderBibToday() {
+  if (currentView === "today" && typeof render === "function") { try { render(); } catch {} }
+  updateStudiesNavCount();
+}
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-bib-rt]");
+  if (!btn) return;
+  // Abre a janela de conclusão (tempo e tópico já preenchidos, editáveis).
+  bibOpenComplete(btn.dataset.bibRt);
+});
+// ==================== Estudos · Biblioteca · Telas ====================
+// Abas novas dos Estudos: Hoje · Semana · Biblioteca · Registros · Painel.
+// Aqui só se monta HTML e se tratam cliques; os dados e as regras ficam em
+// 16-biblioteca-logica.js. As janelas (formulários) reaproveitam a janela
+// genérica da preparação ANPD (anpdOpenDialog).
+const BIB_TABS = ["bhoje", "bsemana", "bbib", "blog", "bpainel"];
+const bibOpen = new Set();          // o que está aberto na Biblioteca (d:, m:, t:)
+let bibWeek = "";                   // segunda-feira da semana mostrada em "Semana"
+let bibShowArchived = false;
+let bibDialogHandler = null;        // reação a botões extras dentro da janela atual
+const bibEsc = (v) => escapeHtml(String(v == null ? "" : v));
+const BIB_DAY_SHORT = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+
+function bibDayLabel(iso) {
+  const d = dateOfIsoSafe(iso);
+  return `${BIB_DAY_SHORT[d.getDay()]} ${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+const bibDot = (color) => `<i class="bib-dot" style="background:${bibEsc(color || "#9a98ac")}" aria-hidden="true"></i>`;
+const bibBtn = (act, label, attrs = "", cls = "") => `<button type="button" class="hj-btn ${cls}" data-bib-act="${act}" ${attrs}>${label}</button>`;
+function bibUndoBar() {
+  return bibUndoAvailable() ? `<div class="bib-undo"><span>Feito: ${bibEsc(bibUndoSnap.label)}.</span>${bibBtn("undo", "↶ Desfazer")}</div>` : "";
+}
+function bibHead(title, sub) {
+  return `<div class="studies-top"><div class="studies-brand"><span class="studies-r lg">r</span><div><h2>${bibEsc(title)}</h2><p>${bibEsc(sub)}</p></div></div></div>`;
+}
+function bibEmptyLibraryHtml() {
+  return `<section class="hj-card bib-empty"><h3>Sua biblioteca está vazia</h3>
+    <p>Importe o arquivo <b>seed-biblioteca-anpd.json</b> para começar (disciplinas, matérias, tópicos, fontes com link e o modelo da semana). Depois tudo pode ser editado aqui.</p>
+    <div class="bib-row">${bibBtn("import", "⬆ Importar JSON", "", "primary")}${bibBtn("disc-new", "+ Criar disciplina")}</div></section>`;
+}
+
+// ---------------- Fontes (o que ler e onde) ----------------
+function bibSourceHtml(s, topicId, editable) {
+  const link = s.url
+    ? `<a class="hj-btn" href="${bibEsc(s.url)}" target="_blank" rel="noopener noreferrer">Abrir ↗</a>`
+    : `<span class="bib-nolink">sem link</span>`;
+  return `<li class="bib-src"><div class="bib-src-main">
+      <span class="bib-type">${bibEsc(BIB_SOURCE_TYPES[s.type] || s.type)}</span> <b>${bibEsc(s.name)}</b>
+      ${s.provisions ? `<span class="bib-prov">${bibEsc(s.provisions)}</span>` : ""}
+      ${s.verify ? `<span class="bib-verify" title="Conferir antes de confiar">a verificar</span>` : ""}
+      ${s.note ? `<small>${bibEsc(s.note)}</small>` : ""}</div>
+    <div class="bib-src-act">${link}${editable ? bibBtn("src-edit", "✎", `data-topic="${bibEsc(topicId)}" data-id="${bibEsc(s.id)}" aria-label="Editar fonte"`) : ""}</div></li>`;
+}
+// Painel "O que estudar hoje" de um bloco.
+function bibStudyPanelHtml(b) {
+  const t = b.topicId && bibTopic(b.topicId);
+  if (!t) {
+    return `<div class="bib-study"><p class="bib-muted">${b.freeText ? "Bloco em texto livre." : "Sem tópico."} Escolha um tópico da biblioteca para ver aqui o que ler.</p>${bibBtn("block-swap", "Escolher tópico", `data-id="${bibEsc(b.id)}"`)}</div>`;
+  }
+  const sources = t.sources.length
+    ? `<ul class="bib-srcs">${t.sources.map((s) => bibSourceHtml(s, t.id, false)).join("")}</ul>`
+    : `<p class="bib-muted">Este tópico ainda não tem fontes. ${bibBtn("src-new", "+ Adicionar fonte", `data-topic="${bibEsc(t.id)}"`)}</p>`;
+  return `<div class="bib-study"><h4>O que estudar hoje</h4>
+    ${t.focus ? `<p class="bib-focus">🎯 ${bibEsc(t.focus)}</p>` : ""}${sources}
+    <div class="bib-row">${bibBtn("topic-open", "Abrir na biblioteca", `data-id="${bibEsc(t.id)}"`)}</div></div>`;
+}
+
+// ---------------- Blocos ----------------
+function bibBlockHtml(b, opts = {}) {
+  const d = bibDiscipline(b.disciplineId);
+  const t = b.topicId && bibTopic(b.topicId);
+  const m = t && bibMatter(t.matterId);
+  const sub = [d ? bibDot(d.color) + bibEsc(d.name) : "", bibEsc(BIB_BLOCK_TYPES[b.type] || ""), m ? bibEsc(m.name) : ""].filter(Boolean).join(" · ");
+  const id = `data-id="${bibEsc(b.id)}"`;
+  const actions = b.status === "feito"
+    ? `<span class="an-check" title="Feito">✓</span>${bibBtn("block-reopen", "Desmarcar", id)}`
+    : `${bibBtn("block-done", "Concluir", id, "primary")}${bibBtn("block-swap", "Trocar tópico", id)}${bibBtn("block-postpone", "Adiar", id)}`;
+  return `<li class="bib-block ${bibEsc(b.status)}">
+    <div class="bib-block-time"><b>${bibEsc(b.time || "—")}</b><small>${b.duration} min</small></div>
+    <div class="bib-block-main"><b>${bibEsc(bibBlockTitle(b))}</b><small>${sub}${b.status === "adiado" ? " · adiado" : ""}</small>
+      ${b.note ? `<small>📝 ${bibEsc(b.note)}</small>` : ""}${opts.detail && b.status !== "feito" ? bibStudyPanelHtml(b) : ""}</div>
+    <div class="bib-block-act">${actions}${bibBtn("block-edit", "✎", `${id} aria-label="Editar bloco"`)}</div></li>`;
+}
+const bibBlocksOn = (iso) => bibState.blocks.filter((b) => b.date === iso).sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99"));
+
+// ---------------- Aba Hoje ----------------
+function bibTodayHtml() {
+  const iso = today();
+  let html = bibHead("Estudos de hoje", bibDayLabel(iso)) + bibUndoBar();
+  if (!bibState.disciplines.length) return html + bibEmptyLibraryHtml();
+  const blocks = bibBlocksOn(iso);
+  const firstPending = blocks.find((b) => b.status !== "feito");
+  const due = bibDueReviews(iso);
+  html += `<section class="hj-card"><div class="hj-card-head"><h3>Blocos de hoje</h3><span>${blocks.filter((b) => b.status === "feito").length}/${blocks.length} feitos</span></div>`;
+  html += blocks.length
+    ? `<ul class="bib-blocks">${blocks.map((b) => bibBlockHtml(b, { detail: b === firstPending })).join("")}</ul>`
+    : `<p class="bib-muted">Nenhum bloco hoje.</p>`;
+  const weekEmpty = !bibState.blocks.some((b) => b.date >= bibWeekStart(iso) && b.date <= addDaysIso(bibWeekStart(iso), 6));
+  html += `<div class="bib-row">${bibBtn("block-new", "+ Novo bloco", `data-date="${iso}"`, "primary")}${weekEmpty && bibState.template.length ? bibBtn("week-gen", "Gerar a semana pelo modelo", `data-date="${iso}"`) : ""}</div></section>`;
+  if (due.length) {
+    html += `<section class="hj-card"><div class="hj-card-head"><h3>Revisões</h3><span>${due.length} para fazer</span></div><ul class="an-list">${due.slice(0, 12).map(({ topic, review }) => {
+      const disc = bibDisciplineOfTopic(topic);
+      return `<li class="an-item"><div class="an-item-main"><b>${bibEsc(topic.name)}</b><small>${disc ? bibEsc(disc.name) + " · " : ""}revisão de ${review.days} dia${review.days > 1 ? "s" : ""} · venceu em ${bibEsc(bibDayLabel(review.due))}</small></div>
+        <div class="an-actions">${bibBtn("topic-open", "Ver fontes", `data-id="${bibEsc(topic.id)}"`)}${bibBtn("review-done", "Revisei", `data-topic="${bibEsc(topic.id)}" data-id="${bibEsc(review.id)}"`, "primary")}</div></li>`;
+    }).join("")}</ul></section>`;
+  }
+  return html;
+}
+
+// ---------------- Aba Semana ----------------
+function bibWeekHtml() {
+  if (!bibWeek) bibWeek = bibWeekStart(today());
+  const days = Array.from({ length: 7 }, (_, i) => addDaysIso(bibWeek, i));
+  let html = bibHead("Cronograma da semana", bibDayLabel(days[0]) + " a " + bibDayLabel(days[6])) + bibUndoBar();
+  if (!bibState.disciplines.length) return html + bibEmptyLibraryHtml();
+  const planned = bibState.blocks.filter((b) => days.includes(b.date));
+  html += `<div class="bib-row bib-weeknav">${bibBtn("week-prev", "‹ Anterior")}${bibBtn("week-now", "Esta semana")}${bibBtn("week-next", "Próxima ›")}
+    ${bibState.template.length ? bibBtn("week-gen", "Gerar pelo modelo", `data-date="${bibWeek}"`) : ""}</div>`;
+  days.forEach((iso) => {
+    const blocks = bibBlocksOn(iso);
+    html += `<section class="hj-card${iso === today() ? " bib-today" : ""}"><div class="hj-card-head"><h3>${bibEsc(bibDayLabel(iso))}</h3>${bibBtn("block-new", "+ Bloco", `data-date="${iso}"`)}</div>
+      ${blocks.length ? `<ul class="bib-blocks">${blocks.map((b) => bibBlockHtml(b)).join("")}</ul>` : `<p class="bib-muted">Livre.</p>`}</section>`;
+  });
+  if (!planned.length) html += `<p class="bib-muted">Nenhum bloco nesta semana. Use “Gerar pelo modelo” ou crie blocos nos dias.</p>`;
+  // Modelo semanal (editável)
+  html += `<details class="hj-card bib-tpl"${bibOpen.has("tpl") ? " open" : ""} data-bib-open="tpl"><summary><b>Modelo semanal</b> <small>${bibState.template.length} blocos · base para “Gerar pelo modelo”</small></summary>
+    <ul class="bib-blocks">${BIB_WEEKDAYS.slice(1).concat(["dom"]).flatMap((day) => bibState.template.filter((x) => x.day === day).sort((a, b) => a.time.localeCompare(b.time)).map((x) => {
+      const d = bibDiscipline(x.disciplineId);
+      return `<li class="bib-block"><div class="bib-block-time"><b>${bibEsc(x.time)}</b><small>${x.duration} min</small></div><div class="bib-block-main"><b>${bibEsc(BIB_WEEKDAY_NAMES[x.day])} · ${d ? bibEsc(d.name) : "—"}</b><small>${bibEsc(BIB_BLOCK_TYPES[x.type])} · ${bibEsc(bibTplTopicLabel(x.topic))}</small></div><div class="bib-block-act">${bibBtn("tpl-edit", "✎", `data-id="${bibEsc(x.id)}"`)}</div></li>`;
+    })).join("")}</ul><div class="bib-row">${bibBtn("tpl-new", "+ Bloco no modelo")}</div></details>`;
+  return html;
+}
+const bibTplTopicLabel = (v) => ({ proximo: "próximo tópico não estudado", livre: "tópico livre", semana: "questões dos tópicos da semana", revisoes: "revisões pendentes" })[v] || v;
+
+// ---------------- Aba Biblioteca ----------------
+function bibTopicRowHtml(t) {
+  const open = bibOpen.has("t:" + t.id);
+  const due = t.reviews.filter((r) => !r.done && r.due <= today()).length;
+  const statusSel = `<select data-bib-status="${bibEsc(t.id)}" class="bib-status ${bibEsc(t.status)}" aria-label="Status do tópico">${Object.entries(BIB_TOPIC_STATUS).map(([k, v]) => `<option value="${k}"${k === t.status ? " selected" : ""}>${v}</option>`).join("")}</select>`;
+  return `<details class="bib-topic"${open ? " open" : ""} data-bib-open="t:${bibEsc(t.id)}" id="bib-t-${bibEsc(t.id)}">
+    <summary><span class="bib-topic-name">${bibEsc(t.name)}</span>
+      <span class="bib-chips">${t.sessions ? `<small>${t.sessions} sessão${t.sessions > 1 ? "ões" : ""}</small>` : ""}${t.sources.some((s) => s.verify) ? `<span class="bib-verify">a verificar</span>` : ""}${due ? `<span class="bib-due">${due} revisão</span>` : ""}</span></summary>
+    <div class="bib-topic-body">
+      <div class="bib-row">${statusSel}<small class="bib-muted">${t.lastReview ? "revisado em " + bibEsc(bibDayLabel(t.lastReview)) : "nunca revisado"}${t.lastStudied ? " · estudado em " + bibEsc(bibDayLabel(t.lastStudied)) : ""}</small></div>
+      ${t.focus ? `<p class="bib-focus">🎯 ${bibEsc(t.focus)}</p>` : ""}
+      ${t.sources.length ? `<ul class="bib-srcs">${t.sources.map((s) => bibSourceHtml(s, t.id, true)).join("")}</ul>` : `<p class="bib-muted">Sem fontes ainda.</p>`}
+      <div class="bib-row">${bibBtn("src-new", "+ Fonte", `data-topic="${bibEsc(t.id)}"`)}${bibBtn("block-new", "Criar bloco", `data-topic="${bibEsc(t.id)}" data-date="${today()}"`)}${bibBtn("topic-edit", "✎ Editar tópico", `data-id="${bibEsc(t.id)}"`)}</div>
+    </div></details>`;
+}
+function bibLibraryHtml() {
+  let html = bibHead("Biblioteca de estudos", "Disciplina › matéria › tópico › fontes. Tudo editável.") + bibUndoBar();
+  html += `<div class="bib-row bib-toolbar">${bibBtn("disc-new", "+ Disciplina", "", "primary")}${bibBtn("import", "⬆ Importar JSON")}${bibBtn("export", "⬇ Exportar JSON")}
+    <label class="bib-check"><input type="checkbox" data-bib-archived ${bibShowArchived ? "checked" : ""}/> mostrar arquivadas</label></div>
+    <div class="bib-search"><input type="search" id="bibSearchInput" placeholder="Buscar lei, artigo, palavra…" autocomplete="off" aria-label="Buscar na biblioteca" /></div><div id="bibSearchResults"></div>`;
+  if (!bibState.disciplines.length) return html + bibEmptyLibraryHtml();
+  const discs = bibState.disciplines.slice().sort((a, b) => a.order - b.order).filter((d) => bibShowArchived || !d.archived);
+  html += discs.map((d) => {
+    const matters = bibMattersOf(d.id);
+    const topics = bibTopicsOfDiscipline(d.id);
+    const reviewed = topics.filter((t) => t.status === "revisado" || t.status === "dominado").length;
+    return `<details class="hj-card bib-disc"${bibOpen.has("d:" + d.id) ? " open" : ""} data-bib-open="d:${bibEsc(d.id)}">
+      <summary>${bibDot(d.color)}<b>${bibEsc(d.name)}</b>${d.archived ? ` <span class="bib-verify">arquivada</span>` : ""}<small>${topics.length} tópicos · ${reviewed} revisados</small></summary>
+      ${d.note ? `<p class="bib-muted">${bibEsc(d.note)}</p>` : ""}
+      <div class="bib-row">${bibBtn("matter-new", "+ Matéria", `data-disc="${bibEsc(d.id)}"`)}${bibBtn("disc-edit", "✎ Editar disciplina", `data-id="${bibEsc(d.id)}"`)}</div>
+      ${matters.map((m) => {
+        const mt = bibTopicsOf(m.id);
+        const rev = mt.filter((t) => t.status === "revisado" || t.status === "dominado").length;
+        return `<details class="bib-matter"${bibOpen.has("m:" + m.id) ? " open" : ""} data-bib-open="m:${bibEsc(m.id)}"><summary><b>${bibEsc(m.name)}</b><small>${rev}/${mt.length} revisados</small></summary>
+          <div class="bib-row">${bibBtn("topic-new", "+ Tópico", `data-matter="${bibEsc(m.id)}"`)}${bibBtn("matter-edit", "✎ Editar matéria", `data-id="${bibEsc(m.id)}"`)}</div>
+          ${mt.map(bibTopicRowHtml).join("") || `<p class="bib-muted">Sem tópicos.</p>`}</details>`;
+      }).join("") || `<p class="bib-muted">Sem matérias.</p>`}</details>`;
+  }).join("");
+  return html;
+}
+function bibSearchHtml(query) {
+  const hits = bibSearch(query);
+  if (!normalizeSearchText(query)) return "";
+  if (!hits.length) return `<p class="bib-muted">Nada encontrado para “${bibEsc(query)}”.</p>`;
+  return `<ul class="an-list bib-hits">${hits.map((t) => {
+    const d = bibDisciplineOfTopic(t);
+    const src = t.sources.filter((s) => normalizeSearchText([s.name, s.provisions].join(" ")).includes(normalizeSearchText(query).split(/\s+/)[0])).slice(0, 2);
+    return `<li class="an-item"><div class="an-item-main"><b>${bibEsc(t.name)}</b><small>${d ? bibEsc(d.name) + " › " : ""}${bibEsc((bibMatter(t.matterId) || {}).name || "")}${src.length ? " · " + src.map((s) => bibEsc(s.name + (s.provisions ? " (" + s.provisions + ")" : ""))).join("; ") : ""}</small></div>
+      <div class="an-actions">${bibBtn("topic-open", "Abrir", `data-id="${bibEsc(t.id)}"`)}</div></li>`;
+  }).join("")}</ul>`;
+}
+
+// ---------------- Aba Registros ----------------
+function bibLogRowHtml(l) {
+  const d = bibDiscipline(l.disciplineId);
+  const t = l.topicId && bibTopic(l.topicId);
+  const q = l.questions ? ` · ${l.correct}/${l.questions} questões` : "";
+  return `<li class="an-item"><div class="an-item-main"><b>${bibEsc(t ? t.name : l.freeText || "Estudo avulso")}</b>
+    <small>${bibEsc(bibDayLabel(l.date))} · ${d ? bibEsc(d.name) + " · " : ""}${bibEsc(formatMinutes(l.minutes))}${q}</small>${l.note ? `<small>📝 ${bibEsc(l.note)}</small>` : ""}</div>
+    <div class="an-actions">${bibBtn("log-edit", "✎ Editar", `data-id="${bibEsc(l.id)}"`)}</div></li>`;
+}
+function bibLogsHtml() {
+  const logs = bibState.logs.slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+  return bibHead("Registros de estudo", "Gerados ao concluir um bloco ou criados avulsos. Dá para editar e excluir.") + bibUndoBar() +
+    `<div class="bib-row">${bibBtn("log-new", "+ Registro avulso", "", "primary")}</div>
+    <section class="hj-card">${logs.length ? `<ul class="an-list">${logs.slice(0, 120).map(bibLogRowHtml).join("")}</ul>` : `<p class="bib-muted">Nenhum registro ainda. Conclua um bloco ou crie um registro avulso.</p>`}</section>`;
+}
+
+// ---------------- Desenho da área ----------------
+function renderBibTab() {
+  const el = $("#studiesPanelBib");
+  if (!el) return;
+  // Não troca o texto da busca enquanto a pessoa digita nela.
+  const html = studiesTab === "bhoje" ? bibTodayHtml()
+    : studiesTab === "bsemana" ? bibWeekHtml()
+    : studiesTab === "bbib" ? bibLibraryHtml()
+    : studiesTab === "blog" ? bibLogsHtml()
+    : bibPanelHtml();
+  const search = $("#bibSearchInput");
+  const q = search ? search.value : "";
+  el.innerHTML = html;
+  const again = $("#bibSearchInput");
+  if (again && q) { again.value = q; $("#bibSearchResults").innerHTML = bibSearchHtml(q); }
+}
+
+// ---------------- Janelas (formulários) ----------------
+const bibTopicOptions = (disciplineId, current) => {
+  const groups = bibMattersOf(disciplineId).map((m) => {
+    const opts = bibTopicsOf(m.id).map((t) => `<option value="${bibEsc(t.id)}"${t.id === current ? " selected" : ""}>${bibEsc(t.name)}${t.status === "nao_iniciado" ? "" : " (" + BIB_TOPIC_STATUS[t.status].toLowerCase() + ")"}</option>`).join("");
+    return opts ? `<optgroup label="${bibEsc(m.name)}">${opts}</optgroup>` : "";
+  }).join("");
+  return `<option value="">— texto livre —</option>` + groups;
+};
+const bibDiscOptions = (current, allowNone) => (allowNone ? `<option value="">(nenhuma)</option>` : "") + bibState.disciplines.filter((d) => !d.archived || d.id === current)
+  .map((d) => `<option value="${bibEsc(d.id)}"${d.id === current ? " selected" : ""}>${bibEsc(d.name)}</option>`).join("");
+const bibDeleteBtn = (act, attrs) => `<button type="button" class="secondary-button bib-danger" data-bib-dlg="${act}" ${attrs || ""}>Excluir</button>`;
+const bibNum = (form, name) => Math.max(0, Math.round(Number(anpdVal(form, name)) || 0));
+
+function bibOpenDialog(title, body, onSubmit, opts) {
+  bibDialogHandler = (opts && opts.onExtra) || null;
+  anpdOpenDialog(title, body, (form) => { const r = onSubmit(form); return r === false ? false : "saved"; }, opts);
+}
+function bibCloseDialog() { anpdCloseDialog(); bibDialogHandler = null; }
+
+function bibDisciplineDialog(id) {
+  const d = id ? bibDiscipline(id) : null;
+  bibOpenDialog(d ? "Editar disciplina" : "Nova disciplina",
+    anpdField("Nome", `<input name="name" required maxlength="80" value="${bibEsc(d ? d.name : "")}" />`) +
+    anpdField("Cor", `<input name="color" type="color" value="${bibEsc(d ? d.color : BIB_PALETTE[bibState.disciplines.length % BIB_PALETTE.length])}" />`) +
+    anpdField("Peso", `<select name="weight">${anpdOptions([["", "—"], ["alto", "Alto"], ["medio", "Médio"], ["pessoal", "Pessoal"]], d ? d.weight : "")}</select>`) +
+    anpdField("Concurso / curso", `<input name="contest" maxlength="80" value="${bibEsc(d ? d.contest : "")}" />`) +
+    anpdField("Observação", `<textarea name="note" rows="2" maxlength="600">${bibEsc(d ? d.note : "")}</textarea>`) +
+    (d ? `<label class="bib-check"><input type="checkbox" name="archived" ${d.archived ? "checked" : ""}/> Arquivada (some das listas, sem apagar nada)</label>` : ""),
+    (form) => {
+      const name = anpdVal(form, "name").trim();
+      if (!name) return false;
+      bibSaveDiscipline({ id: d ? d.id : undefined, name, color: anpdVal(form, "color"), weight: anpdVal(form, "weight"), contest: anpdVal(form, "contest"), note: anpdVal(form, "note"), archived: form.elements.archived ? form.elements.archived.checked : false });
+    },
+    { extra: d ? bibDeleteBtn("disc-del") : "", onExtra: (act) => {
+      if (act !== "disc-del") return;
+      const n = bibTopicsOfDiscipline(d.id).length;
+      if (!confirm(`Excluir a disciplina “${d.name}”, com ${bibMattersOf(d.id).length} matérias e ${n} tópicos? Os blocos e registros antigos ficam, sem a disciplina. Dá para desfazer logo depois.`)) return;
+      bibCloseDialog(); bibDeleteDiscipline(d.id);
+    } });
+}
+function bibMatterDialog(id, disciplineId) {
+  const m = id ? bibMatter(id) : null;
+  bibOpenDialog(m ? "Editar matéria" : "Nova matéria",
+    anpdField("Nome", `<input name="name" required maxlength="160" value="${bibEsc(m ? m.name : "")}" />`),
+    (form) => { const name = anpdVal(form, "name").trim(); if (!name) return false; bibSaveMatter({ id: m ? m.id : undefined, disciplineId: m ? m.disciplineId : disciplineId, name }); bibOpen.add("d:" + (m ? m.disciplineId : disciplineId)); },
+    { extra: m ? bibDeleteBtn("matter-del") : "", onExtra: (act) => {
+      if (act !== "matter-del") return;
+      if (!confirm(`Excluir a matéria “${m.name}” e seus ${bibTopicsOf(m.id).length} tópicos? Dá para desfazer logo depois.`)) return;
+      bibCloseDialog(); bibDeleteMatter(m.id);
+    } });
+}
+function bibTopicDialog(id, matterId) {
+  const t = id ? bibTopic(id) : null;
+  bibOpenDialog(t ? "Editar tópico" : "Novo tópico",
+    anpdField("Nome", `<input name="name" required maxlength="240" value="${bibEsc(t ? t.name : "")}" />`) +
+    anpdField("Sessões estimadas (blocos de ~1h)", `<input name="sessions" type="number" min="0" max="100" value="${t ? t.sessions : 1}" />`) +
+    anpdField("O que cai / como estudar", `<textarea name="focus" rows="3" maxlength="1200">${bibEsc(t ? t.focus : "")}</textarea>`) +
+    anpdField("Status", `<select name="status">${anpdOptions(Object.entries(BIB_TOPIC_STATUS), t ? t.status : "nao_iniciado")}</select>`),
+    (form) => {
+      const name = anpdVal(form, "name").trim();
+      if (!name) return false;
+      bibSaveTopic({ id: t ? t.id : undefined, matterId: t ? t.matterId : matterId, name, sessions: bibNum(form, "sessions"), focus: anpdVal(form, "focus"), status: anpdVal(form, "status") });
+      bibOpen.add("m:" + (t ? t.matterId : matterId));
+    },
+    { extra: t ? bibDeleteBtn("topic-del") : "", onExtra: (act) => {
+      if (act !== "topic-del") return;
+      if (!confirm(`Excluir o tópico “${t.name}” com ${t.sources.length} fontes? Os blocos dele viram texto livre. Dá para desfazer logo depois.`)) return;
+      bibCloseDialog(); bibDeleteTopic(t.id);
+    } });
+}
+function bibSourceDialog(topicId, id) {
+  const t = bibTopic(topicId);
+  const s = t && id ? t.sources.find((x) => x.id === id) : null;
+  if (!t) return;
+  bibOpenDialog(s ? "Editar fonte" : "Nova fonte",
+    anpdField("Tipo", `<select name="type">${anpdOptions(Object.entries(BIB_SOURCE_TYPES), s ? s.type : "artigos")}</select>`) +
+    anpdField("Nome", `<input name="name" required maxlength="300" value="${bibEsc(s ? s.name : "")}" placeholder="Ex.: LGPD (Lei 13.709/2018)" />`) +
+    anpdField("Dispositivos / trechos", `<input name="provisions" maxlength="300" value="${bibEsc(s ? s.provisions : "")}" placeholder="Ex.: arts. 7º e 11" />`) +
+    anpdField("Link", `<input name="url" type="url" maxlength="600" value="${bibEsc(s ? s.url : "")}" placeholder="https://…" />`, "Prefira fonte oficial. Se não tiver certeza, deixe vazio e marque “a verificar”.") +
+    anpdField("Observação", `<textarea name="note" rows="2" maxlength="600">${bibEsc(s ? s.note : "")}</textarea>`) +
+    `<label class="bib-check"><input type="checkbox" name="verify" ${s && s.verify ? "checked" : ""}/> A verificar (conferir antes de confiar)</label>`,
+    (form) => {
+      const name = anpdVal(form, "name").trim();
+      if (!name) return false;
+      bibSaveSource(topicId, { id: s ? s.id : undefined, type: anpdVal(form, "type"), name, provisions: anpdVal(form, "provisions"), url: anpdVal(form, "url").trim(), note: anpdVal(form, "note"), verify: form.elements.verify.checked });
+    },
+    { extra: s ? bibDeleteBtn("src-del") : "", onExtra: (act) => {
+      if (act !== "src-del") return;
+      if (!confirm(`Excluir a fonte “${s.name}”? Dá para desfazer logo depois.`)) return;
+      bibCloseDialog(); bibDeleteSource(topicId, s.id);
+    } });
+}
+
+function bibBlockDialog(id, preset) {
+  const b = id ? bibState.blocks.find((x) => x.id === id) : null;
+  const p = preset || {};
+  const disciplineId = b ? b.disciplineId : (p.topicId && (bibDisciplineOfTopic(bibTopic(p.topicId)) || {}).id) || p.disciplineId || (bibActiveDisciplines()[0] || {}).id || "";
+  // Ao criar, já sugere o próximo tópico não estudado da disciplina.
+  const topicId = b ? b.topicId : p.topicId || ((bibNextTopic(disciplineId) || {}).id || "");
+  bibOpenDialog(b ? "Editar bloco" : "Novo bloco",
+    `<div class="an-grid2">${anpdField("Dia", `<input name="date" type="date" required value="${bibEsc(b ? b.date : p.date || today())}" />`)}${anpdField("Horário", `<input name="time" type="time" value="${bibEsc(b ? b.time : "19:00")}" />`)}</div>
+    <div class="an-grid2">${anpdField("Duração (min)", `<input name="duration" type="number" min="5" max="600" step="5" value="${b ? b.duration : 60}" />`)}${anpdField("Tipo", `<select name="type">${anpdOptions(Object.entries(BIB_BLOCK_TYPES), b ? b.type : "teoria")}</select>`)}</div>` +
+    anpdField("Disciplina", `<select name="disciplineId" data-bib-disc-change>${bibDiscOptions(disciplineId, true)}</select>`) +
+    anpdField("Tópico da biblioteca", `<select name="topicId">${bibTopicOptions(disciplineId, topicId)}</select>`, "Ao criar, sugerimos o próximo tópico ainda não estudado.") +
+    anpdField("Ou texto livre", `<input name="freeText" maxlength="240" value="${bibEsc(b ? b.freeText : "")}" placeholder="Ex.: Crase – exercícios" />`) +
+    (b ? anpdField("Status", `<select name="status">${anpdOptions(Object.entries(BIB_BLOCK_STATUS), b.status)}</select>`) : "") +
+    anpdField("Observações", `<textarea name="note" rows="2" maxlength="1200">${bibEsc(b ? b.note : "")}</textarea>`),
+    (form) => {
+      const date = anpdVal(form, "date");
+      if (!date) return false;
+      const tId = anpdVal(form, "topicId");
+      const t = tId && bibTopic(tId);
+      const data = { id: b ? b.id : undefined, date, time: anpdVal(form, "time"), duration: bibNum(form, "duration") || 60, type: anpdVal(form, "type"),
+        topicId: tId, disciplineId: t ? (bibDisciplineOfTopic(t) || {}).id || anpdVal(form, "disciplineId") : anpdVal(form, "disciplineId"),
+        freeText: anpdVal(form, "freeText"), note: anpdVal(form, "note") };
+      if (form.elements.status) data.status = anpdVal(form, "status");
+      if (b && data.status === "feito" && b.status !== "feito") { bibSaveBlock(data); bibOpenComplete(b.id); return; }
+      bibSaveBlock(data);
+    },
+    { extra: b ? `<button type="button" class="secondary-button" data-bib-dlg="block-dup">Duplicar</button>${bibDeleteBtn("block-del")}` : "", onExtra: (act, form) => {
+      if (act === "block-dup") { bibCloseDialog(); bibDuplicateBlock(b.id, addDaysIso(b.date, 7)); showToast("Bloco duplicado para daqui a 7 dias."); return; }
+      if (act === "block-del") { if (!confirm("Excluir este bloco? Dá para desfazer logo depois.")) return; bibCloseDialog(); bibDeleteBlock(b.id); }
+    } });
+}
+// Trocar o tópico de um bloco em poucos toques: sugestões + busca.
+function bibSwapDialog(blockId) {
+  const b = bibState.blocks.find((x) => x.id === blockId);
+  if (!b) return;
+  const suggestions = [];
+  const skip = [];
+  for (let i = 0; i < 5; i++) { const t = bibNextTopic(b.disciplineId, skip); if (!t) break; suggestions.push(t); skip.push(t.id); }
+  const row = (t) => `<button type="button" class="bib-pick" data-bib-pick="${bibEsc(t.id)}"><b>${bibEsc(t.name)}</b><small>${bibEsc(bibTopicLabel(t).split(" › ")[0])} · ${bibEsc(BIB_TOPIC_STATUS[t.status])}</small></button>`;
+  bibOpenDialog("Trocar tópico",
+    `<input type="search" id="bibSwapSearch" placeholder="Buscar tópico, lei, artigo…" autocomplete="off" />
+     <div id="bibSwapList" class="bib-picks">${suggestions.length ? `<small class="bib-muted">Próximos não estudados</small>` + suggestions.map(row).join("") : `<small class="bib-muted">Digite para buscar.</small>`}</div>
+     <small class="bib-muted">Ou deixe em texto livre:</small><input name="freeText" maxlength="240" value="${bibEsc(b.freeText)}" placeholder="Ex.: Crase – exercícios" />`,
+    (form) => { const text = anpdVal(form, "freeText").trim(); if (!text) return false; bibSaveBlock({ id: b.id, topicId: "", freeText: text }); },
+    { submit: "Usar texto livre", onExtra: null });
+  bibDialogHandler = (act, form, ev) => {
+    if (act !== "pick") return;
+    const t = bibTopic(ev.target.closest("[data-bib-pick]").dataset.bibPick);
+    if (!t) return;
+    bibCloseDialog();
+    bibSaveBlock({ id: b.id, topicId: t.id, freeText: "", disciplineId: (bibDisciplineOfTopic(t) || {}).id || b.disciplineId });
+  };
+  const box = $("#anpdDialog");
+  const search = $("#bibSwapSearch");
+  if (search) search.addEventListener("input", () => {
+    const hits = search.value.trim() ? bibSearch(search.value) : suggestions;
+    $("#bibSwapList").innerHTML = hits.length ? hits.slice(0, 20).map(row).join("") : `<small class="bib-muted">Nada encontrado.</small>`;
+  });
+  void box;
+}
+
+// Concluir bloco → registro com tempo e tópico já preenchidos (editáveis).
+function bibOpenComplete(blockId) {
+  const b = bibState.blocks.find((x) => x.id === blockId);
+  if (!b) return;
+  const t = b.topicId && bibTopic(b.topicId);
+  const suggested = t ? (t.status === "nao_iniciado" ? "em_estudo" : t.status) : "";
+  bibOpenDialog("Concluir: " + bibBlockTitle(b),
+    `<div class="an-grid2">${anpdField("Tempo (min)", `<input name="minutes" type="number" min="0" max="1440" value="${b.duration}" />`)}${anpdField("Questões feitas", `<input name="questions" type="number" min="0" value="0" />`)}</div>
+     ${anpdField("Acertos", `<input name="correct" type="number" min="0" value="0" />`)}` +
+    (t ? anpdField("Status do tópico", `<select name="topicStatus">${anpdOptions(Object.entries(BIB_TOPIC_STATUS), suggested)}</select>`, "Ao concluir, as revisões (1, 7, 15, 30 e 60 dias) são agendadas no tópico.") : "") +
+    anpdField("Anotações", `<textarea name="note" rows="3" maxlength="2000"></textarea>`),
+    (form) => {
+      bibCompleteBlock(b.id, { minutes: bibNum(form, "minutes"), questions: bibNum(form, "questions"), correct: bibNum(form, "correct"), note: anpdVal(form, "note"), topicStatus: form.elements.topicStatus ? anpdVal(form, "topicStatus") : "" });
+      showToast("Bloco concluído e registro criado.");
+    }, { submit: "Concluir" });
+}
+
+function bibLogDialog(id) {
+  const l = id ? bibState.logs.find((x) => x.id === id) : null;
+  const disciplineId = l ? l.disciplineId : (bibActiveDisciplines()[0] || {}).id || "";
+  bibOpenDialog(l ? "Editar registro" : "Registro avulso",
+    `<div class="an-grid2">${anpdField("Dia", `<input name="date" type="date" required value="${bibEsc(l ? l.date : today())}" />`)}${anpdField("Tempo (min)", `<input name="minutes" type="number" min="0" max="1440" value="${l ? l.minutes : 60}" />`)}</div>` +
+    anpdField("Disciplina", `<select name="disciplineId" data-bib-disc-change>${bibDiscOptions(disciplineId, true)}</select>`) +
+    anpdField("Tópico", `<select name="topicId">${bibTopicOptions(disciplineId, l ? l.topicId : "")}</select>`) +
+    anpdField("Ou texto livre", `<input name="freeText" maxlength="240" value="${bibEsc(l ? l.freeText : "")}" />`) +
+    `<div class="an-grid2">${anpdField("Questões feitas", `<input name="questions" type="number" min="0" value="${l ? l.questions : 0}" />`)}${anpdField("Acertos", `<input name="correct" type="number" min="0" value="${l ? l.correct : 0}" />`)}</div>` +
+    anpdField("Anotações", `<textarea name="note" rows="3" maxlength="2000">${bibEsc(l ? l.note : "")}</textarea>`),
+    (form) => {
+      const tId = anpdVal(form, "topicId");
+      const t = tId && bibTopic(tId);
+      bibSaveLog({ id: l ? l.id : undefined, date: anpdVal(form, "date") || today(), minutes: bibNum(form, "minutes"), topicId: tId, freeText: anpdVal(form, "freeText"),
+        disciplineId: t ? (bibDisciplineOfTopic(t) || {}).id || "" : anpdVal(form, "disciplineId"), questions: bibNum(form, "questions"), correct: bibNum(form, "correct"), note: anpdVal(form, "note") });
+      if (t && !l) { t.lastStudied = anpdVal(form, "date") || today(); if (t.status === "nao_iniciado") t.status = "em_estudo"; saveBib(); }
+    },
+    { extra: l ? bibDeleteBtn("log-del") : "", onExtra: (act) => {
+      if (act !== "log-del") return;
+      if (!confirm("Excluir este registro? Dá para desfazer logo depois.")) return;
+      bibCloseDialog(); bibDeleteLog(l.id);
+    } });
+}
+
+function bibTemplateDialog(id) {
+  const x = id ? bibState.template.find((t) => t.id === id) : null;
+  bibOpenDialog(x ? "Editar bloco do modelo" : "Novo bloco no modelo",
+    anpdField("Dia da semana", `<select name="day">${anpdOptions(BIB_WEEKDAYS.slice(1).concat(["dom"]).map((d) => [d, BIB_WEEKDAY_NAMES[d]]), x ? x.day : "seg")}</select>`) +
+    `<div class="an-grid2">${anpdField("Horário", `<input name="time" type="time" value="${bibEsc(x ? x.time : "19:00")}" />`)}${anpdField("Duração (min)", `<input name="duration" type="number" min="5" max="600" step="5" value="${x ? x.duration : 60}" />`)}</div>` +
+    anpdField("Disciplina", `<select name="disciplineId">${bibDiscOptions(x ? x.disciplineId : "", true)}</select>`) +
+    anpdField("Tipo", `<select name="type">${anpdOptions(Object.entries(BIB_BLOCK_TYPES), x ? x.type : "teoria")}</select>`) +
+    anpdField("Tópico", `<select name="topic">${anpdOptions([["proximo", "Próximo não estudado da disciplina"], ["livre", "Livre (escolho depois)"], ["semana", "Questões dos tópicos da semana"], ["revisoes", "Revisões pendentes"]], x ? x.topic : "proximo")}</select>`),
+    (form) => {
+      const data = { day: anpdVal(form, "day"), time: anpdVal(form, "time") || "19:00", duration: bibNum(form, "duration") || 60, disciplineId: anpdVal(form, "disciplineId"), type: anpdVal(form, "type"), topic: anpdVal(form, "topic") };
+      if (x) Object.assign(x, data); else bibState.template.push({ id: makeId(), ...data });
+      bibCommit();
+    },
+    { extra: x ? bibDeleteBtn("tpl-del") : "", onExtra: (act) => {
+      if (act !== "tpl-del") return;
+      if (!confirm("Tirar este bloco do modelo semanal? Os blocos já criados na agenda não mudam.")) return;
+      bibSnapshot("exclusão de bloco do modelo");
+      bibState.template = bibState.template.filter((t) => t.id !== x.id);
+      bibCloseDialog(); bibCommit();
+    } });
+}
+
+// ---------------- Importar / exportar ----------------
+function bibPickFile() {
+  let input = $("#bibFileInput");
+  if (!input) {
+    input = document.createElement("input");
+    input.type = "file"; input.id = "bibFileInput"; input.accept = ".json,application/json"; input.className = "hidden";
+    input.addEventListener("change", async () => {
+      const file = input.files && input.files[0];
+      input.value = "";
+      if (!file) return;
+      try {
+        const res = bibImportText(await file.text());
+        if (!res.ok) { showToast(res.error); return; }
+        const a = res.added;
+        showToast(`Importado: ${a.disciplines} disciplinas, ${a.matters} matérias, ${a.topics} tópicos, ${a.sources} fontes novas.`);
+      } catch (e) { showToast("Não consegui ler o arquivo."); }
+    });
+    document.body.appendChild(input);
+  }
+  input.click();
+}
+function bibDownloadExport() {
+  const blob = new Blob([JSON.stringify(bibExportObject(), null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `ritmo-biblioteca-${today()}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ---------------- Cliques ----------------
+function bibGoTopic(id) {
+  const t = bibTopic(id);
+  if (!t) return;
+  const m = bibMatter(t.matterId);
+  if (m) { bibOpen.add("d:" + m.disciplineId); bibOpen.add("m:" + m.id); }
+  bibOpen.add("t:" + id);
+  setStudiesTab("bbib");
+  setTimeout(() => { const el = document.getElementById("bib-t-" + id); if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); }, 30);
+}
+
+function onBibClick(e) {
+  const btn = e.target.closest("[data-bib-act]");
+  if (!btn) return;
+  const d = btn.dataset;
+  switch (d.bibAct) {
+    case "import": return bibPickFile();
+    case "export": return bibDownloadExport();
+    case "undo": if (!bibUndo()) showToast("O desfazer expirou."); return;
+    case "disc-new": return bibDisciplineDialog(null);
+    case "disc-edit": return bibDisciplineDialog(d.id);
+    case "matter-new": return bibMatterDialog(null, d.disc);
+    case "matter-edit": return bibMatterDialog(d.id);
+    case "topic-new": return bibTopicDialog(null, d.matter);
+    case "topic-edit": return bibTopicDialog(d.id);
+    case "topic-open": return bibGoTopic(d.id);
+    case "src-new": return bibSourceDialog(d.topic, null);
+    case "src-edit": return bibSourceDialog(d.topic, d.id);
+    case "block-new": return bibBlockDialog(null, { date: d.date, topicId: d.topic });
+    case "block-edit": return bibBlockDialog(d.id);
+    case "block-swap": return bibSwapDialog(d.id);
+    case "block-done": return bibOpenComplete(d.id);
+    case "block-reopen": if (confirm("Desmarcar este bloco? O registro gerado por ele será apagado (dá para desfazer).")) bibReopenBlock(d.id); return;
+    case "block-postpone": { bibPostponeBlock(d.id, addDaysIso(bibState.blocks.find((b) => b.id === d.id).date, 1)); showToast("Bloco adiado para amanhã."); return; }
+    case "review-done": return bibDoReview(d.topic, d.id);
+    case "week-prev": bibWeek = addDaysIso(bibWeek || bibWeekStart(today()), -7); return renderStudies();
+    case "week-next": bibWeek = addDaysIso(bibWeek || bibWeekStart(today()), 7); return renderStudies();
+    case "week-now": bibWeek = bibWeekStart(today()); return renderStudies();
+    case "week-gen": { const n = bibGenerateWeek(d.date || bibWeek); showToast(n ? `${n} blocos criados.` : "Nada novo para criar: a semana já tem os blocos do modelo."); return; }
+    case "tpl-new": return bibTemplateDialog(null);
+    case "tpl-edit": return bibTemplateDialog(d.id);
+    case "log-new": return bibLogDialog(null);
+    case "log-edit": return bibLogDialog(d.id);
+    default: if (typeof onBibPanelClick === "function") onBibPanelClick(d);
+  }
+}
+
+function initBibScreen() {
+  const panel = $("#studiesPanelBib");
+  if (!panel) return;
+  panel.addEventListener("click", onBibClick);
+  panel.addEventListener("toggle", (e) => {
+    const key = e.target.dataset && e.target.dataset.bibOpen;
+    if (!key) return;
+    if (e.target.open) bibOpen.add(key); else bibOpen.delete(key);
+  }, true);
+  panel.addEventListener("change", (e) => {
+    const sel = e.target.closest("[data-bib-status]");
+    if (sel) bibSetTopicStatus(sel.dataset.bibStatus, sel.value);
+    if (e.target.matches("[data-bib-archived]")) { bibShowArchived = e.target.checked; renderStudies(); }
+  });
+  panel.addEventListener("input", (e) => {
+    if (e.target.id === "bibSearchInput") $("#bibSearchResults").innerHTML = bibSearchHtml(e.target.value);
+  });
+  // Botões extras e escolhas dentro das janelas (a janela é a da preparação ANPD).
+  const box = $("#anpdDialog");
+  box?.addEventListener("click", (e) => {
+    const extra = e.target.closest("[data-bib-dlg]");
+    if (extra && bibDialogHandler) return bibDialogHandler(extra.dataset.bibDlg, box.querySelector("form"), e);
+    if (e.target.closest("[data-bib-pick]") && bibDialogHandler) bibDialogHandler("pick", box.querySelector("form"), e);
+  });
+  // Trocar a disciplina no formulário refaz a lista de tópicos e sugere o próximo.
+  box?.addEventListener("change", (e) => {
+    if (!e.target.matches("[data-bib-disc-change]")) return;
+    const form = e.target.form;
+    const topicSel = form && form.elements.topicId;
+    if (!topicSel) return;
+    const next = form.elements.status === undefined && form.elements.duration ? (bibNextTopic(e.target.value) || {}).id || "" : "";
+    topicSel.innerHTML = bibTopicOptions(e.target.value, next);
+  });
+}
+initBibScreen();
 // ==================== Estudos · Cronograma · edital oficial ====================
 // Quando o edital de uma prova do cronograma sair, ele é analisado em Provas ›
 // Editais (como qualquer edital) e, em Cronograma › Editar, troca o simulado
@@ -13336,12 +14577,12 @@ function routineStudyPanel(pieces = []) {
   panel.innerHTML = `
     <header class="rt-head">
       <span class="rt-dot" aria-hidden="true">✎</span>
-      <div class="rt-title"><h3>Estudo de hoje</h3><small>Plano da preparação para a ANPD</small></div>
+      <div class="rt-title"><h3>Estudo de hoje</h3><small>${bibState.blocks.length ? "Blocos da sua biblioteca de estudos" : "Plano da preparação para a ANPD"}</small></div>
     </header>
     <div class="rt-study-body"></div>
     <footer class="rt-study-foot"><span></span><button type="button" class="rt-mini" data-rt-studies>Abrir Estudos ›</button></footer>`;
   const body = panel.querySelector(".rt-study-body");
-  body.insertAdjacentHTML("beforeend", anpdRoutineHtml());
+  body.insertAdjacentHTML("beforeend", bibState.blocks.length ? bibRoutineHtml() : anpdRoutineHtml());
   if (!body.children.length) body.innerHTML = `<p class="rt-empty">Nada de estudo marcado para hoje.</p>`;
   return panel;
 }
@@ -16800,14 +18041,14 @@ function stableStringify(value) {
 //   3. quando a conexão volta, juntamos base + versão local + versão da nuvem
 //      (merge de três vias, item por item nas listas com id) e gravamos o
 //      resultado — as mudanças dos dois lados ficam.
-const SYNCED_DOC_IDS = [1, 2, 4, 5, 6, 7];
+const SYNCED_DOC_IDS = [1, 2, 4, 5, 6, 7, 10];
 const reconcilingDocs = new Set();
 const syncErrors = new Map();
 const syncSuccessAt = new Map();
-const SYNC_DOC_LABELS = { 1: "Tarefas e listas", 2: "Finanças", 4: "Estudos", 5: "Beleza", 6: "Jurisprudência e provas", 7: "Senhas (cifradas)" };
+const SYNC_DOC_LABELS = { 1: "Tarefas e listas", 2: "Finanças", 4: "Estudos", 5: "Beleza", 6: "Jurisprudência e provas", 7: "Senhas (cifradas)", 10: "Biblioteca de estudos" };
 
 function docHydrated(id) {
-  return ({ 1: stateHydrated, 2: financeHydrated, 4: studiesHydrated, 5: beautyHydrated, 6: studyLibHydrated, 7: vaultHydrated })[Number(id)] === true;
+  return ({ 1: stateHydrated, 2: financeHydrated, 4: studiesHydrated, 5: beautyHydrated, 6: studyLibHydrated, 7: vaultHydrated, 10: bibHydrated })[Number(id)] === true;
 }
 
 // Usado pelo painel "Estado da sincronização" (dentro de Backups).
@@ -16960,6 +18201,7 @@ function localDocData(id) {
   if (id === STUDIES_ROW_ID) return clone(studiesState);
   if (id === BEAUTY_ROW_ID) return clone(beautyState);
   if (id === STUDY_LIB_ROW_ID) return clone(studyLibState);
+  if (id === BIB_ROW_ID) return clone(bibState);
   if (id === VAULT_ROW_ID) return vaultState ? clone(vaultState) : null;
   return null;
 }
@@ -16969,6 +18211,7 @@ function applyDocLocally(id, data, options) {
   else if (id === STUDIES_ROW_ID) applyStudiesRemote(data);
   else if (id === BEAUTY_ROW_ID) applyBeautyRemote(data);
   else if (id === STUDY_LIB_ROW_ID) applyStudyLibRemote(data);
+  else if (id === BIB_ROW_ID) applyBibRemote(data);
   else if (id === VAULT_ROW_ID) applyVaultRemote(data);
 }
 function markDocHydrated(id) {
@@ -16977,6 +18220,7 @@ function markDocHydrated(id) {
   else if (id === STUDIES_ROW_ID) studiesHydrated = true;
   else if (id === BEAUTY_ROW_ID) beautyHydrated = true;
   else if (id === STUDY_LIB_ROW_ID) studyLibHydrated = true;
+  else if (id === BIB_ROW_ID) bibHydrated = true;
   else if (id === VAULT_ROW_ID) vaultHydrated = true;
 }
 
@@ -17326,6 +18570,7 @@ const BACKUP_SECTIONS = [
   { id: STUDIES_ROW_ID, label: "Estudos" },
   { id: BEAUTY_ROW_ID, label: "Beleza" },
   { id: STUDY_LIB_ROW_ID, label: "Jurisprudência e provas" },
+  { id: BIB_ROW_ID, label: "Biblioteca de estudos" },
   { id: VAULT_ROW_ID, label: "Senhas (cifradas)" },
   { id: WORKOUT_ROW_ID, label: "Treinos (arquivado)" }
 ];
@@ -17344,6 +18589,7 @@ function backupSectionSummary(id, data) {
   if (id === FINANCE_ROW_ID) return (Array.isArray(data.months) ? data.months.length : 0) + " meses";
   if (id === STUDIES_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " atividades de estudo";
   if (id === STUDY_LIB_ROW_ID) return (Array.isArray(data.jurisprudence) ? data.jurisprudence.length : 0) + " julgados, " + (Array.isArray(data.exams) ? data.exams.length : 0) + " provas";
+  if (id === BIB_ROW_ID) return (Array.isArray(data.topics) ? data.topics.length : 0) + " tópicos, " + (Array.isArray(data.blocks) ? data.blocks.length : 0) + " blocos, " + (Array.isArray(data.logs) ? data.logs.length : 0) + " registros";
   if (id === WORKOUT_ROW_ID) return (Array.isArray(data.plans) ? data.plans.length : 0) + " treinos no cronograma, " + (Array.isArray(data.logs) ? data.logs.length : 0) + " registros";
   if (id === VAULT_ROW_ID) return (Array.isArray(data.items) ? data.items.length : 0) + " senhas cifradas";
   if (id === BEAUTY_ROW_ID) return (Array.isArray(data.products) ? data.products.length : 0) + " produtos, " + (Array.isArray(data.perfumes) ? data.perfumes.length : 0) + " perfumes";
@@ -17493,6 +18739,7 @@ async function restoreCloudBackup(manifest) {
       [STUDIES_ROW_ID]: applyStudiesRemote,
       [BEAUTY_ROW_ID]: applyBeautyRemote,
       [STUDY_LIB_ROW_ID]: applyStudyLibRemote,
+      [BIB_ROW_ID]: applyBibRemote,
       [VAULT_ROW_ID]: applyVaultRemote
     };
     for (const s of manifest.sections || []) {
@@ -17631,6 +18878,8 @@ function listenToFirestore() {
   if (unBeauty) unsubscribeFirestore.push(unBeauty);
   const unStudyLib = listenToStudyLib();
   if (unStudyLib) unsubscribeFirestore.push(unStudyLib);
+  const unBib = listenToBib();
+  if (unBib) unsubscribeFirestore.push(unBib);
   const unVault = listenToVault();
   if (unVault) unsubscribeFirestore.push(unVault);
 
@@ -17724,7 +18973,7 @@ async function completeUnlock(user) {
 // ter contas). Senhas já guarda por conta e não entra aqui.
 function sharedLocalSectionKeys() {
   return [STORAGE_KEY, BUCKETS_STORAGE_KEY, PREFERENCES_STORAGE_KEY, FINANCE_STORAGE_KEY,
-    STUDIES_STORAGE_KEY, STUDY_LIB_STORAGE_KEY, BEAUTY_STORAGE_KEY];
+    STUDIES_STORAGE_KEY, STUDY_LIB_STORAGE_KEY, BIB_STORAGE_KEY, BEAUTY_STORAGE_KEY];
 }
 // Tira deste navegador os dados das seções (na memória e no localStorage) e
 // esquece a sincronização da conta `uid`: a "base" (última versão sincronizada),
@@ -17741,6 +18990,7 @@ function clearLocalSectionData(uid) {
   studiesState = defaultStudiesState();
   beautyState = defaultBeautyState();
   studyLibState = defaultStudyLibState();
+  bibState = bibEmpty();
   if (!uid) return;
   try {
     const prefixes = [`ritmo-sync-base:${uid}`, `ritmo-sync-pending:${uid}`, `ritmo-user-ready-v1:${uid}`];
@@ -17766,6 +19016,8 @@ function prepareLocalStateForUser(uid) {
       beautyState = defaultBeautyState();
     studyLibState = defaultStudyLibState();
     localStorage.removeItem(STUDY_LIB_STORAGE_KEY);
+    bibState = bibEmpty();
+    localStorage.removeItem(BIB_STORAGE_KEY);
     userPreferences = normalizePreferences(null);
     localStorage.removeItem(PREFERENCES_STORAGE_KEY);
     localStorage.removeItem(STORAGE_KEY);
@@ -17841,7 +19093,8 @@ function seedFirestoreFromLocal() {
     { id: FINANCE_ROW_ID, data: financeState },
     { id: STUDIES_ROW_ID, data: studiesState },
     { id: BEAUTY_ROW_ID, data: beautyState },
-    { id: STUDY_LIB_ROW_ID, data: studyLibState }
+    { id: STUDY_LIB_ROW_ID, data: studyLibState },
+    { id: BIB_ROW_ID, data: bibState }
   ];
   seeds.forEach((s) => {
     window.__fbModular.getDoc(fsDoc(s.id)).then((snap) => {
