@@ -95,7 +95,8 @@ function showCompleteReviewTopic(topic, stageIndex) {
     const prev = topic.reviews.slice(0, stageIndex).filter((r) => r.done && r.grade).map((r) => r.stage + " " + ({ bem: "bem", medio: "mais ou menos", mal: "fui mal" })[r.grade]);
     recapEl.innerHTML = studyTrailHtml(studyTrail(task || null, topic)) +
       (recap ? "<div class='review-recap'><b>O que você fez nas etapas</b><span>" + escapeHtml(recap).replace(/\n/g, "</span><span>") + "</span></div>" : "") +
-      (prev.length ? "<small class='review-recap-prev'>Antes: " + escapeHtml(prev.join(" · ")) + "</small>" : "");
+      (prev.length ? "<small class='review-recap-prev'>Antes: " + escapeHtml(prev.join(" · ")) + "</small>" : "") +
+      (studySubjectHint(topic.subject) ? "<small class='review-recap-prev'>🎯 " + escapeHtml(studySubjectHint(topic.subject)) + "</small>" : "");
   }
 }
 
@@ -222,7 +223,7 @@ function submitCompleteReview(event) {
   studyRerender();
   const parts = [pct != null ? `Revisão concluída: ${pct}% de acerto.` : "Revisão concluída!"];
   if (wentBad) parts.push(`"Refazer questões" entrou na Solidificação para ${formatDate(wentBad.date)}.`);
-  if (paced) parts.push(`A ${paced.review.stage} ${paced.sooner ? "veio para" : "foi para"} ${formatDate(paced.review.dueDate)}${paced.sooner ? ", para reforçar" : ", porque você foi bem"}.`);
+  if (paced) parts.push(`A ${paced.review.stage} ${paced.sooner ? "veio para" : "foi para"} ${formatDate(paced.review.dueDate)}${paced.bySubject ? `, porque ${paced.subject.pct}% de acerto na matéria ainda pede reforço` : paced.sooner ? ", para reforçar" : ", porque você foi bem"}.`);
   else if (wentBad && !low) parts.push("As próximas revisões andaram 2 dias.");
   if (moved) parts.push(`As outras atrasadas foram reprogramadas: a ${moved.stage} ficou para ${formatDate(moved.dueDate)}.`);
   showToast(parts.length > 1 ? parts.join(" ") : parts[0] + " 🎉");

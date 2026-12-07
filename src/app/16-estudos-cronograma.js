@@ -390,8 +390,13 @@ function scheduleSkillBlock(track, iso, subject, text) {
 function scheduleReviewBlock(track, iso) {
   const due = reviewEntries((r) => !r.done && r.dueDate <= iso).length;
   const list = scheduleTrackTasks(track).filter((t) => t.date < iso && !scheduleIsSkill({ subject: studiesSubjectName(t.subject) }));
-  const prev = list[list.length - 1];
-  const reviews = due ? plural(due, "revisão para hoje", "revisões para hoje") : "sem revisão vencida";
+  // Matéria com acerto baixo ganha o bloco: a mais fraca primeiro e, nos dias
+  // seguintes, as outras fracas em rodízio.
+  const weak = studyWeakSubjects().filter((s) => list.some((t) => studiesSubjectName(t.subject) === s.name));
+  const focus = weak.length ? weak[Math.round(dateOfIsoSafe(iso) / 86400000) % weak.length] : null;
+  const focusTask = focus ? list.filter((t) => studiesSubjectName(t.subject) === focus.name).pop() : null;
+  const prev = focusTask || list[list.length - 1];
+  const reviews = (due ? plural(due, "revisão para hoje", "revisões para hoje") : "sem revisão vencida") + (focus ? ` · ${focus.name} com ${focus.pct}% de acerto` : "");
   return prev
     ? scheduleBlock(track, "review", "Questões e revisões: " + prev.title, reviews, prev)
     : scheduleBlock(track, "review", "Revisões do dia", reviews);
@@ -814,6 +819,7 @@ function renderStudySchedule() {
     <section class="hj-card">${scheduleView === "week" ? scheduleWeekHtml(iso) : scheduleView === "list" ? scheduleListHtml() : scheduleView === "phases" ? schedulePhasesHtml() : scheduleView === "edit" ? scheduleEditHtml() : scheduleDayHtml(iso)}</section>
     <div class="cr-actions">
       ${behind ? `<button type="button" class="hj-btn primary" data-cr-replan>Replanejar ${plural(behind, "tema atrasado", "temas atrasados")}</button>` : ""}
+      ${isMixSchedule() ? `<button type="button" class="hj-btn${behind ? "" : " primary"}" data-cr-restart>Reformular a partir de amanhã</button>` : ""}
       <button type="button" class="exam-link" data-cr-edital>Ver os editais</button>
       <button type="button" class="exam-link" data-cr-remove>Desfazer cronograma</button>
     </div>${isMixSchedule() ? "" : mixIntroHtml(true)}`;
@@ -1084,6 +1090,12 @@ function initStudySchedule() {
         alert(error.message);
       }
       return;
+    }
+    if (d.crRestart !== undefined) {
+      if (!confirm("Reformular o cronograma a partir de amanhã? Hoje fica como está, o que você já registrou continua, os temas atrasados voltam para a fila e as revisões vencidas se espalham (até 3 por dia).")) return;
+      const r = flowRestartTomorrow();
+      scheduleRerender();
+      return showToast(`Cronograma refeito a partir de amanhã: ${plural(r.queued + r.late, "tema reorganizado", "temas reorganizados")}${r.reviews.reviews ? `, ${plural(r.reviews.reviews, "revisão vencida espalhada", "revisões vencidas espalhadas")} até ${formatShortDateBR(r.reviews.last)}` : ""}.`);
     }
     if (d.crView) { scheduleView = d.crView; return renderStudySchedule(); }
     if (d.crPin !== undefined) {

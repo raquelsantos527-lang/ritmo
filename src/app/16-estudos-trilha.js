@@ -110,6 +110,11 @@ function sendStudyTaskToReview(task, studyDate = today()) {
     notes: task.kind === "juris" ? "" : studyStagesRecap(task).slice(0, 1500),
     createdAt: new Date().toISOString()
   };
+  // Matéria fraca começa revisando mais cedo; forte, mais espaçado (o nome R7,
+  // R15... não muda, só a data).
+  const subj = studySubjectLevel(topic.subject);
+  const factor = subj.level === "weak" ? 0.75 : subj.level === "strong" ? 1.25 : 1;
+  if (factor !== 1) topic.reviews.forEach((r) => { r.dueDate = addDaysIso(studyDate, Math.max(2, Math.round(r.dayOffset * factor))); });
   studiesState.reviewTopics.unshift(topic);
   task.reviewTopicId = topic.id;
   return topic;
@@ -270,14 +275,19 @@ function studyReviewPace(topic, review, pct, { minDays = 1, grade = "" } = {}) {
   const gap = Math.max(1, Number(next.dayOffset) - Number(review.dayOffset) || days(review.dueDate, next.dueDate));
   const now = today();
   let target = "";
+  // A matéria pesa junto: fraca (acerto geral baixo) não espaça e, na faixa do
+  // meio, também antecipa (3/4 do intervalo); forte espaça um pouco mais.
+  const subj = studySubjectLevel(topic.subject);
+  let bySubject = false;
   if (pct < REVIEW_PACE_LOW) target = addDaysIso(now, Math.max(minDays, Math.ceil(gap / 2)));
-  else if (pct >= REVIEW_PACE_HIGH && grade !== "mal") target = addDaysIso(now, Math.round(gap * 1.5));
+  else if (pct >= REVIEW_PACE_HIGH && grade !== "mal" && subj.level !== "weak") target = addDaysIso(now, Math.round(gap * (subj.level === "strong" ? 1.7 : 1.5)));
+  else if (subj.level === "weak" && pct < REVIEW_PACE_HIGH) { target = addDaysIso(now, Math.max(minDays, Math.ceil(gap * 0.75))); bySubject = true; }
   if (!target) return null;
-  const sooner = pct < REVIEW_PACE_LOW;
+  const sooner = pct < REVIEW_PACE_LOW || bySubject;
   if (sooner ? target >= next.dueDate : target <= next.dueDate) return null;
   const delta = days(next.dueDate, target);
   topic.reviews.forEach((r, i) => { if (i > at && !r.done && r.dueDate) r.dueDate = addDaysIso(r.dueDate, delta); });
-  return { review: next, sooner };
+  return { review: next, sooner, bySubject, subject: subj };
 }
 
 function initStudyTrail() {

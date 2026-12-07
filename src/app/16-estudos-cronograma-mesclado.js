@@ -531,6 +531,66 @@ function mixRequeue(sched = studiesState.schedule, { keepToday = false } = {}) {
   saveStudies();
   return moved;
 }
+// ---- Reformular a partir de amanhã ----
+// Hoje fica como está. Do que já foi registrado nada se perde (temas feitos e
+// começados ficam; o que falta deles entra no primeiro dia). Tema que ficou
+// para trás sem começar volta para a fila, que é refeita de amanhã em diante
+// na ordem de probabilidade. As revisões vencidas não caem todas no mesmo dia:
+// no máximo `perDay` por dia, as de matéria com menos acerto primeiro, depois
+// as mais antigas; num mesmo tema só a mais antiga ganha data e as outras
+// vêm depois, com o mesmo espaço entre elas.
+const FLOW_REVIEWS_PER_DAY = 3;
+function flowSpreadLateReviews(sched, perDay = FLOW_REVIEWS_PER_DAY) {
+  const iso = today();
+  const entries = studiesState.reviewTopics.map((topic) => {
+    const late = topic.reviews.filter((r) => !r.done && r.dueDate && r.dueDate <= iso);
+    return late.length ? { topic, late, lv: studySubjectLevel(topic.subject) } : null;
+  }).filter(Boolean);
+  entries.sort((a, b) => {
+    const wa = a.lv.level === "weak" ? 0 : 1, wb = b.lv.level === "weak" ? 0 : 1;
+    if (wa !== wb) return wa - wb;
+    if (wa === 0 && a.lv.pct !== b.lv.pct) return a.lv.pct - b.lv.pct;
+    return a.late[0].dueDate.localeCompare(b.late[0].dueDate);
+  });
+  const free = [];
+  for (let n = 1; free.length < Math.ceil(entries.length / perDay) + 1 && n < 120; n++) {
+    const d = addDaysIso(iso, n);
+    if (!schedulePaused(d, sched)) free.push(d);
+  }
+  let last = "";
+  entries.forEach(({ topic, late }, i) => {
+    const day = free[Math.floor(i / perDay)];
+    const first = late[0];
+    first.dueDate = day;
+    last = day;
+    topic.reviews.forEach((r, k) => {
+      if (k <= topic.reviews.indexOf(first) || r.done) return;
+      const gap = Math.max(1, Number(r.dayOffset) - Number(first.dayOffset) || 1);
+      const want = addDaysIso(day, gap);
+      if (!r.dueDate || r.dueDate < want) r.dueDate = want;
+    });
+  });
+  return { topics: entries.length, reviews: entries.reduce((n, e) => n + e.late.length, 0), last };
+}
+function flowRestartTomorrow() {
+  const sched = studiesState.schedule;
+  const iso = today();
+  const tomorrow = addDaysIso(iso, 1);
+  // Temas sem começar com data passada voltam para a fila (antes ficavam todos no primeiro dia).
+  const late = mixContentTasks(sched).filter((t) => !t.done && !flowStarted(t) && t.date && t.date < iso);
+  late.forEach((t) => { t.date = tomorrow; STUDY_STAGE_KEYS.forEach((k) => (t.stages[k] || []).forEach((i) => { if (!i.done) i.date = tomorrow; })); });
+  sched.hold = iso;
+  delete sched.carry;
+  const queued = mixRequeue(sched, { keepToday: true });
+  const reviews = flowSpreadLateReviews(sched);
+  mixScheduleTasks(sched).filter((t) => !t.done && t.date && t.date < iso && scheduleIsSkill({ subject: studiesSubjectName(t.subject) })).forEach((t) => {
+    const next = studyPlanDays(tomorrow, addDaysIso(tomorrow, 6), [SCHEDULE_SKILL_WEEKDAY[studiesSubjectName(t.subject)]])[0];
+    if (next) t.date = next;
+  });
+  saveStudies();
+  return { late: late.length, queued, reviews };
+}
+
 // Excluir uma prova: o tema que também cai em outra passa para ela; o que só
 // era dela sai (pendente). Os dias que ficaram livres são usados pela fila.
 function mixRemoveTrack(planId) {

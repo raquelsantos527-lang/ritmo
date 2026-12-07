@@ -13,6 +13,30 @@ function studyAccuracy(tasks) {
 function studyAccuracyClass(pct) {
   return pct == null ? "" : pct >= 80 ? "good" : pct >= 65 ? "mid" : "low";
 }
+// Acerto da matéria inteira (todas as questões dos assuntos dela). Só vale com
+// questões suficientes: matéria fraca (< 65%) revisa mais cedo e ganha foco no
+// Cronograma; matéria forte (>= 85%) espaça mais as revisões.
+const SUBJECT_ACC_MIN = 10;
+const SUBJECT_ACC_WEAK = 65;
+const SUBJECT_ACC_STRONG = 85;
+function studySubjectLevel(name) {
+  const key = normalizeSearchText(name || "");
+  const acc = studyAccuracy(studiesState.tasks.filter((t) => normalizeSearchText(studiesSubjectName(t.subject)) === key));
+  const level = acc.total < SUBJECT_ACC_MIN ? "" : acc.pct < SUBJECT_ACC_WEAK ? "weak" : acc.pct >= SUBJECT_ACC_STRONG ? "strong" : "mid";
+  return { level, pct: acc.pct, total: acc.total };
+}
+// Matérias fracas, da pior para a melhor.
+function studyWeakSubjects() {
+  const names = [...new Set(studiesState.tasks.map((t) => studiesSubjectName(t.subject)).filter(Boolean))];
+  return names.map((name) => ({ name, ...studySubjectLevel(name) })).filter((s) => s.level === "weak").sort((a, b) => a.pct - b.pct);
+}
+function studySubjectHint(name) {
+  const s = studySubjectLevel(name);
+  if (s.level === "weak") return `${name}: ${s.pct}% de acerto em ${s.total} questões. Matéria fraca: as revisões vêm mais cedo.`;
+  if (s.level === "strong") return `${name}: ${s.pct}% de acerto em ${s.total} questões. Matéria forte: as revisões vão mais espaçadas.`;
+  return "";
+}
+
 function studyAccuracyChip(task) {
   const acc = studyAccuracy([task]);
   if (!acc.total) return "";

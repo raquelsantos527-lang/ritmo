@@ -116,7 +116,7 @@ function renderSubjectsPanel() {
       <td>${bar}<small class="subj-counts">${st.counts.map((c, i) => c ? `${c} ${SUBJECT_COLUMNS[i][1].toLowerCase()}` : "").filter(Boolean).join(" · ") || "nenhum assunto"}</small></td>
       <td class="num">${st.total}</td>
       <td>${grades}</td>
-      <td class="num">${st.accuracy.total ? `<span class="study-acc-chip ${studyAccuracyClass(st.accuracy.pct)}">${st.accuracy.pct}%</span> <small class="subj-counts">${st.accuracy.total} questões</small>` : "—"}</td>
+      <td class="num">${st.accuracy.total ? `<span class="study-acc-chip ${studyAccuracyClass(st.accuracy.pct)}">${st.accuracy.pct}%</span> <small class="subj-counts">${st.accuracy.total} questões${studySubjectLevel(g.name).level === "weak" ? " · revisa mais cedo" : studySubjectLevel(g.name).level === "strong" ? " · revisa mais espaçado" : ""}</small>` : "—"}</td>
       <td class="num">${st.juris || "—"}</td>
       <td><span class="subj-status ${st.status[0]}">${escapeHtml(st.status[1])}</span></td>
     </tr>`;
