@@ -78,7 +78,7 @@ async function completeUnlock(user) {
 // ter contas). Senhas já guarda por conta e não entra aqui.
 function sharedLocalSectionKeys() {
   return [STORAGE_KEY, BUCKETS_STORAGE_KEY, PREFERENCES_STORAGE_KEY, FINANCE_STORAGE_KEY,
-    STUDIES_STORAGE_KEY, STUDY_LIB_STORAGE_KEY, BIB_STORAGE_KEY, BEAUTY_STORAGE_KEY];
+    BIB_STORAGE_KEY, BEAUTY_STORAGE_KEY];
 }
 // Tira deste navegador os dados das seções (na memória e no localStorage) e
 // esquece a sincronização da conta `uid`: a "base" (última versão sincronizada),
@@ -92,9 +92,7 @@ function clearLocalSectionData(uid) {
   userPreferences = normalizePreferences(null);
 
   financeState = defaultFinanceState();
-  studiesState = defaultStudiesState();
   beautyState = defaultBeautyState();
-  studyLibState = defaultStudyLibState();
   bibState = bibEmpty();
   if (!uid) return;
   try {
@@ -116,10 +114,7 @@ function prepareLocalStateForUser(uid) {
     tasks = [];
     userBuckets = sanitizeBuckets(structuredClone(DEFAULT_BUCKETS));
     financeState = defaultFinanceState();
-    studiesState = defaultStudiesState();
-      beautyState = defaultBeautyState();
-    studyLibState = defaultStudyLibState();
-    localStorage.removeItem(STUDY_LIB_STORAGE_KEY);
+    beautyState = defaultBeautyState();
     bibState = bibEmpty();
     localStorage.removeItem(BIB_STORAGE_KEY);
     userPreferences = normalizePreferences(null);
@@ -127,7 +122,6 @@ function prepareLocalStateForUser(uid) {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(BUCKETS_STORAGE_KEY);
     localStorage.removeItem(FINANCE_STORAGE_KEY);
-    localStorage.removeItem(STUDIES_STORAGE_KEY);
     localStorage.removeItem(BEAUTY_STORAGE_KEY);
     localStorage.setItem(userReadyKey, "true");
   }
@@ -165,9 +159,7 @@ function seedFirestoreFromLocal() {
   const seeds = [
     { id: STATE_ROW_ID, data: stateDocData() },
     { id: FINANCE_ROW_ID, data: financeState },
-    { id: STUDIES_ROW_ID, data: studiesState },
     { id: BEAUTY_ROW_ID, data: beautyState },
-    { id: STUDY_LIB_ROW_ID, data: studyLibState },
     { id: BIB_ROW_ID, data: bibState }
   ];
   seeds.forEach((s) => {

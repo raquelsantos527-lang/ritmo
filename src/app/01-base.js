@@ -2,15 +2,6 @@ const STORAGE_KEY = "ritmo-tasks-v2";
 const FINANCE_CATEGORIES = ["Mercado", "Alimentação fora", "Transporte", "Casa", "Saúde", "Beleza", "Lazer", "Compras", "Educação", "Outros"];
 const BUDGET_THRESHOLDS = [80, 100];
 const DEBT_KINDS = ["Cartão de crédito", "Empréstimo", "Financiamento", "Cheque especial", "Parcelamento", "Pessoa conhecida", "Outro"];
-// Constantes usadas pelas funções que leem o estado salvo no aparelho. Precisam
-// vir antes de `let financeState/studiesState = (() => ...)()`, que rodam no
-// carregamento: uma `const` declarada depois ainda não existe nesse momento.
-const EDITAL_HISTORY_MAX = 40;
-// Estudos · Jurisprudência e Provas (também lidos no carregamento).
-const JURIS_COURTS = ["STF", "STJ", "TST", "TSE", "STM", "TCU", "TNU", "TRF", "TJ", "TRT", "TCE"];
-const JURIS_TYPES = ["Súmula", "Súmula vinculante", "Repercussão geral (tema)", "Recurso repetitivo (tema)", "Informativo", "Acórdão", "IRDR / IAC", "Orientação jurisprudencial", "Enunciado", "Outro"];
-const JURIS_STATUSES = [["estudar", "Para estudar"], ["revisar", "Revisar"], ["dominado", "Dominado"]];
-const EXAM_KINDS = ["Prova oficial", "Prova anterior", "Simulado", "Lista de questões"];
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
@@ -114,9 +105,7 @@ let passwordReady = false;
 // completar — foi exatamente isso que apagou as tarefas de estudo.
 let stateHydrated = false;
 let financeHydrated = false;
-let studiesHydrated = false;
 let beautyHydrated = false;
-let studyLibHydrated = false;
 let bibHydrated = false;
 let vaultHydrated = false;
 
@@ -169,9 +158,7 @@ function retryRemoteApplyLater(key, apply) {
 function resetSyncGuards() {
   stateHydrated = false;
   financeHydrated = false;
-  studiesHydrated = false;
   beautyHydrated = false;
-  studyLibHydrated = false;
   bibHydrated = false;
   vaultHydrated = false;
   resetVaultForAccount();

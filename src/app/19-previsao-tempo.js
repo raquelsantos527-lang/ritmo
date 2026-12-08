@@ -213,17 +213,13 @@ const list = viewTasks();
     $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === currentFilter));
     return;
   }
-  const hasStudies = ["today", "all", "week", "calendar"].includes(currentView) && (studiesForView().length > 0 || reviewsForView().length > 0 || (currentView === "today" && Boolean(scheduleTodayState())));
+  // Blocos de estudo de hoje (Biblioteca) entram no fim da lista do Hoje.
+  const hasStudies = currentView === "today" && bibBlocksOn(today()).length > 0;
   $("#emptyState").classList.toggle("hidden", list.length > 0 || hasStudies || hasOverdue);
 
   list.forEach((task) => container.append(buildTaskNode(task)));
 
-  if (currentView === "today" || currentView === "all" || currentView === "week" || currentView === "calendar") {
-    const inSchedule = currentView === "today" ? scheduleTodayTaskIds() : null;
-    if (inSchedule) container.insertAdjacentHTML("beforeend", scheduleRoutineHtml());
-    renderStudiesList(container, { skip: inSchedule });
-    renderReviewsList(container);
-  }
+  if (hasStudies) container.insertAdjacentHTML("beforeend", bibRoutineHtml());
 
   updateNavActive();
   $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === currentFilter));

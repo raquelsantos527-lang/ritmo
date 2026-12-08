@@ -362,6 +362,15 @@ function bibDueReviews(iso) {
   bibState.topics.forEach((t) => t.reviews.forEach((rv) => { if (!rv.done && rv.due <= now) out.push({ topic: t, review: rv }); }));
   return out.sort((a, b) => a.review.due.localeCompare(b.review.due));
 }
+// Contagens das revisões para o Hoje, o resumo da manhã e o fechamento do dia.
+function bibReviewCount(test) {
+  let n = 0;
+  bibState.topics.forEach((t) => t.reviews.forEach((rv) => { if (test(rv)) n++; }));
+  return n;
+}
+const bibReviewsDueOn = (iso) => bibReviewCount((rv) => !rv.done && rv.due === iso);
+const bibReviewsLateOn = (iso) => bibReviewCount((rv) => !rv.done && rv.due && rv.due < iso);
+const bibReviewsDoneOn = (iso) => bibReviewCount((rv) => rv.done === iso);
 function bibDoReview(topicId, reviewId) {
   const t = bibTopic(topicId);
   const rv = t && t.reviews.find((x) => x.id === reviewId);

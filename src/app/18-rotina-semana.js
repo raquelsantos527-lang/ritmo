@@ -58,27 +58,20 @@ function weekPlanLoadLabel(n) {
 }
 
 // Tudo o que cada dia tem, por bloco ("livre" = Qualquer hora). Usado pela tela
-// e pelos números. Cada bloco guarda tarefas (`task`) e pedaços de estudo
-// (`piece`, ver 18-rotina-estudo.js) juntos, já na ordem.
+// e pelos números. Cada bloco guarda as tarefas (`{ task }`), já na ordem.
 function weekPlanData() {
   const days = weekPlanDays();
   const plan = new Map(days.map((iso) => [iso, {
     iso,
     blocks: routineBlocksFor(iso),
     bySlot: new Map([["livre", []]].concat(routineBlocksFor(iso).map((b) => [b.id, []]))),
-    repeats: new Map(),
-    // Assunto sem itens de etapa: aparece inteiro, em Qualquer hora.
-    bareStudies: studiesState.tasks.filter((t) => !t.done && t.date === iso && STUDY_STAGE_KEYS.every((k) => !(t.stages[k] || []).length))
+    repeats: new Map()
   }]));
   const tray = [];
   tasks.forEach((task) => {
     const day = weekPlanTaskDay(task);
     if (day === "") tray.push(task);
     else if (day && plan.has(day)) plan.get(day).bySlot.get(resolveTaskSlot(task, day)).push({ task });
-  });
-  studyPieces().forEach((piece) => {
-    if (piece.done || !plan.has(piece.date)) return;
-    plan.get(piece.date).bySlot.get(piece.slot || "livre").push({ piece });
   });
   weekPlanRepeats(days).forEach(({ task, date }) => {
     const slot = resolveTaskSlot(task, date);
@@ -89,8 +82,7 @@ function weekPlanData() {
   plan.forEach((day) => {
     day.bySlot.forEach((list) => list.sort(routineMixedSort));
     day.load = [...day.bySlot.values()].reduce((n, l) => n + l.length, 0)
-      + [...day.repeats.values()].reduce((n, l) => n + l.length, 0)
-      + day.bareStudies.length;
+      + [...day.repeats.values()].reduce((n, l) => n + l.length, 0);
   });
   tray.sort((a, b) => Number(Boolean(b.date)) - Number(Boolean(a.date)) || (a.date || "").localeCompare(b.date || "") || (a.createdAt || 0) - (b.createdAt || 0));
   return { days, plan, tray };
@@ -122,7 +114,7 @@ function weekPlanTaskHtml(task) {
 // Um bloco do dia. Vazio, vira uma linha só ("livre"), para o dia ficar curto.
 function weekPlanBlockHtml(iso, id, icon, name, entries, repeats, extra = "") {
   const n = entries.length + repeats.length + (extra ? 1 : 0);
-  const rows = entries.map((e) => (e.task ? weekPlanTaskHtml(e.task) : studyPieceHtml(e.piece, { compact: true }))).join("");
+  const rows = entries.map((e) => weekPlanTaskHtml(e.task)).join("");
   const reps = repeats.length ? `<p class="wp-reps" title="Repetidas: a de cada dia nasce quando você conclui a anterior">↻ ${repeats.map((t) => escapeHtml((t.time ? t.time + " " : "") + t.title)).join(" · ")}</p>` : "";
   return `<div class="wp-block rt-${id}${n ? "" : " is-empty"}" data-wp-zone="${iso}|${id}">
     <div class="wp-block-head"><span aria-hidden="true">${icon}</span> <b>${escapeHtml(name)}</b><span class="wp-block-n">${n ? n : "livre"}</span></div>
@@ -164,7 +156,6 @@ function renderWeekPlan(container) {
     const day = plan.get(iso);
     const weekend = routineIsWeekend(iso);
     const label = weekPlanLoadLabel(day.load);
-    const bare = day.bareStudies.map((t) => `<div class="sp-piece is-compact is-static"><span class="sp-title">📘 ${escapeHtml(t.title)}</span></div>`).join("");
     grid.insertAdjacentHTML("beforeend", `
       <section class="wp-day is-${label}${weekend ? " is-weekend" : ""}" id="wp-${iso}" data-wp-day="${iso}">
         <header class="wp-day-head">
@@ -173,7 +164,7 @@ function renderWeekPlan(container) {
           <button type="button" class="wp-add" data-wp-add="${iso}" aria-label="Nova tarefa para ${escapeHtml(weekPlanDayName(iso))}" title="Nova tarefa neste dia">+</button>
         </header>
         ${day.blocks.map((b) => weekPlanBlockHtml(iso, b.id, b.icon, b.short, day.bySlot.get(b.id), day.repeats.get(b.id) || [])).join("")}
-        ${weekPlanBlockHtml(iso, "livre", "◌", "Qualquer hora", day.bySlot.get("livre"), day.repeats.get("livre") || [], bare)}
+        ${weekPlanBlockHtml(iso, "livre", "◌", "Qualquer hora", day.bySlot.get("livre"), day.repeats.get("livre") || [])}
       </section>`);
   });
   root.appendChild(grid);
@@ -197,58 +188,38 @@ function planTaskTo(taskId, zone) {
   placeInWeekPlan("t:" + taskId, zone);
 }
 
-// Soltar no plano uma tarefa ou um pedaço de estudo (`ref` "t:id" / "p:chave")
-// no bloco `zone` ("dia|bloco"). Sobre outra entrada (`targetRef`), entra
-// antes/depois dela; no espaço vazio do bloco, vai para o fim. A ordem vale
-// para o bloco daquele dia e continua quando o dia vira Hoje.
+// Soltar no plano uma tarefa (`ref` "t:id") no bloco `zone` ("dia|bloco").
+// Sobre outra tarefa (`targetRef`), entra antes/depois dela; no espaço vazio do
+// bloco, vai para o fim. A ordem vale para o bloco daquele dia e continua
+// quando o dia vira Hoje.
 function placeInWeekPlan(ref, zone, targetRef = null, after = false) {
   const [iso, slot] = String(zone || "").split("|");
-  if (!iso || !slot || ref === targetRef) return;
-  let title = "";
-  let moved = false;
-  let studies = false;
-  if (ref.startsWith("t:")) {
-    const task = tasks.find((t) => t.id === ref.slice(2));
-    if (!task) return;
-    title = task.title;
-    moved = weekPlanTaskDay(task) !== iso || resolveTaskSlot(task, iso) !== slot;
-    if (moved) {
-      task.date = iso;
-      if (WEEK_PLAN_TIME_BUCKETS.includes(task.bucket)) task.bucket = "Esta Semana";
-      // Guarda o bloco só quando a sugestão automática não daria o mesmo.
-      task.slot = "";
-      if (resolveTaskSlot(task, iso) !== slot) task.slot = slot;
-    }
-  } else {
-    const p = findStudyPiece(ref.slice(2));
-    if (!p) return;
-    title = p.title;
-    moved = p.date !== iso || (p.slot || "livre") !== slot;
-    if (moved) {
-      const holder = p.kind === "item" ? p.item : p.review;
-      if (p.kind === "review") holder.dueDate = iso;
-      else if (iso === p.task.date) delete holder.date;
-      else holder.date = iso;
-      if (slot === "livre") delete holder.slot; else holder.slot = slot;
-      studies = true;
-    }
+  if (!iso || !slot || ref === targetRef || !ref.startsWith("t:")) return;
+  const task = tasks.find((t) => t.id === ref.slice(2));
+  if (!task) return;
+  const moved = weekPlanTaskDay(task) !== iso || resolveTaskSlot(task, iso) !== slot;
+  if (moved) {
+    task.date = iso;
+    if (WEEK_PLAN_TIME_BUCKETS.includes(task.bucket)) task.bucket = "Esta Semana";
+    // Guarda o bloco só quando a sugestão automática não daria o mesmo.
+    task.slot = "";
+    if (resolveTaskSlot(task, iso) !== slot) task.slot = slot;
   }
   if (!moved && !targetRef) return;
-  if (renumberRoutineEntries(iso, slot, ref, targetRef, after)) studies = true;
+  renumberRoutineEntries(iso, slot, ref, targetRef, after);
   save();
-  if (studies) saveStudies();
   render();
   if (moved) {
     const block = routineBlocksFor(iso).find((b) => b.id === slot);
-    showToast(`"${title}" → ${weekPlanDayName(iso)}, ${block ? block.short : "qualquer hora"}`);
+    showToast(`"${task.title}" → ${weekPlanDayName(iso)}, ${block ? block.short : "qualquer hora"}`);
   }
 }
 
 function initWeekPlan(list) {
-  // O que está sendo arrastado: "t:id" (tarefa) ou "p:chave" (estudo).
+  // O que está sendo arrastado: "t:id" (tarefa).
   let dragRef = null;
-  const ROW = "[data-wp-task], [data-piece]";
-  const rowRef = (row) => (row.dataset.wpTask ? "t:" + row.dataset.wpTask : "p:" + row.dataset.piece);
+  const ROW = "[data-wp-task]";
+  const rowRef = (row) => "t:" + row.dataset.wpTask;
   const zoneOf = (el) => (el && el.closest ? el.closest("[data-wp-zone]") : null);
   const clearMarks = () => {
     $$(".wp-drop").forEach((n) => n.classList.remove("wp-drop"));

@@ -10,11 +10,43 @@ function formatMinutes(total) {
   return h ? `${h}h${m ? String(m).padStart(2, "0") : ""}` : `${m} min`;
 }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-function fileToDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
+
+// ---- Datas e busca (vieram dos Estudos antigos) ----
+// Ignora maiúsculas e acentos ("revisao" encontra "Revisão").
+function normalizeSearchText(text) {
+  return String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+}
+// Destaca as palavras buscadas no texto (já escapado).
+function highlightSearch(text, query) {
+  const original = String(text || "");
+  const words = String(query || "").split(/\s+/).filter(Boolean);
+  if (!words.length) return escapeHtml(original);
+  const plain = normalizeSearchText(original);
+  // Normalizar pode mudar o tamanho da string (ex.: "ﬁ"); nesse caso não destaca.
+  if (plain.length !== original.length) return escapeHtml(original);
+  const marks = new Array(original.length).fill(false);
+  words.forEach((word) => {
+    let from = 0;
+    for (let at = plain.indexOf(word, from); at !== -1; at = plain.indexOf(word, from)) {
+      for (let i = at; i < at + word.length; i++) marks[i] = true;
+      from = at + word.length;
+    }
   });
+  let html = "";
+  let open = false;
+  for (let i = 0; i < original.length; i++) {
+    if (marks[i] && !open) { html += "<mark>"; open = true; }
+    if (!marks[i] && open) { html += "</mark>"; open = false; }
+    html += escapeHtml(original[i]);
+  }
+  return html + (open ? "</mark>" : "");
+}
+function dateOfIsoSafe(iso) {
+  const [y, m, d] = String(iso).split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+function addDaysIso(iso, days) {
+  const d = dateOfIsoSafe(iso);
+  d.setDate(d.getDate() + days);
+  return toIsoDate(d);
 }

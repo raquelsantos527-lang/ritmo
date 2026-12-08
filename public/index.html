@@ -113,8 +113,6 @@
 
         <section class="your-day hidden" id="yourDayCard" aria-label="Seu dia"></section>
 
-        
-
         <!-- Seção do Calendário Integrado -->
         <section class="calendar-section hidden" id="calendarSection">
           <div class="calendar-card">
@@ -341,181 +339,18 @@
         <!-- Aba Estudos (r amarelo) -->
         <section class="studies-section hidden" id="studiesSection" aria-label="Aba estudos">
           <div class="studies-tabs" id="studiesTabs" role="tablist">
-            <button type="button" class="studies-tab active" data-studies-tab="bhoje" data-bib="1" role="tab">☀ Hoje</button>
-            <button type="button" class="studies-tab" data-studies-tab="bsemana" data-bib="1" role="tab">🗓 Semana</button>
-            <button type="button" class="studies-tab" data-studies-tab="bbib" data-bib="1" role="tab">📚 Biblioteca</button>
-            <button type="button" class="studies-tab" data-studies-tab="blog" data-bib="1" role="tab">📝 Registros</button>
-            <button type="button" class="studies-tab" data-studies-tab="bpainel" data-bib="1" role="tab">📊 Painel</button>
-            <button type="button" class="studies-tab" id="studiesOldTab" data-studies-tab="panel" role="tab">🗂 Anteriores</button>
-            <button type="button" class="studies-tab" data-studies-tab="panel" role="tab">🏠 Painel geral</button>
-            <button type="button" class="studies-tab" data-studies-tab="t1" role="tab">🔐 Proteção de Dados</button>
-            <button type="button" class="studies-tab" data-studies-tab="t2" role="tab">🏛 Regulação e Administração</button>
-            <button type="button" class="studies-tab" data-studies-tab="t3" role="tab">📖 Conhecimentos Gerais</button>
-            <button type="button" class="studies-tab" data-studies-tab="maps" role="tab">🗺 Mapas de Domínio</button>
-            <button type="button" class="studies-tab" data-studies-tab="anpdrev" role="tab">🔁 Revisões e Desempenho <b class="count-badge hidden" id="anpdRevBadge">0</b></button>
-            <button type="button" class="studies-tab" data-studies-tab="legacy" role="tab">🗂 Provas e Caderno</button>
-          </div>
-          <div class="studies-subtabs hidden" id="studiesLegacyTabs" role="group" aria-label="Abas anteriores dos Estudos">
-            <button type="button" data-studies-tab="exams" aria-pressed="false">📝 Provas</button>
-            <button type="button" data-studies-tab="notebook" aria-pressed="false">📒 Caderno</button>
+            <button type="button" class="studies-tab active" data-studies-tab="bhoje" role="tab">☀ Hoje</button>
+            <button type="button" class="studies-tab" data-studies-tab="bsemana" role="tab">🗓 Semana</button>
+            <button type="button" class="studies-tab" data-studies-tab="bbib" role="tab">📚 Biblioteca</button>
+            <button type="button" class="studies-tab" data-studies-tab="blog" role="tab">📝 Registros</button>
+            <button type="button" class="studies-tab" data-studies-tab="bpainel" role="tab">📊 Painel</button>
           </div>
 
-          <div class="studies-panel hidden" id="studiesPanelBib"></div>
+          <div class="studies-panel" id="studiesPanelBib"></div>
 
-          <div class="studies-panel hidden" id="studiesPanelAnpd"></div>
-
-          <div class="studies-panel hidden" id="studiesPanelToday"></div>
-
-          <div class="studies-panel hidden" id="studiesPanelSchedule"></div>
-
-          <div class="studies-panel hidden" id="studiesPanelActivities">
-            <div class="studies-top">
-              <div class="studies-brand">
-                <span class="studies-r lg">r</span>
-                <div>
-                  <h2>Atividades</h2>
-                  <p id="studiesSubtitle">Assuntos (Conhecimento, Reconhecimento, Solidificação) e julgados (Leitura), cada um com as revisões de 7, 15, 30 e 60 dias.</p>
-                </div>
-              </div>
-              <div class="studies-top-actions">
-                <button type="button" class="new-month-btn secondary" id="addStudiesSubjectBtn" title="Adicionar matéria">＋ Matéria</button>
-                <button type="button" class="new-month-btn secondary" id="addJurisBtn">⚖️ ＋ Julgado</button>
-                <button type="button" class="new-month-btn" id="addStudyTaskBtn">📘 ＋ Assunto</button>
-              </div>
-            </div>
-
-            <div class="quick-add studies-quick-add" aria-label="Adicionar assunto rapidamente">
-              <span>+</span>
-              <input id="studiesQuickInput" type="text" placeholder="Novo assunto (ex.: Contratos administrativos)" autocomplete="off" />
-              <select id="studiesQuickSubject" aria-label="Matéria do novo assunto"></select>
-              <button id="studiesQuickAddBtn">Adicionar</button>
-            </div>
-
-            <div class="act-toolbar">
-              <div class="act-kinds" id="actKindFilter" role="group" aria-label="Tipo de atividade">
-                <button type="button" data-act-kind="" aria-pressed="true">Todas</button>
-                <button type="button" data-act-kind="task" aria-pressed="false">📘 Assuntos</button>
-                <button type="button" data-act-kind="juris" aria-pressed="false">⚖️ Julgados</button>
-              </div>
-              <select id="actPhaseFilter" aria-label="Fase">
-                <option value="">Todas as fases</option>
-                <option value="start">A começar</option>
-                <option value="stage">Em etapas</option>
-                <option value="review">Em revisão</option>
-                <option value="late">Revisão atrasada</option>
-                <option value="mastered">Concluídas</option>
-              </select>
-              <select id="actExamFilter" aria-label="Prova"></select>
-              <div class="studies-group-toggle" id="studiesGroupToggle" role="group" aria-label="Como agrupar">
-                <button type="button" data-studies-group="" aria-pressed="true">Por matéria</button>
-                <button type="button" data-studies-group="exam" aria-pressed="false">Por prova</button>
-              </div>
-            </div>
-            <div class="studies-search-row">
-              <label class="studies-search" for="studiesSearchInput">
-                <svg class="studies-search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-                <input id="studiesSearchInput" type="search" placeholder="Buscar por assunto, julgado, tese, matéria ou item das etapas" autocomplete="off" aria-label="Buscar atividades" />
-                <button type="button" class="studies-search-clear hidden" id="studiesSearchClear" aria-label="Limpar busca">×</button>
-              </label>
-              <span class="studies-search-count" id="studiesSearchCount" aria-live="polite"></span>
-            </div>
-            <div id="studiesTaskList" class="task-list act-list"></div>
-            <div class="empty-state hidden" id="studiesEmptyState">
-              <span>📚</span>
-              <h3>Nenhuma atividade ainda</h3>
-              <p>Crie um assunto pelo campo acima ou cadastre um julgado.</p>
-            </div>
-          </div>
-
-          <div class="studies-panel hidden" id="studiesPanelExams">
-            <div class="studies-subtabs" id="examsSubtabs" role="group" aria-label="Seções de Provas">
-              <button type="button" data-exams-sub="exams" aria-pressed="true">Minhas provas</button>
-              <button type="button" data-exams-sub="progress" aria-pressed="false">Progresso por matéria</button>
-              <button type="button" data-exams-sub="edital" aria-pressed="false">Editais</button>
-            </div>
-            <div id="examsArea"></div>
-            <div class="hidden" id="studiesPanelSubjects"></div>
-            <div class="hidden" id="studiesPanelEdital">
-              <div class="edital-card">
-                <div class="pomo-head">
-                  <span class="studies-r lg">r</span>
-                  <div>
-                    <h2>Editais</h2>
-                    <p>Use um edital pronto ou anexe o seu (imagem ou texto): a IA separa os tópicos por matéria e prioridade, prontos para virar assuntos. Cada análise fica salva e pode ser ligada a uma prova.</p>
-                  </div>
-                </div>
-
-                <div class="edital-packs" id="editalPacks"></div>
-
-                <div class="edital-history hidden" id="editalHistory"></div>
-
-                <div class="edital-context-row">
-                  <input type="text" id="editalConcursoInput" placeholder="Concurso / cargo (opcional)" maxlength="120" />
-                  <input type="text" id="editalBancaInput" placeholder="Banca organizadora (opcional)" maxlength="80" />
-                </div>
-
-                <div class="edital-dropzone" id="editalDropzone">
-                  <input type="file" id="editalFileInput" accept=".txt,image/*" multiple hidden />
-                  <button type="button" class="secondary-button" id="editalAttachBtn">📎 Anexar edital (imagem ou .txt)</button>
-                  <div class="edital-file-chips" id="editalFileChips"></div>
-                </div>
-
-                <details class="edital-paste-details">
-                  <summary>Ou cole o texto do edital</summary>
-                  <textarea id="editalTextInput" class="edital-textarea" placeholder="Cole aqui o conteúdo programático ou a tabela de quantidade de questões por matéria..." maxlength="24000"></textarea>
-                </details>
-
-                <button type="button" class="primary-button" id="editalAnalyzeBtn">✨ Analisar com IA</button>
-                <div class="edital-loading hidden" id="editalLoading">Lendo o edital e mapeando os tópicos que mais caem…</div>
-
-                <div class="edital-result hidden" id="editalResult"></div>
-
-                <div class="edital-topics-actions hidden" id="editalTopicsActions">
-                  <button type="button" class="secondary-button" id="editalSelectAllBtn">Selecionar todos</button>
-                  <button type="button" class="primary-button" id="editalAddTopicsBtn">＋ Adicionar selecionados como assuntos</button>
-                </div>
-                <div class="edital-topics" id="editalTopics"></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="studies-panel hidden" id="studiesPanelNotebook">
-            <div class="studies-top">
-              <div class="studies-brand">
-                <span class="studies-r lg">r</span>
-                <div>
-                  <h2>Caderno</h2>
-                  <p>Para consultar: as teses dos seus julgados, o caderno de erros e as anotações soltas.</p>
-                </div>
-              </div>
-            </div>
-            <div class="studies-subtabs" id="notebookSubtabs" role="group" aria-label="Seções do Caderno">
-              <button type="button" data-nb-sub="theses" aria-pressed="true">⚖️ Teses</button>
-              <button type="button" data-nb-sub="errors" aria-pressed="false">❌ Erros</button>
-              <button type="button" data-nb-sub="notes" aria-pressed="false">📝 Notas soltas</button>
-            </div>
-            <label class="studies-search nb-search" for="nbSearchInput">
-              <svg class="studies-search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-              <input id="nbSearchInput" type="search" placeholder="Buscar no caderno" autocomplete="off" aria-label="Buscar no caderno" />
-            </label>
-            <div id="nbContent"></div>
-            <div class="hidden" id="nbNotesArea">
-              <div class="note-editor">
-                <select id="noteSubjectSelect"><option value="">Geral</option></select>
-                <textarea id="noteTextInput" placeholder="Escreva sua anotação..." maxlength="2000"></textarea>
-                <button type="button" class="primary-button" id="noteSaveBtn">Salvar anotação</button>
-              </div>
-              <div class="notes-list" id="notesList"></div>
-            </div>
-          </div>
         </section>
 
-
-
         <section class="vault-section hidden" id="vaultSection" aria-label="Senhas"></section>
-
-
-
 
         <section class="beauty-section hidden" id="beautySection" aria-label="Beleza">
           <div class="beauty-tabs" id="beautyTabs" role="tablist">
@@ -532,167 +367,7 @@
       </main>
     </div>
 
-    <!-- Estudos: julgado -->
-    <div class="modal-backdrop hidden" id="jurisBackdrop">
-      <section class="task-modal juris-modal" role="dialog" aria-modal="true" aria-labelledby="jurisModalTitle">
-        <div class="modal-header">
-          <h2 id="jurisModalTitle">Novo julgado</h2>
-          <button class="icon-button" type="button" id="jurisClose" aria-label="Fechar">×</button>
-        </div>
-        <form id="jurisForm">
-          <div class="form-grid">
-            <label>Tribunal
-              <input name="court" list="jurisCourtOptions" maxlength="40" placeholder="Ex.: STF, STJ, TJMG" />
-              <datalist id="jurisCourtOptions"></datalist>
-            </label>
-            <label>Tipo
-              <select name="type">
-                <option>Súmula</option><option>Súmula vinculante</option><option>Repercussão geral (tema)</option><option>Recurso repetitivo (tema)</option>
-                <option>Informativo</option><option>Acórdão</option><option>IRDR / IAC</option><option>Orientação jurisprudencial</option><option>Enunciado</option><option>Outro</option>
-              </select>
-            </label>
-          </div>
-          <label>Identificação
-            <input name="reference" maxlength="160" placeholder="Ex.: Súmula 473 · Tema 1.199 · RE 1.234.567" />
-          </label>
-          <div class="form-grid">
-            <label>Matéria
-              <input name="subject" list="jurisSubjectOptions" maxlength="120" placeholder="Ex.: Direito Administrativo" />
-              <datalist id="jurisSubjectOptions"></datalist>
-            </label>
-            <label>Data do julgamento
-              <input name="date" type="date" />
-            </label>
-          </div>
-          <label>Órgão julgador
-            <input name="organ" maxlength="80" placeholder="Ex.: Plenário, 1ª Turma, 2ª Seção" />
-          </label>
-          <label>Tese / enunciado
-            <textarea name="thesis" maxlength="6000" rows="5" placeholder="Cole ou escreva a tese fixada ou o enunciado da súmula. É o que aparece no verso do cartão, nas revisões."></textarea>
-          </label>
-          <label>Palavras-chave
-            <input name="keywords" maxlength="400" placeholder="Separe por vírgula: autotutela, anulação, ato administrativo" />
-          </label>
-          <div class="form-grid">
-            <label>Link do inteiro teor
-              <input name="link" type="url" maxlength="500" placeholder="https://" />
-            </label>
-            <label>Prova
-              <select name="examId" id="jurisExamSelect"></select>
-            </label>
-          </div>
-          <label>Minhas notas
-            <textarea name="notes" maxlength="3000" rows="3" placeholder="Como cai em prova, pegadinhas, distinção de outro tema..."></textarea>
-          </label>
-          <div class="modal-actions">
-            <button class="delete-button hidden" type="button" id="jurisDeleteBtn">Excluir</button>
-            <span></span>
-            <button class="secondary-button" type="button" id="jurisCancel">Cancelar</button>
-            <button class="primary-button studies-primary" type="submit">Salvar</button>
-          </div>
-        </form>
-      </section>
-    </div>
-
-    <!-- Estudos: prova -->
-    <div class="modal-backdrop hidden" id="examBackdrop">
-      <section class="task-modal exam-modal" role="dialog" aria-modal="true" aria-labelledby="examModalTitle">
-        <div class="modal-header">
-          <h2 id="examModalTitle">Registrar resultado</h2>
-          <button class="icon-button" type="button" id="examClose" aria-label="Fechar">×</button>
-        </div>
-        <form id="examForm">
-          <div class="form-grid">
-            <label>Situação
-              <select name="status"><option value="realizada">Já fiz (registrar resultado)</option><option value="agendada">Agendada (ainda vou fazer)</option></select>
-            </label>
-            <label>Tipo
-              <select name="kind"><option>Prova oficial</option><option>Prova anterior</option><option>Simulado</option><option>Lista de questões</option></select>
-            </label>
-          </div>
-          <label>Nome
-            <input name="name" maxlength="160" required placeholder="Ex.: TJMG 2025 · Oficial Judiciário" />
-          </label>
-          <div class="form-grid">
-            <label>Banca
-              <input name="board" maxlength="80" placeholder="Ex.: FGV, Cebraspe, FCC" />
-            </label>
-            <label>Data
-              <input name="date" type="date" />
-            </label>
-          </div>
-
-          <div id="examScheduleFields" class="exam-form-group">
-            <div class="form-grid">
-              <label>Horário <input name="time" type="time" /></label>
-              <label>Edital salvo <select name="editalId" id="examEditalSelect"></select></label>
-            </div>
-            <label>Local <input name="place" maxlength="160" placeholder="Ex.: Escola Estadual X, sala 12" /></label>
-            <p class="exam-form-hint">Você recebe um aviso 7 dias antes e na véspera (com os lembretes ativados no aparelho).</p>
-          </div>
-
-          <div id="examResultFields" class="exam-form-group">
-            <div class="exam-numbers">
-              <label>Questões <input name="total" type="number" min="0" inputmode="numeric" /></label>
-              <label>Acertos <input name="correct" type="number" min="0" inputmode="numeric" /></label>
-              <label>Erros <input name="wrong" type="number" min="0" inputmode="numeric" /></label>
-              <label>Tempo (min) <input name="minutes" type="number" min="0" inputmode="numeric" /></label>
-            </div>
-            <div class="form-grid">
-              <label>Nota de corte (%) <input name="cutoff" inputmode="decimal" maxlength="6" placeholder="Opcional" /></label>
-              <label class="exam-check"><input name="cebraspe" type="checkbox" /> Uma errada anula uma certa (Cebraspe)</label>
-            </div>
-            <p class="exam-form-summary" id="examFormSummary" aria-live="polite"></p>
-            <div class="exam-subjects-editor">
-              <div class="exam-subjects-head"><span>Desempenho por matéria</span><button type="button" class="add-list-btn" data-exam-form="add-subject" aria-label="Adicionar matéria">+</button></div>
-              <div id="examSubjectRows"></div>
-              <datalist id="examSubjectOptions"></datalist>
-            </div>
-          </div>
-
-          <label>Observações
-            <textarea name="notes" maxlength="3000" rows="3" placeholder="Temas que errou, o que revisar, como foi a prova..."></textarea>
-          </label>
-          <div class="modal-actions">
-            <button class="delete-button hidden" type="button" id="examDeleteBtn">Excluir</button>
-            <span></span>
-            <button class="secondary-button" type="button" id="examCancel">Cancelar</button>
-            <button class="primary-button studies-primary" type="submit">Salvar</button>
-          </div>
-        </form>
-      </section>
-    </div>
-
     <!-- Lembretes -->
-    <div class="modal-backdrop hidden" id="studyPlanBackdrop">
-      <section class="task-modal study-plan-modal" role="dialog" aria-modal="true" aria-labelledby="studyPlanTitle">
-        <div class="modal-header">
-          <h2 id="studyPlanTitle">Plano de estudos até a prova</h2>
-          <button class="icon-button" type="button" id="studyPlanClose" aria-label="Fechar">×</button>
-        </div>
-        <form id="studyPlanForm">
-          <p class="study-plan-info" id="studyPlanInfo"></p>
-          <fieldset class="study-plan-days">
-            <legend>Dias de estudo</legend>
-            <label><input type="checkbox" name="wd" value="1" />Seg</label>
-            <label><input type="checkbox" name="wd" value="2" />Ter</label>
-            <label><input type="checkbox" name="wd" value="3" />Qua</label>
-            <label><input type="checkbox" name="wd" value="4" />Qui</label>
-            <label><input type="checkbox" name="wd" value="5" />Sex</label>
-            <label><input type="checkbox" name="wd" value="6" />Sáb</label>
-            <label><input type="checkbox" name="wd" value="0" />Dom</label>
-          </fieldset>
-          <label class="study-plan-check"><input type="checkbox" name="reserve" />Guardar a última semana para revisão geral</label>
-          <label class="study-plan-check"><input type="checkbox" name="includeLow" />Incluir os tópicos de prioridade baixa</label>
-          <p class="study-plan-preview" id="studyPlanPreview"></p>
-          <p class="study-plan-note">Os tópicos de prioridade alta vêm primeiro. Cada tópico vira uma tarefa com data (aparece no calendário) e, quando você concluir, entra na revisão espaçada.</p>
-          <div class="modal-actions">
-            <button type="button" class="secondary-button" id="studyPlanCancel">Cancelar</button>
-            <button type="submit" class="primary-button" id="studyPlanSubmit">Criar plano</button>
-          </div>
-        </form>
-      </section>
-    </div>
 
     <div class="modal-backdrop hidden" id="remindersBackdrop">
       <section class="task-modal reminders-modal" role="dialog" aria-modal="true" aria-labelledby="remindersTitle">
@@ -737,10 +412,9 @@
           </div>
         </div>
 
-        <p class="reminders-foot">Outros avisos se configuram em cada área: revisões espaçadas (Estudos › Hoje), rotina da noite (Beleza › Rotina), vencimento das contas (Finanças) e horário de cada tarefa.</p>
+        <p class="reminders-foot">Outros avisos se configuram em cada área: rotina da noite (Beleza › Rotina), vencimento das contas (Finanças) e horário de cada tarefa.</p>
       </section>
     </div>
-
 
     <!-- Revisão da semana -->
     <div class="modal-backdrop hidden" id="weeklyReviewBackdrop">
@@ -1322,136 +996,9 @@
       </section>
     </div>
 
-    <!-- Modal Tarefa de Estudo -->
-    <div class="modal-backdrop hidden" id="studiesModalBackdrop">
-      <section class="task-modal" role="dialog" aria-modal="true" aria-labelledby="studiesModalTitle">
-        <div class="modal-header">
-          <h2 id="studiesModalTitle">Novo assunto</h2>
-          <button class="icon-button" id="closeStudiesModalBtn" aria-label="Fechar">×</button>
-        </div>
-        <form id="studiesTaskForm">
-          <input type="hidden" id="studiesTaskId" />
-          <label for="studiesTaskTitle">Assunto</label>
-          <input id="studiesTaskTitle" required maxlength="120" placeholder="Ex.: Contratos administrativos" />
-          <div class="form-grid">
-            <label for="studiesTaskSubject">Matéria
-              <select id="studiesTaskSubject"></select>
-            </label>
-            <label for="studiesTaskDate">Data de estudo
-              <input id="studiesTaskDate" type="date" />
-            </label>
-          </div>
-          <label for="studiesTaskExam">Prova
-            <select id="studiesTaskExam"></select>
-          </label>
-
-          <div class="study-modal-extra" id="studiesTaskExtra"></div>
-
-          <label for="studiesTaskNotes">Anotações
-            <textarea id="studiesTaskNotes" maxlength="3000" rows="3" placeholder="Resumo, pegadinhas, artigos que caem..."></textarea>
-          </label>
-
-          <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
-            <button class="delete-button hidden" type="button" id="deleteStudiesTaskBtn" style="margin-right: auto;">Excluir</button>
-            <button class="secondary-button" type="button" id="cancelStudiesModalBtn">Cancelar</button>
-            <button class="primary-button" type="submit">Salvar assunto</button>
-          </div>
-        </form>
-      </section>
-    </div>
-
-    <div class="modal-backdrop hidden" id="jurisCardBackdrop">
-      <section class="task-modal juris-card-modal" role="dialog" aria-modal="true" aria-labelledby="jurisCardRef">
-        <div class="modal-header">
-          <div><p class="debt-pay-eyebrow" id="jurisCardEyebrow">Revisão de julgado</p><h2 id="jurisCardRef">Julgado</h2></div>
-          <button class="icon-button" type="button" id="jurisCardClose" aria-label="Fechar">×</button>
-        </div>
-        <p class="jc-meta" id="jurisCardMeta"></p>
-        <div class="jc-front" id="jurisCardFront">
-          <p class="jc-question">Qual é a tese? Tente lembrar antes de virar o cartão.</p>
-          <button type="button" class="primary-button studies-primary" id="jurisCardReveal">Mostrar a tese</button>
-        </div>
-        <form class="jc-back hidden" id="jurisCardBack">
-          <div class="jc-thesis" id="jurisCardThesis"></div>
-          <p class="jc-notes hidden" id="jurisCardNotes"></p>
-          <fieldset class="review-grade">
-            <legend>Como foi?</legend>
-            <label class="g1"><input type="radio" name="jurisGrade" value="bem" /> <span>Lembrei bem<small>segue para a próxima revisão</small></span></label>
-            <label class="g2"><input type="radio" name="jurisGrade" value="medio" /> <span>Mais ou menos<small>segue, e a anotação volta na próxima</small></span></label>
-            <label class="g3"><input type="radio" name="jurisGrade" value="mal" /> <span>Não lembrei<small>recomeça do R7 (em 7 dias)</small></span></label>
-          </fieldset>
-          <label for="jurisCardNote">O que você esqueceu? (opcional, vai para o caderno de erros)
-            <textarea id="jurisCardNote" maxlength="400" placeholder="Ex.: confundi com o Tema 1.199"></textarea>
-          </label>
-          <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
-            <button class="secondary-button" type="button" id="jurisCardEdit">Editar julgado</button>
-            <button class="primary-button studies-primary" type="button" id="jurisCardSave">✓ Concluir revisão</button>
-          </div>
-        </form>
-      </section>
-    </div>
-
-    <div class="modal-backdrop hidden" id="completeReviewModalBackdrop">
-      <section class="task-modal" role="dialog" aria-modal="true" aria-labelledby="completeReviewModalTitle">
-        <div class="modal-header">
-          <h2 id="completeReviewModalTitle">Concluir revisão</h2>
-          <button class="icon-button" id="closeCompleteReviewModalBtn" aria-label="Fechar">×</button>
-        </div>
-        <label for="completeReviewTopicSelect" class="review-pick hidden" id="completeReviewPick">Tema que você revisou
-          <select id="completeReviewTopicSelect"></select>
-        </label>
-        <label for="completeReviewMergeInput" class="review-merge hidden" id="completeReviewMerge">
-          <input type="checkbox" id="completeReviewMergeInput" checked />
-          <span id="completeReviewMergeText"></span>
-        </label>
-        <p class="edital-summary" id="completeReviewTitle"></p>
-        <div class="complete-review-recap" id="completeReviewRecap"></div>
-        <form id="completeReviewForm">
-          <div class="study-q-row">
-            <label for="completeReviewQTotal">Questões feitas <input type="number" id="completeReviewQTotal" min="0" max="500" inputmode="numeric" placeholder="opcional" /></label>
-            <label for="completeReviewQCorrect">Certas <input type="number" id="completeReviewQCorrect" min="0" max="500" inputmode="numeric" placeholder="opcional" /></label>
-          </div>
-          <fieldset class="review-grade">
-            <legend>Como foi?</legend>
-            <label class="g1"><input type="radio" name="reviewGrade" value="bem" /> <span>Bem<small>segue para a próxima</small></span></label>
-            <label class="g2"><input type="radio" name="reviewGrade" value="medio" /> <span>Mais ou menos<small>a anotação volta na próxima</small></span></label>
-            <label class="g3"><input type="radio" name="reviewGrade" value="mal" /> <span>Fui mal<small>refazer questões em 2 dias</small></span></label>
-          </fieldset>
-          <label for="completeReviewNotesInput">Notas <textarea id="completeReviewNotesInput" maxlength="400" placeholder="O que precisa reforçar..."></textarea></label>
-          <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
-            <button class="secondary-button" type="button" id="cancelCompleteReviewModalBtn">Cancelar</button>
-            <button class="primary-button" type="submit">✓ Concluir revisão</button>
-          </div>
-        </form>
-      </section>
-    </div>
-
+    <!-- Janela dos formulários da Biblioteca de estudos -->
     <div class="modal-backdrop hidden" id="anpdDialogBackdrop">
       <section class="task-modal anpd-dialog" id="anpdDialog" role="dialog" aria-modal="true"></section>
-    </div>
-
-    <div class="modal-backdrop hidden" id="studyQuestionsBackdrop">
-      <section class="task-modal study-questions-modal" role="dialog" aria-modal="true" aria-labelledby="studyQuestionsModalTitle">
-        <div class="modal-header">
-          <h2 id="studyQuestionsModalTitle">Questões</h2>
-          <button class="icon-button" type="button" id="studyQuestionsClose" aria-label="Fechar">×</button>
-        </div>
-        <p class="edital-summary" id="studyQuestionsTitle"></p>
-        <form id="studyQuestionsForm">
-          <div class="study-q-row">
-            <label for="studyQTotal">Feitas <input type="number" id="studyQTotal" min="1" max="500" inputmode="numeric" required /></label>
-            <label for="studyQCorrect">Certas <input type="number" id="studyQCorrect" min="0" max="500" inputmode="numeric" required /></label>
-          </div>
-          <label for="studyQNote">O que você errou? (opcional, vai para o caderno de erros)
-            <textarea id="studyQNote" maxlength="400" placeholder="Ex.: confundi dispensa com inexigibilidade no art. 74"></textarea>
-          </label>
-          <p class="study-q-history" id="studyQHistory"></p>
-          <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 8px;">
-            <button class="secondary-button" type="button" id="studyQuestionsCancel">Cancelar</button>
-            <button class="primary-button" type="submit">Salvar</button>
-          </div>
-        </form>
-      </section>
     </div>
 
     <!-- Tela de Senha -->

@@ -204,7 +204,6 @@ function openDeepLink(target) {
   if (target === "compras") { currentView = "beauty"; beautyTab = "shopping"; render(); return; }
   if (target === "revisao-semanal") { currentView = "today"; render(); openWeeklyReview(); return; }
 
-  if (target === "provas") { currentView = "studies"; studiesTab = "exams"; render(); return; }
   if (target === "agenda") {
     currentView = "calendar";
     render();
@@ -221,7 +220,7 @@ function openDeepLink(target) {
   }
   if (views[target]) {
     currentView = views[target];
-    if (target === "revisoes") studiesTab = "today";
+    if (target === "revisoes") studiesTab = "bhoje";
     if (target === "financas") financeJustEntered = true;
     render();
   }

@@ -1,32 +1,17 @@
 // ===== Fechar o dia =====
 // Botão na tela Hoje (fica em destaque a partir das 18h). Abre uma janela com
-// o que ficou pendente hoje (e o que já estava atrasado): tarefas, assuntos de
-// estudo marcados para hoje e revisões. Cada item vai, num toque, para amanhã,
+// as tarefas que ficaram pendentes hoje (e as que já estavam atrasadas). Cada item vai, num toque, para amanhã,
 // para outro dia ou para "sem data"; tarefa repetida pode "pular" para a
 // próxima vez. Em cima, o que foi feito hoje.
 const CLOSE_DAY_HOUR = 18;
 
-// Tudo o que está pendente até hoje, já agrupado: um assunto de estudo vira
-// uma linha só, mesmo com vários itens marcados para hoje.
+// Tudo o que está pendente até hoje (os blocos de estudo se adiam na Biblioteca).
 function closeDayItems() {
   const now = today();
   const items = [];
   tasks.filter((t) => !t.done && ((t.date && t.date <= now) || (!t.date && t.bucket === "Hoje")))
     .sort((a, b) => (a.date || now).localeCompare(b.date || now) || (a.time || "").localeCompare(b.time || ""))
     .forEach((t) => items.push({ kind: "task", id: t.id, title: t.title, late: Boolean(t.date && t.date < now), repeat: ["daily", "weekly", "monthly"].includes(t.repeat), sub: [t.date && t.date < now ? "atrasada desde " + formatDate(t.date) : "", t.time, t.bucket && !["Hoje", "Caixa de entrada"].includes(t.bucket) ? t.bucket : ""].filter(Boolean).join(" · ") }));
-  const byTask = new Map();
-  studyPieces().forEach((p) => {
-    if (p.done || p.date > now) return;
-    if (p.kind === "review") {
-      items.push({ kind: "review", id: `${p.topic.id}|${p.stageIndex}`, title: p.title, late: p.overdue, sub: p.overdue ? "revisão atrasada desde " + formatDate(p.review.dueDate) : "revisão de hoje" });
-      return;
-    }
-    const entry = byTask.get(p.task.id) || { kind: "study", id: p.task.id, title: p.task.title, late: false, count: 0 };
-    entry.count++;
-    entry.late = entry.late || p.date < now;
-    byTask.set(p.task.id, entry);
-  });
-  byTask.forEach((e) => items.push({ ...e, sub: `estudo · ${plural(e.count, "item pendente", "itens pendentes")}${e.late ? " · atrasado" : ""}` }));
   return items;
 }
 
@@ -34,9 +19,7 @@ function closeDayDoneToday() {
   const now = today();
   const isToday = (ms) => ms && toIsoDate(new Date(ms)) === now;
   const doneTasks = tasks.filter((t) => t.done && isToday(t.completedAt)).length;
-  let reviews = 0;
-  studiesState.reviewTopics.forEach((topic) => topic.reviews.forEach((r) => { if (reviewDoneOn(r, now)) reviews++; }));
-  return { doneTasks, reviews };
+  return { doneTasks, reviews: bibReviewsDoneOn(now) };
 }
 
 function updateCloseDayButton() {
@@ -112,13 +95,13 @@ function renderCloseDay() {
   const tomorrow = addDaysIso(today(), 1);
   $("#closeDayList").innerHTML = items.length ? `<ul class="cd-list">${items.map((it) => `
     <li data-cd-item="${it.kind}:${escapeHtml(it.id)}" class="${it.late ? "late" : ""}">
-      <div class="cd-what"><b>${it.kind === "task" ? "" : it.kind === "review" ? "🔁 " : "📚 "}${escapeHtml(it.title)}</b>${it.sub ? `<small>${escapeHtml(it.sub)}</small>` : ""}</div>
+      <div class="cd-what"><b>${escapeHtml(it.title)}</b>${it.sub ? `<small>${escapeHtml(it.sub)}</small>` : ""}</div>
       <div class="cd-actions">
-        ${it.kind === "task" ? `<button type="button" class="hj-btn" data-cd="done" title="Marcar como feita">✓ Feita</button>` : ""}
+        <button type="button" class="hj-btn" data-cd="done" title="Marcar como feita">✓ Feita</button>
         <button type="button" class="hj-btn primary" data-cd="tomorrow">Amanhã</button>
         <label class="cd-date" title="Outro dia"><span>📅</span><input type="date" data-cd-date min="${tomorrow}" aria-label="Outro dia para ${escapeHtml(it.title)}" /></label>
-        ${it.kind === "task" && it.repeat ? `<button type="button" class="hj-btn" data-cd="skip">Pular</button>` : ""}
-        ${it.kind !== "review" ? `<button type="button" class="hj-btn" data-cd="nodate">Sem data</button>` : ""}
+        ${it.repeat ? `<button type="button" class="hj-btn" data-cd="skip">Pular</button>` : ""}
+        <button type="button" class="hj-btn" data-cd="nodate">Sem data</button>
       </div>
     </li>`).join("")}</ul>` : "";
   backdrop.querySelector("[data-cd-all]").classList.toggle("hidden", !items.length);
@@ -127,31 +110,12 @@ function renderCloseDay() {
 // Muda o dia de um item sem salvar nem redesenhar (closeDayAct e "Tudo para
 // amanhã" salvam uma vez no fim).
 function closeDaySetDate(kind, id, iso) {
-  if (kind === "task") {
-    const t = tasks.find((x) => x.id === id);
-    if (!t) return false;
-    t.date = iso;
-    t.slot = "";
-    t.routineOrder = undefined;
-    if (WEEK_PLAN_TIME_BUCKETS.includes(t.bucket)) t.bucket = iso ? "Esta Semana" : "Caixa de entrada";
-    return true;
-  }
-  if (kind === "study") {
-    const t = studiesState.tasks.find((x) => x.id === id);
-    if (!t) return false;
-    t.date = iso;
-    // Itens com dia próprio até hoje acompanham o assunto.
-    STUDY_STAGE_KEYS.forEach((k) => (t.stages[k] || []).forEach((item) => {
-      if (!item.done && item.date && item.date <= today()) { delete item.date; delete item.slot; }
-    }));
-    return true;
-  }
-  const [topicId, idx] = id.split("|");
-  const topic = studiesState.reviewTopics.find((x) => x.id === topicId);
-  const review = topic && topic.reviews[Number(idx)];
-  if (!review || !iso) return false;
-  review.dueDate = iso;
-  delete review.slot;
+  const t = tasks.find((x) => x.id === id);
+  if (!t) return false;
+  t.date = iso;
+  t.slot = "";
+  t.routineOrder = undefined;
+  if (WEEK_PLAN_TIME_BUCKETS.includes(t.bucket)) t.bucket = iso ? "Esta Semana" : "Caixa de entrada";
   return true;
 }
 
@@ -167,7 +131,7 @@ function closeDayAct(kind, id, action, value) {
       for (let guard = 0; iso && iso <= today() && guard < 400; guard++) iso = nextRecurrenceDate(iso, t.repeat);
     }
     if (!closeDaySetDate(kind, id, iso)) return;
-    if (kind === "task") save(); else saveStudies();
+    save();
   }
   render();
   renderCalendar();
@@ -177,14 +141,9 @@ function closeDayAct(kind, id, action, value) {
 function closeDayMoveAll() {
   const tomorrow = addDaysIso(today(), 1);
   const items = closeDayItems();
-  let tasksChanged = false, studiesChanged = false;
-  items.forEach((it) => {
-    if (closeDaySetDate(it.kind, it.id, tomorrow)) {
-      if (it.kind === "task") tasksChanged = true; else studiesChanged = true;
-    }
-  });
-  if (tasksChanged) save();
-  if (studiesChanged) saveStudies();
+  let changed = false;
+  items.forEach((it) => { if (closeDaySetDate(it.kind, it.id, tomorrow)) changed = true; });
+  if (changed) save();
   render();
   renderCalendar();
   renderCloseDay();

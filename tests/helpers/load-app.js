@@ -17,29 +17,21 @@ const appSource = fs.readFileSync(path.join(PUBLIC, "app.js"), "utf8");
 
 // Variáveis internas expostas aos testes (getters, porque muitas são `let`).
 const EXPOSE = `
-  ensureStudySubject, studySubjectLevel, studyWeakSubjects, studyReviewPace, flowSpreadLateReviews, flowRestartTomorrow,
-  resetStudies, scheduleTodayTaskIds, checkScheduleBlock, scheduleBlockDone, scheduleDoneOn,
-  get tasks() { return tasks; }, set tasks(v) { tasks = v; },
-  get financeState() { return financeState; },
-  get studiesState() { return studiesState; },
-  get beautyState() { return beautyState; },
+  get tasks() { return tasks; }, set tasks(v) { tasks = v; }, get financeState() { return financeState; }, get beautyState() { return beautyState; },
   get currentView() { return currentView; }, set currentView(v) { currentView = v; }, yourDayItems, renderYourDay,
-  get beautyTab() { return beautyTab; },
-  get stateHydrated() { return stateHydrated; },
-  get financeUnlockedMonthKey() { return financeUnlockedMonthKey; },
-  set financeActiveMonthIndex(v) { financeActiveMonthIndex = v; },
-  createStudyPlan, replanStudyPlan, studyPlanStatus, studyPlanFor, renderStudies, get studyLibState() { return studyLibState; }, financePerDay, renderFinanceSummary, parseMoney, moneyInputDisplay, buildMorningSummaryReminders, set userPreferences(v) { userPreferences = v; }, get userPreferences() { return userPreferences; }, exportAllData, beautyShoppingToggle, beautyPriceInfo, renderBeauty, save, saveFinance, saveStudies, saveBeauty, render, renderFinance,
-  isMonthEditable, financeActiveMonth, latestFinanceMonthKey,
-  fifthBusinessDay, financeCycleKeyOf, financeCycleBounds, financeDueDate, autoEntrada, financeSplitTotals, financeSplitOn, buildFinancePushReminders,
-  investmentProjection, normalizeFinance, goalStatus, investmentsSummary, renderInvestments, openInvestContribModal, currentMonthKey, addMonthsToKey,
-  mergeValue, itemIdentity, stableStringify, loadSyncBase, pendingDocs,
-  reviewsForView, addEditalPack, EDITAL_PACKS, studyTrail, studyTrailLabel, studySubjectGroups, get studiesTab() { return studiesTab; }, setStudiesTab, get calSelectedDate() { return calSelectedDate; }, set calSelectedDate(v) { calSelectedDate = v; },
-  SYNCED_DOC_IDS, BACKUP_SECTIONS, get bibState() { return bibState; }, bibImportText, bibFromSeed, bibGenerateWeek, bibCompleteBlock, bibReopenBlock, bibMetrics, bibSearch, bibNextTopic, bibDeleteTopic, bibUndo, bibSaveBlock, bibSaveLog, bibDeleteLog, bibDoReview, bibMergeIn, normalizeBib, BIB_ROW_ID, bibRoutineHtml, bibWeekStart, renderBibTab, STATE_ROW_ID, FINANCE_ROW_ID,
-  createStudySchedule, scheduleDayBlocks, schedulePhases, replanStudySchedule, addDaysIso,
-  scheduleTracks, scheduleSubjectOrder, scheduleNextStudyDay, scheduleCountedBlocks, scheduleMovableTasks, normalizeStudySchedule, deleteExam,
-  createMixSchedule, mixContentTasks, normalizeSearchText, flowSync, flowQueue, mixBaseDays, onStudyStageItemChanged, onStudyTaskCheck, scheduleBehind, flowPinToday, setSchedulePause, schedulePaused,
-  routineBlocksFor, resolveTaskSlot, reorderTaskInList, reorderRoutineTask, reorderRoutineStep, planTaskTo, placeInWeekPlan, studyExamLabel, moveStudyPiece, setStudyPieceWhen, openStudiesModal, suggestTaskSlot, openTaskModal, normalizeTask, today, toIsoDate, renderWeather, openCompleteReviewModal, openReviewPicker, applyScheduleSwap, scheduleSwapPlan, editalMatchTopics, mixTitleSet, mixTracks, normalizeStudies, scheduleIsSkill,
-  anpdEnsureSeed, anpdCtx, anpdSubjectMetrics, anpdTrackReport, anpdOverall, anpdEvolution, anpdAttention, anpdBuildItems, anpdPlanDay, anpdEnsureToday, anpdRegenerateToday, anpdPinToday, anpdSyncPlan, anpdEnsureTask, anpdCompleteStudy, anpdRecordQuestions, anpdRecordRecall, anpdProjection, anpdTimeByTrack, anpdWeek, anpdDueReviews, anpdNextStep, anpdPrepare, anpdMoveToTomorrow, anpdOpenSubjectDialog, anpdOpenModuleDialog, anpdOpenPerfDialog
+  get beautyTab() { return beautyTab; }, get stateHydrated() { return stateHydrated; },
+  get financeUnlockedMonthKey() { return financeUnlockedMonthKey; }, set financeActiveMonthIndex(v) { financeActiveMonthIndex = v; }, renderStudies,
+  financePerDay, renderFinanceSummary, parseMoney, moneyInputDisplay, buildMorningSummaryReminders, set userPreferences(v) { userPreferences = v; },
+  get userPreferences() { return userPreferences; }, exportAllData, beautyShoppingToggle, beautyPriceInfo, renderBeauty, save, saveFinance, saveBeauty,
+  render, renderFinance, isMonthEditable, financeActiveMonth, latestFinanceMonthKey, fifthBusinessDay, financeCycleKeyOf, financeCycleBounds,
+  financeDueDate, autoEntrada, financeSplitTotals, financeSplitOn, buildFinancePushReminders, investmentProjection, normalizeFinance, goalStatus,
+  investmentsSummary, renderInvestments, openInvestContribModal, currentMonthKey, addMonthsToKey, mergeValue, itemIdentity, stableStringify,
+  loadSyncBase, pendingDocs, get studiesTab() { return studiesTab; }, setStudiesTab, get calSelectedDate() { return calSelectedDate; },
+  set calSelectedDate(v) { calSelectedDate = v; }, SYNCED_DOC_IDS, BACKUP_SECTIONS, get bibState() { return bibState; }, saveBib, bibImportText, bibFromSeed,
+  bibGenerateWeek, bibCompleteBlock, bibReopenBlock, bibMetrics, bibSearch, bibNextTopic, bibDeleteTopic, bibUndo, bibSaveBlock, bibSaveLog,
+  bibDeleteLog, bibDoReview, bibMergeIn, normalizeBib, BIB_ROW_ID, bibRoutineHtml, bibWeekStart, renderBibTab, STATE_ROW_ID, FINANCE_ROW_ID,
+  addDaysIso, normalizeSearchText, routineBlocksFor, resolveTaskSlot, reorderTaskInList, reorderRoutineTask, reorderRoutineStep, planTaskTo,
+  placeInWeekPlan, suggestTaskSlot, openTaskModal, normalizeTask, today, toIsoDate, renderWeather
 `;
 
 function fakeFirebase(cloud) {
