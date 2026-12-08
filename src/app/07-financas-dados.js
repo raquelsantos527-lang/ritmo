@@ -1,3 +1,6 @@
+// Precisa ser declarada cedo: renderFinance() lê esta variável, e ela só era
+// criada ao clicar em "Finanças" no menu (ReferenceError se a nuvem chegasse antes).
+let financeJustEntered = false;
 /* ============================= ABA FINANCEIRA ============================= */
 function monthKeyOf(date) {
   return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0");

@@ -56,7 +56,7 @@ function buildPushReminders() {
       const when = minutesBefore ? `às ${task.time} (em ${minutesBefore} min)` : `agora, às ${task.time}`;
       return { taskId: task.id, title: "⏰ " + task.title, body: "Tarefa " + when, fireAt };
     })
-    .concat(buildBeautyPushReminders(new Date()), buildStudiesPushReminders(new Date()), buildFinancePushReminders(new Date()), buildMorningSummaryReminders(new Date()), buildWeeklyReviewReminders(new Date()), buildExamReminders(new Date()))
+    .concat(buildBeautyPushReminders(new Date()), buildFinancePushReminders(new Date()), buildMorningSummaryReminders(new Date()), buildWeeklyReviewReminders(new Date()))
     .filter((r) => !Number.isNaN(r.fireAt.getTime()) && r.fireAt.getTime() > now && r.fireAt.getTime() < horizon)
     .sort((a, b) => a.fireAt - b.fireAt)
     .slice(0, 500)

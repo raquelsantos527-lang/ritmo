@@ -1,8 +1,8 @@
 // ==================== Estudos · Biblioteca · Dados ====================
 // Núcleo novo dos estudos: Disciplina > Matéria > Tópico > Fontes, mais o
 // cronograma de blocos e os registros de estudo. Tudo vive num documento só do
-// Firestore (doc 10, "Biblioteca de estudos"), separado do doc 4 (Estudos) para
-// que um aparelho com versão antiga do app não apague estes dados ao salvar.
+// Firestore (doc 10, "Biblioteca de estudos"), separado do doc 4 (Estudos antigos,
+// hoje arquivado).
 //
 // Por que um documento e não uma subcoleção por tópico? Todo o app sincroniza,
 // faz backup e junta alterações feitas offline por documento (27-offline-merge.js).
@@ -25,7 +25,7 @@ const BIB_SOURCE_TYPES = {
 const BIB_TOPIC_STATUS = { nao_iniciado: "Não iniciado", em_estudo: "Em estudo", revisado: "Revisado", dominado: "Dominado" };
 const BIB_BLOCK_STATUS = { pendente: "Pendente", feito: "Feito", adiado: "Adiado" };
 const BIB_BLOCK_TYPES = { teoria: "Teoria", aula: "Aula", questoes: "Questões", revisao: "Revisão", outro: "Outro" };
-// Mesmos intervalos das revisões que já existem em Estudos (R1, 7, 15, 30, 60).
+// Intervalos das revisões (R1, 7, 15, 30, 60).
 const BIB_REVIEW_DAYS = [1, 7, 15, 30, 60];
 const BIB_WEEKDAYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
 const BIB_WEEKDAY_NAMES = { dom: "Domingo", seg: "Segunda", ter: "Terça", qua: "Quarta", qui: "Quinta", sex: "Sexta", sab: "Sábado" };

@@ -1,7 +1,6 @@
 // ===== Busca geral =====
-// Uma busca só para o app inteiro: tarefas, atividades de estudo (assuntos e
-// julgados, pela tese também), notas de estudo, provas, gastos de todos os
-// meses e Beleza (produtos, perfumes, compras). Abre pelo 🔍 do topo, por "/"
+// Uma busca só para o app inteiro: tarefas, tópicos da Biblioteca de estudos
+// (pelas fontes também), gastos de todos os meses e Beleza (produtos, perfumes, compras). Abre pelo 🔍 do topo, por "/"
 // ou Ctrl+K. Senhas ficam de fora de propósito: o cofre é cifrado e nada dele
 // deve ser lido fora da tela de Senhas.
 const GLOBAL_SEARCH_PER_GROUP = 6;
@@ -27,27 +26,15 @@ function globalSearchResults(raw) {
       open: () => openTaskModal(t)
     })));
 
-  add("Estudos", studiesState.tasks.filter((t) => studyTaskMatches(t, query)).map((t) => {
-    const trail = studyTrail(t, studyTaskReviewTopic(t));
+  add("Estudos", bibSearch(query).map((t) => {
+    const m = bibMatter(t.matterId);
+    const d = m && bibDiscipline(m.disciplineId);
     return {
-      title: (t.kind === "juris" ? "⚖️ " : "📘 ") + t.title,
-      sub: [studiesSubjectName(t.subject) || "Sem matéria", studyTrailLabel(trail)].join(" · "),
-      open: () => { currentView = "studies"; render(); setStudiesTab("activities"); openStudiesModal(t); }
+      title: "📚 " + t.name,
+      sub: [d && d.name, m && m.name, BIB_TOPIC_STATUS[t.status]].filter(Boolean).join(" · "),
+      open: () => { currentView = "studies"; render(); bibGoTopic(t.id); }
     };
   }));
-
-  add("Notas e provas", [
-    ...studiesState.notes.filter((n) => globalSearchMatches(query, [n.text])).map((n) => ({
-      title: n.text.slice(0, 90) + (n.text.length > 90 ? "…" : ""),
-      sub: "Nota solta · " + (n.subject ? studiesSubjectName(n.subject) : "Geral"),
-      open: () => { currentView = "studies"; render(); setStudiesTab("notebook", "notes"); }
-    })),
-    ...studyLibState.exams.filter((e) => globalSearchMatches(query, [e.name, e.board, e.notes])).map((e) => ({
-      title: e.name,
-      sub: ["Prova", e.board, e.date ? formatDate(e.date) : ""].filter(Boolean).join(" · "),
-      open: () => { currentView = "studies"; render(); setStudiesTab("exams", "exams"); }
-    }))
-  ]);
 
   const money = [];
   financeState.months.forEach((m, monthIndex) => {

@@ -51,9 +51,7 @@ test("dados salvos continuam lá ao abrir o app de novo (ordem de carregamento)"
     const s = first.state;
     s.financeState.months[0].fixed.push({ id: "conta-luz", name: "Conta de luz", value: 150, paid: false });
     s.saveFinance();
-    s.studiesState.subjects.push({ id: "mat-penal", name: "Direito Penal" });
-    s.studiesState.tasks.push({ id: "t-pen", title: "Assunto guardado", subject: "mat-penal", anpdSubject: "t1.m1.s1", stages: {}, questions: [], recalls: [] });
-    s.saveStudies();
+    s.bibImportText(JSON.stringify({ disciplinas: [{ id: "d-penal", nome: "Direito Penal" }] }));
     s.beautyState.shopping = [{ id: "shp-1", name: "Protetor solar", done: false }];
     s.saveBeauty();
     s.tasks = [...s.tasks, { id: "t-1", title: "Tarefa guardada", done: false, bucket: "today" }];
@@ -68,7 +66,7 @@ test("dados salvos continuam lá ao abrir o app de novo (ordem de carregamento)"
   try {
     const s = second.state;
     assert.ok(s.financeState.months[0].fixed.some((e) => e.name === "Conta de luz"), "finanças");
-    assert.ok(s.studiesState.subjects.some((m) => m.name === "Direito Penal"), "estudos");
+    assert.ok(s.bibState.disciplines.some((d) => d.name === "Direito Penal"), "estudos");
     assert.ok(s.beautyState.shopping.some((i) => i.name === "Protetor solar"), "beleza");
     assert.ok(titles(s.tasks).includes("Tarefa guardada"), "tarefas");
   } finally {
@@ -185,9 +183,12 @@ test("atalhos do ícone do app abrem a tela certa", async () => {
   }
 });
 
-test("Baixar meus dados: um arquivo com todas as seções, inclusive Saúde e Treinos arquivados", async () => {
+test("Baixar meus dados: um arquivo com todas as seções, inclusive as arquivadas (Saúde, Treinos e Estudos antigos)", async () => {
+  const oldStudies = { data: { tasks: [{ id: "s1", title: "Assunto antigo", stages: {} }], reviewTopics: [], anpd: { plan: {} } } };
   const cloud = new Map([
     ["users/A/ritmo_state/3", { data: { foods: [{ id: "f1", name: "Arroz" }] } }],
+    ["users/A/ritmo_state/4", structuredClone(oldStudies)],
+    ["users/A/ritmo_state/6", { data: { jurisprudence: [{ id: "j1", reference: "Tema 1" }], exams: [] } }],
     ["users/A/ritmo_state/8", { data: { plans: [{ id: "p1", name: "Treino A" }], logs: [] } }]
   ]);
   const app = await loadApp({ cloud });
@@ -199,7 +200,13 @@ test("Baixar meus dados: um arquivo com todas as seções, inclusive Saúde e Tr
     assert.equal(file.sections["1"].data.tasks[0].title, "Exportar isto", "usa a versão deste aparelho");
     assert.equal(file.sections["3"].data.foods[0].name, "Arroz", "busca na nuvem o que o app não carrega");
     assert.equal(file.sections["8"].data.plans[0].name, "Treino A");
-    for (const id of ["2", "4", "5"]) assert.ok(file.sections[id], "seção " + id);
+    assert.equal(file.sections["4"].data.tasks[0].title, "Assunto antigo", "Estudos antigos vêm da nuvem");
+    assert.equal(file.sections["6"].data.jurisprudence[0].reference, "Tema 1");
+    for (const id of ["2", "5", "10"]) assert.ok(file.sections[id], "seção " + id);
+    // O app não lê nem grava mais os Estudos antigos: o documento fica intacto.
+    app.state.save();
+    await wait(100);
+    assert.deepEqual(cloud.get("users/A/ritmo_state/4"), oldStudies);
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
@@ -326,7 +333,6 @@ test("Próximos dias: cada dia com os blocos da rotina, quanto está cheio, band
     const s = app.state;
     const now = new Date();
     const iso = (offset) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, 12).toISOString().slice(0, 10);
-    s.studiesState.tasks = [{ id: "st", title: "Licitações", date: iso(2), done: false, stages: {} }];
     s.tasks = [
       s.normalizeTask({ id: "m", title: "Mercado", bucket: "Casa", date: iso(1), slot: "livre" }),
       s.normalizeTask({ id: "r", title: "Tomar vitamina", bucket: "Hoje", date: iso(0), repeat: "daily", time: "06:00" }),
@@ -343,7 +349,6 @@ test("Próximos dias: cada dia com os blocos da rotina, quanto está cheio, band
     const day = (offset) => doc.querySelector(`[data-wp-day="${iso(offset)}"]`);
     const zone = (offset, slot) => doc.querySelector(`[data-wp-zone="${iso(offset)}|${slot}"]`);
     assert.match(zone(1, "livre").textContent, /Mercado/);
-    assert.match(day(2).textContent, /Licitações/, "estudo do dia");
     // A repetida aparece em todos os dias, no bloco da manhã, numa linha (sem arrastar).
     for (let i = 1; i <= 7; i++) assert.match(zone(i, "manha").querySelector(".wp-reps").textContent, /06:00 Tomar vitamina/);
     // Bandeja: sem dia e atrasadas; o que é de hoje não entra.
@@ -442,39 +447,6 @@ test("Modal de tarefa: sugere o bloco e grava a escolha (ou automático)", async
     // Aberto pelo "+ Adicionar em Noite": já vem escolhido.
     s.openTaskModal(null, { slot: "noite" });
     assert.equal(doc.querySelector('input[name="taskSlot"]:checked').value, "noite");
-    assert.deepEqual(app.errors, []);
-  } finally {
-    app.close();
-  }
-});
-
-test("Provas: depois da prova, exclui as tarefas dela e mantém as que caem em outra prova futura", async () => {
-  const app = await loadApp();
-  try {
-    await app.login("A");
-    const s = app.state;
-    const now = new Date();
-    const iso = (days) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 12).toISOString().slice(0, 10);
-    const topic = (title) => ({ subject: "Penal", title, priority: "alta", reason: "", added: false });
-    s.studiesState.editalHistory = [
-      { id: "ed1", banca: "FGV", examName: "TJ", summary: "", analyzedAt: 1, topics: [topic("Teoria do crime"), topic("Penas")] },
-      { id: "ed2", banca: "FGV", examName: "MP", summary: "", analyzedAt: 1, topics: [topic("Penas")] }
-    ];
-    s.studyLibState.exams = [
-      { id: "ex1", status: "agendada", kind: "Prova oficial", name: "TJ 2026", board: "FGV", date: iso(-3), time: "", place: "", editalId: "ed1", subjects: [] },
-      { id: "ex2", status: "agendada", kind: "Prova oficial", name: "MP 2026", board: "FGV", date: iso(30), time: "", place: "", editalId: "ed2", subjects: [] }
-    ];
-    const mk = (id, title, extra = {}) => ({ id, title, subject: "", date: "", done: false, createdAt: 1, stages: { conhecimento: [], reconhecimento: [], solidificacao: [] }, ...extra });
-    s.studiesState.tasks = [mk("a", "Teoria do crime"), mk("b", "Penas"), mk("c", "Outra", { examId: "ex1", done: true }), mk("d", "Solta")];
-    s.saveStudies();
-    app.document.querySelector('.nav-item[data-view="studies"]').click();
-    app.document.querySelector('[data-studies-tab="exams"]').click();
-    assert.equal(app.document.querySelector('[data-exam-id="ex2"] [data-exam="clear-tasks"]'), null, "prova futura não oferece limpar");
-    const btn = app.document.querySelector('[data-exam-id="ex1"] [data-exam="clear-tasks"]');
-    assert.match(btn.textContent, /\(2\)/);
-    btn.click();
-    assert.deepEqual(s.studiesState.tasks.map((t) => t.id).sort(), ["b", "d"]);
-    assert.equal(app.document.querySelector('[data-exam-id="ex1"] [data-exam="clear-tasks"]'), null);
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
@@ -589,7 +561,7 @@ test("Finanças: metas antigas (texto) viram metas com id estável e o resto do 
   }
 });
 
-test("Fechar o dia: lista o pendente de hoje (tarefas, estudo, revisões) e manda para amanhã, outro dia ou sem data", async () => {
+test("Fechar o dia: lista as tarefas pendentes de hoje e manda para amanhã, outro dia ou sem data", async () => {
   const app = await loadApp();
   try {
     await app.login("A");
@@ -601,19 +573,17 @@ test("Fechar o dia: lista o pendente de hoje (tarefas, estudo, revisões) e mand
       s.normalizeTask({ id: "b", title: "Ligar para o banco", date: tm2, bucket: "Trabalho" }),
       s.normalizeTask({ id: "c", title: "Academia", date: t0, repeat: "daily", bucket: "Casa" }),
       s.normalizeTask({ id: "d", title: "Já feita", date: t0, done: true, completedAt: Date.now() }),
-      s.normalizeTask({ id: "e", title: "Semana que vem", date: isoOffset(5) })
+      s.normalizeTask({ id: "e", title: "Semana que vem", date: isoOffset(5) }),
+      s.normalizeTask({ id: "f", title: "Responder e-mail", date: t0 })
     ];
     s.save();
-    s.studiesState.tasks = [{ id: "st", title: "Contratos administrativos", subject: "", date: t0, done: false, createdAt: 1, stages: { conhecimento: [{ text: "Ler", done: false }], reconhecimento: [{ text: "Resumo", done: false }], solidificacao: [] } }];
-    s.studiesState.reviewTopics = [{ id: "rt", subject: "Penal", title: "Teoria do crime", studyDate: tm2, reviews: [{ stage: "R1", dayOffset: 1, dueDate: isoOffset(-1), done: false }] }];
-    s.saveStudies();
     doc.querySelector('.nav-item[data-view="today"]').click();
     const btn = doc.querySelector("#closeDayBtn");
     assert.ok(!btn.classList.contains("hidden"));
-    assert.match(btn.textContent, /5 pendentes/);
+    assert.match(btn.textContent, /4 pendentes/);
     btn.click();
     const rows = () => Array.from(doc.querySelectorAll("#closeDayList [data-cd-item]"));
-    assert.deepEqual(rows().map((r) => r.dataset.cdItem.split(":")[0]).sort(), ["review", "study", "task", "task", "task"]);
+    assert.deepEqual(rows().map((r) => r.dataset.cdItem.split(":")[0]).sort(), ["task", "task", "task", "task"]);
     assert.match(doc.querySelector("#closeDaySummary").textContent, /1 tarefa concluída/);
     const row = (id) => rows().find((r) => r.dataset.cdItem.endsWith(":" + id));
 
@@ -628,11 +598,10 @@ test("Fechar o dia: lista o pendente de hoje (tarefas, estudo, revisões) e mand
     // Sem data.
     row("b").querySelector('[data-cd="nodate"]').click();
     assert.equal(s.tasks.find((t) => t.id === "b").date, "");
-    // O resto (estudo e revisão) vai todo para amanhã.
-    assert.equal(rows().length, 2);
+    // O resto vai todo para amanhã.
+    assert.equal(rows().length, 1);
     doc.querySelector("#closeDayBackdrop [data-cd-all]").click();
-    assert.equal(s.studiesState.tasks[0].date, t1);
-    assert.equal(s.studiesState.reviewTopics[0].reviews[0].dueDate, t1);
+    assert.equal(s.tasks.find((t) => t.id === "f").date, t1);
     assert.equal(rows().length, 0);
     assert.match(doc.querySelector("#closeDaySummary").textContent, /Nada pendente/);
     assert.equal(s.tasks.find((t) => t.id === "e").date, isoOffset(5), "o que é de outro dia não mexe");
@@ -672,7 +641,7 @@ test("Finanças: projeção do investimento (ritmo atual, prazo e rendimento)", 
   }
 });
 
-test("Busca geral: acha tarefas, estudos (pela tese), gastos e Beleza, abre o item e não lê as senhas", async () => {
+test("Busca geral: acha tarefas, estudos (pelas fontes), gastos e Beleza, abre o item e não lê as senhas", async () => {
   const app = await loadApp();
   try {
     await app.login("A");
@@ -680,9 +649,9 @@ test("Busca geral: acha tarefas, estudos (pela tese), gastos e Beleza, abre o it
     const doc = app.document;
     s.tasks = [s.normalizeTask({ id: "a", title: "Renovar passaporte", date: isoOffset(3), bucket: "Casa" })];
     s.save();
-    s.studiesState.tasks = [{ id: "j", kind: "juris", jurisId: "jx", title: "STF · Súmula Vinculante 13", subject: "", date: "", done: false, createdAt: 1, stages: { conhecimento: [{ text: "Ler", done: false }], reconhecimento: [], solidificacao: [] } }];
-    s.studyLibState.jurisprudence.push({ id: "jx", court: "STF", type: "Súmula vinculante", reference: "Súmula Vinculante 13", thesis: "Vedação ao nepotismo", keywords: [] });
-    s.saveStudies();
+    s.bibImportText(JSON.stringify({ disciplinas: [{ id: "adm", nome: "Direito Administrativo", materias: [{ id: "agentes", nome: "Agentes públicos", topicos: [
+      { id: "sv13", nome: "Súmula Vinculante 13", fontes: [{ tipo: "sumula", nome: "Vedação ao nepotismo" }] }
+    ] }] }] }));
     s.financeActiveMonth().variable.push({ id: "g1", name: "Passagem de ônibus", value: 5, paid: false, category: "" });
     s.saveFinance();
     s.beautyState.products.push({ id: "p1", name: "Protetor solar passa fácil", brand: "X", category: "Outro", active: "" });
@@ -703,8 +672,7 @@ test("Busca geral: acha tarefas, estudos (pela tese), gastos e Beleza, abre o it
     doc.querySelector("#globalSearchResults [data-gs]").click();
     assert.ok(backdrop.classList.contains("hidden"));
     assert.equal(s.currentView, "studies");
-    assert.ok(!doc.querySelector("#jurisBackdrop").classList.contains("hidden"), "abre o julgado");
-    doc.querySelector("#jurisClose").click();
+    assert.equal(s.studiesTab, "bbib", "abre o tópico na Biblioteca");
 
     doc.querySelector("#globalSearchBtn").click();
     input.value = "passaporte";
@@ -869,79 +837,6 @@ test("datas no fuso local: previsão do tempo e toIsoDate não voltam um dia", a
     assert.equal(s.toIsoDate(new Date(2026, 10, 3)), "2026-11-03");
   } finally {
     if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
-    app.close();
-  }
-});
-
-test("Revisão pelo acerto: abaixo de 60% a próxima vem antes, com 85% ou mais vai mais longe", async () => {
-  const app = await loadApp();
-  try {
-    const s = app.state;
-    const doc = app.document;
-    const d = (n) => s.addDaysIso(s.today(), n);
-    const topic = (id) => ({ id, subject: "Civil", title: "Tema " + id, studyDate: d(-1), reviews: [
-      { stage: "R1", dayOffset: 1, dueDate: d(0), done: false, completedAt: null, score: "", notes: "" },
-      { stage: "R7", dayOffset: 7, dueDate: d(6), done: false, completedAt: null, score: "", notes: "" },
-      { stage: "R15", dayOffset: 15, dueDate: d(14), done: false, completedAt: null, score: "", notes: "" }
-    ] });
-    s.studiesState.reviewTopics = [topic("a"), topic("b"), topic("c")];
-    const finish = (id, total, correct, grade) => {
-      s.openCompleteReviewModal(id, 0);
-      doc.querySelector("#completeReviewQTotal").value = String(total);
-      doc.querySelector("#completeReviewQCorrect").value = String(correct);
-      if (grade) doc.querySelector(`#completeReviewForm input[value='${grade}']`).checked = true;
-      doc.querySelector("#completeReviewForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
-      return s.studiesState.reviewTopics.find((t) => t.id === id).reviews.map((r) => r.dueDate);
-    };
-    // 40%: a R7 (6 dias depois da R1) vem em 3 dias; a R15 anda junto.
-    assert.deepEqual(finish("a", 10, 4).slice(1), [d(3), d(11)]);
-    // 90%: a R7 vai para 9 dias; a R15 anda junto.
-    assert.deepEqual(finish("b", 10, 9, "bem").slice(1), [d(9), d(17)]);
-    // 30% e "fui mal": "Refazer questões" em 2 dias e a R7 depois dele (3 dias), sem os +2 de antes.
-    assert.deepEqual(finish("c", 10, 3, "mal").slice(1), [d(3), d(11)]);
-    const redo = s.studiesState.tasks.find((t) => t.reviewTopicId === "c");
-    assert.ok(redo && redo.date === d(2), "refazer questões em 2 dias");
-  } finally {
-    app.close();
-  }
-});
-
-test("Revisões acumuladas do mesmo tema: aparecem uma vez só e são reprogramadas a partir de hoje", async () => {
-  const app = await loadApp();
-  try {
-    const s = app.state;
-    const doc = app.document;
-    const d = (n) => s.addDaysIso(s.today(), n);
-    const rev = (offset, due) => ({ stage: "R" + offset, dayOffset: offset, dueDate: due, done: false, completedAt: null, score: "", notes: "" });
-    const topic = (id) => ({ id, subject: "Adm", title: "Tema " + id, studyDate: d(-70), reviews: [
-      { ...rev(1, d(-69)), done: true, completedAt: new Date().toISOString() },
-      rev(7, d(-63)), rev(15, d(-55)), rev(30, d(-40)), rev(60, d(-10))
-    ] });
-    s.studiesState.reviewTopics = [topic("a"), topic("b")];
-    s.openReviewPicker();
-    const options = Array.from(doc.querySelectorAll("#completeReviewTopicSelect option"), (o) => o.textContent);
-    assert.equal(options.length, 2, "cada tema uma vez só");
-    assert.ok(options[0].startsWith("Tema a — R7") && options[0].includes("mais 3 atrasadas"));
-    const merge = doc.querySelector("#completeReviewMerge");
-    assert.ok(!merge.classList.contains("hidden") && doc.querySelector("#completeReviewMergeInput").checked, "juntar já vem marcado");
-    assert.ok(merge.textContent.includes("R15, R30, R60"));
-    doc.querySelector("#completeReviewForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
-    const a = s.studiesState.reviewTopics[0].reviews;
-    assert.deepEqual(a.map((r) => r.done), [true, true, false, false, false], "só a mais antiga fica feita");
-    assert.deepEqual(a.slice(2).map((r) => r.dueDate), [d(8), d(23), d(53)], "as outras a partir de hoje, com o mesmo espaço");
-
-    // Desmarcando, conclui só a revisão escolhida e o resto fica como estava.
-    s.openCompleteReviewModal("b", 2);
-    doc.querySelector("#completeReviewMergeInput").checked = false;
-    doc.querySelector("#completeReviewForm").dispatchEvent(new app.window.Event("submit", { cancelable: true }));
-    const b = s.studiesState.reviewTopics[1].reviews;
-    assert.deepEqual(b.map((r) => r.done), [true, false, true, false, false]);
-    assert.deepEqual([b[1].dueDate, b[3].dueDate, b[4].dueDate], [d(-63), d(-40), d(-10)]);
-
-    // Tema com uma revisão só para fazer: sem a opção de juntar.
-    s.openCompleteReviewModal("a", 2);
-    assert.ok(merge.classList.contains("hidden"));
-  } finally {
     app.close();
   }
 });
@@ -1214,23 +1109,26 @@ test("Modal de tarefa: salvar uma tarefa que foi excluída em outro aparelho nã
   }
 });
 
-test("Estudos: desmarcar um assunto concluído volta para fazer e tira das revisões", async () => {
-  const app = await loadApp({ now: "2026-11-18T09:00" });
+test("todas as telas e abas de Estudos abrem sem erro (depois da saída dos Estudos antigos)", async () => {
+  const app = await loadApp();
   try {
     await app.login("A");
-    const s = app.state;
-    const now = s.today();
-    s.studiesState.tasks.push({ id: "t-hj", title: "Atos administrativos", subject: "", date: now, done: false, createdAt: 1, planId: "", reviewTopicId: "",
-      stages: { conhecimento: [{ text: "Ler", done: true }], reconhecimento: [], solidificacao: [] } });
-    const task = s.studiesState.tasks.find((t) => t.id === "t-hj");
-    s.onStudyTaskCheck(task);
-    assert.equal(task.done, true);
-    assert.ok(task.reviewTopicId, "foi para as revisões");
-    s.onStudyTaskCheck(task);
-    assert.equal(task.done, false);
-    assert.equal(task.reviewTopicId, "");
-    assert.equal(s.studiesState.reviewTopics.length, 0, "saiu das revisões");
-    assert.ok(task.stages.conhecimento.some((i) => !i.done), "tem item para fazer de novo");
+    const doc = app.document;
+    for (const view of ["today", "all", "week", "calendar", "finance", "studies", "beauty", "vault"]) {
+      doc.querySelector(`.nav-item[data-view="${view}"]`).click();
+      await wait(20);
+    }
+    doc.querySelector('.nav-item[data-view="studies"]').click();
+    const tabs = Array.from(doc.querySelectorAll("#studiesTabs [data-studies-tab]"), (b) => b.dataset.studiesTab);
+    assert.deepEqual(tabs, ["bhoje", "bsemana", "bbib", "blog", "bpainel"]);
+    for (const tab of tabs) {
+      doc.querySelector(`#studiesTabs [data-studies-tab="${tab}"]`).click();
+      assert.ok(doc.querySelector(`#studiesTabs [data-studies-tab="${tab}"]`).classList.contains("active"));
+      assert.ok(!doc.querySelector("#studiesPanelBib").classList.contains("hidden"));
+      assert.ok(doc.querySelector("#studiesPanelBib").innerHTML.length > 0, "aba " + tab + " desenhada");
+    }
     assert.deepEqual(app.errors, []);
-  } finally { app.close(); }
+  } finally {
+    app.close();
+  }
 });

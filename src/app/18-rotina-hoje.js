@@ -100,7 +100,6 @@ function renderRoutineToday(container) {
   const bySlot = new Map([["livre", []]].concat(blocks.map((b) => [b.id, []])));
   dayTasks.forEach((t) => bySlot.get(resolveTaskSlot(t, iso)).push(t));
   const beautyDone = beautyDoneIds(iso);
-  const pieces = studyPieces().filter((p) => p.date === iso).concat(scheduleBlockPieces());
 
   const grid = document.createElement("div");
   grid.className = "rt-grid";
@@ -112,11 +111,9 @@ function renderRoutineToday(container) {
 
   blocks.forEach((block) => {
     const blockTasks = bySlot.get(block.id).sort(routineTaskSort);
-    const blockPieces = pieces.filter((p) => p.slot === block.id);
     const steps = block.beauty ? beautyStepsFor(block.beauty, new Date()) : [];
-    const anpdPlaced = ((anpdPlanDay(iso) || {}).items || []).filter((it) => it.slot === block.id);
-    const total = blockTasks.length + blockPieces.length + steps.length + anpdPlaced.length;
-    const done = blockTasks.filter((t) => t.done).length + blockPieces.filter((p) => p.done).length + anpdPlaced.filter((it) => it.done).length + steps.filter((s) => beautyDone.includes(s.id)).length;
+    const total = blockTasks.length + steps.length;
+    const done = blockTasks.filter((t) => t.done).length + steps.filter((s) => beautyDone.includes(s.id)).length;
     const isNow = current && current.id === block.id;
     const past = !block.untimed && nowMin >= routineMinutes(block.end);
 
@@ -145,18 +142,41 @@ function renderRoutineToday(container) {
           <li draggable="true" data-rt-steprow="${escapeHtml(s.id)}"><label class="${beautyDone.includes(s.id) ? "done" : ""}"><input type="checkbox" data-rt-step="${escapeHtml(s.id)}" ${beautyDone.includes(s.id) ? "checked" : ""}> <span>${escapeHtml(s.name)}</span></label></li>`).join("")}</ul>`);
       }
     }
-    // Tarefas e estudo marcados neste bloco, na ordem do horário.
-    blockTasks.map((task) => ({ task })).concat(blockPieces.map((piece) => ({ piece })))
-      .sort(routineMixedSort)
-      .forEach((e) => { if (e.task) body.appendChild(buildTaskNode(e.task)); else body.insertAdjacentHTML("beforeend", studyPieceHtml(e.piece, { moveTo: blocks })); });
-    if (block.id !== "livre") body.insertAdjacentHTML("beforeend", anpdBlockItemsHtml(block.id));
+    // Tarefas marcadas neste bloco, na ordem combinada.
+    blockTasks.map((task) => ({ task })).sort(routineMixedSort).forEach((e) => body.appendChild(buildTaskNode(e.task)));
     if (!total && !body.children.length) body.insertAdjacentHTML("beforeend", `<p class="rt-empty">Nada neste bloco hoje.</p>`);
     timeline.appendChild(el);
   });
 
-  side.appendChild(routineStudyPanel(pieces));
+  side.appendChild(routineStudyPanel());
   side.appendChild(routineLoosePanel(bySlot.get("livre").sort(routineTaskSort), blocks));
   container.appendChild(grid);
+}
+
+// ---- Ordem dentro do bloco (Hoje e Próximos dias) ----
+// Uma entrada é `{ task }`; a referência "t:id" serve para achá-la de novo
+// depois de mudar o dia ou o bloco. A ordem fica em `routineOrder`.
+function routineMixedSort(a, b) {
+  const pos = (e) => (Number.isFinite(e.task.routineOrder) ? e.task.routineOrder : Infinity);
+  return Number(a.task.done) - Number(b.task.done) || (pos(a) - pos(b) || 0) || (a.task.time || "99:99").localeCompare(b.task.time || "99:99");
+}
+// Tudo o que está no bloco `slot` do dia `iso`, na ordem da tela.
+function routineEntriesIn(iso, slot) {
+  const isToday = iso === today();
+  return tasks.filter((t) => (isToday ? isTodayTask(t) || routineDoneToday(t) : weekPlanTaskDay(t) === iso) && resolveTaskSlot(t, iso) === slot)
+    .map((task) => ({ task })).sort(routineMixedSort);
+}
+// Põe a tarefa `ref` antes/depois de `targetRef` (sem alvo: no fim das que
+// faltam) e numera o bloco de novo.
+function renumberRoutineEntries(iso, slot, ref, targetRef, after) {
+  const all = routineEntriesIn(iso, slot);
+  const dragged = all.find((e) => "t:" + e.task.id === ref);
+  if (!dragged) return;
+  const scope = all.filter((e) => e !== dragged);
+  const target = targetRef ? scope.findIndex((e) => "t:" + e.task.id === targetRef) : -1;
+  const at = target >= 0 ? target + (after ? 1 : 0) : scope.filter((e) => !e.task.done).length;
+  scope.splice(at, 0, dragged);
+  scope.forEach((e, i) => { e.task.routineOrder = i + 1; });
 }
 
 function routinePerfumeHtml(iso) {
@@ -170,19 +190,19 @@ function routinePerfumeHtml(iso) {
     <button type="button" class="rt-mini" data-rt-perfume="${escapeHtml(pick.id)}">Usei hoje</button></p>`;
 }
 
-function routineStudyPanel(pieces = []) {
+function routineStudyPanel() {
   const panel = document.createElement("section");
   panel.className = "rt-study";
   panel.setAttribute("aria-label", "Estudo de hoje");
   panel.innerHTML = `
     <header class="rt-head">
       <span class="rt-dot" aria-hidden="true">✎</span>
-      <div class="rt-title"><h3>Estudo de hoje</h3><small>${bibState.blocks.length ? "Blocos da sua biblioteca de estudos" : "Plano da preparação para a ANPD"}</small></div>
+      <div class="rt-title"><h3>Estudo de hoje</h3><small>Blocos da sua biblioteca de estudos</small></div>
     </header>
     <div class="rt-study-body"></div>
     <footer class="rt-study-foot"><span></span><button type="button" class="rt-mini" data-rt-studies>Abrir Estudos ›</button></footer>`;
   const body = panel.querySelector(".rt-study-body");
-  body.insertAdjacentHTML("beforeend", bibState.blocks.length ? bibRoutineHtml() : anpdRoutineHtml());
+  body.insertAdjacentHTML("beforeend", bibRoutineHtml());
   if (!body.children.length) body.innerHTML = `<p class="rt-empty">Nada de estudo marcado para hoje.</p>`;
   return panel;
 }
@@ -222,9 +242,8 @@ function reorderRoutineTask(draggedId, targetId, after, toSlot) {
   if (!slot) return;
   const moved = resolveTaskSlot(dragged, iso) !== slot;
   if (moved) dragged.slot = slot;
-  const studies = renumberRoutineEntries(iso, slot, "t:" + draggedId, target ? "t:" + targetId : null, after);
+  renumberRoutineEntries(iso, slot, "t:" + draggedId, target ? "t:" + targetId : null, after);
   save();
-  if (studies) saveStudies();
   render();
   if (moved) {
     const block = routineBlocksFor(iso).find((b) => b.id === slot);
@@ -377,8 +396,6 @@ function initRoutineToday() {
   if (!list) return;
   initRoutineDrag(list);
   initWeekPlan(list);
-  initStudyPieces(list);
-  initScheduleToday(list);
   list.addEventListener("change", (event) => {
     const el = event.target;
     if (!el.dataset || !el.dataset.rtStep) return;

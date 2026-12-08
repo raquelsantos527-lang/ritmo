@@ -13,12 +13,6 @@ function overdueTasks() {
     .sort((a, b) => a.date.localeCompare(b.date) || (a.time || "99").localeCompare(b.time || "99"));
 }
 
-function pendingReviewsOn(iso) {
-  let count = 0;
-  studiesState.reviewTopics.forEach((topic) => topic.reviews.forEach((r) => { if (!r.done && r.dueDate === iso) count++; }));
-  return count;
-}
-
 // Resumo da manhã: para cada um dos próximos 7 dias com algo marcado, uma
 // notificação no horário escolhido com tarefas, revisões, contas e chuva.
 function buildMorningSummaryReminders(now) {
@@ -33,7 +27,7 @@ function buildMorningSummaryReminders(now) {
     const iso = toIsoDate(at);
     const dayTasks = tasks.filter((t) => !t.done && (t.date ? t.date === iso : relativeBuckets[i] && t.bucket === relativeBuckets[i]))
       .sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
-    const reviews = pendingReviewsOn(iso) + (i === 0 ? studiesState.reviewTopics.reduce((n, topic) => n + topic.reviews.filter((r) => !r.done && r.dueDate && r.dueDate < iso).length, 0) : 0);
+    const reviews = bibReviewsDueOn(iso) + (i === 0 ? bibReviewsLateOn(iso) : 0);
     const monthKey = iso.slice(0, 7);
     const month = financeState.months.find((m) => m.key === monthKey);
     const bills = month ? month.fixed.filter((e) => e.dueDay && !e.paid && toIsoDate(dueDateFor(monthKey, e.dueDay)) === iso) : [];

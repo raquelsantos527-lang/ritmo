@@ -8,14 +8,14 @@
 //   3. quando a conexão volta, juntamos base + versão local + versão da nuvem
 //      (merge de três vias, item por item nas listas com id) e gravamos o
 //      resultado — as mudanças dos dois lados ficam.
-const SYNCED_DOC_IDS = [1, 2, 4, 5, 6, 7, 10];
+const SYNCED_DOC_IDS = [1, 2, 5, 7, 10];
 const reconcilingDocs = new Set();
 const syncErrors = new Map();
 const syncSuccessAt = new Map();
-const SYNC_DOC_LABELS = { 1: "Tarefas e listas", 2: "Finanças", 4: "Estudos", 5: "Beleza", 6: "Jurisprudência e provas", 7: "Senhas (cifradas)", 10: "Biblioteca de estudos" };
+const SYNC_DOC_LABELS = { 1: "Tarefas e listas", 2: "Finanças", 5: "Beleza", 7: "Senhas (cifradas)", 10: "Biblioteca de estudos" };
 
 function docHydrated(id) {
-  return ({ 1: stateHydrated, 2: financeHydrated, 4: studiesHydrated, 5: beautyHydrated, 6: studyLibHydrated, 7: vaultHydrated, 10: bibHydrated })[Number(id)] === true;
+  return ({ 1: stateHydrated, 2: financeHydrated, 5: beautyHydrated, 7: vaultHydrated, 10: bibHydrated })[Number(id)] === true;
 }
 
 // Usado pelo painel "Estado da sincronização" (dentro de Backups).
@@ -165,9 +165,7 @@ function localDocData(id) {
   const clone = (v) => JSON.parse(JSON.stringify(v));
   if (id === STATE_ROW_ID) return clone(stateDocData());
   if (id === FINANCE_ROW_ID) return clone(financeState);
-  if (id === STUDIES_ROW_ID) return clone(studiesState);
   if (id === BEAUTY_ROW_ID) return clone(beautyState);
-  if (id === STUDY_LIB_ROW_ID) return clone(studyLibState);
   if (id === BIB_ROW_ID) return clone(bibState);
   if (id === VAULT_ROW_ID) return vaultState ? clone(vaultState) : null;
   return null;
@@ -175,18 +173,14 @@ function localDocData(id) {
 function applyDocLocally(id, data, options) {
   if (id === STATE_ROW_ID) applyRemoteState(data);
   else if (id === FINANCE_ROW_ID) applyFinanceRemote(data, options);
-  else if (id === STUDIES_ROW_ID) applyStudiesRemote(data);
   else if (id === BEAUTY_ROW_ID) applyBeautyRemote(data);
-  else if (id === STUDY_LIB_ROW_ID) applyStudyLibRemote(data);
   else if (id === BIB_ROW_ID) applyBibRemote(data);
   else if (id === VAULT_ROW_ID) applyVaultRemote(data);
 }
 function markDocHydrated(id) {
   if (id === STATE_ROW_ID) stateHydrated = true;
   else if (id === FINANCE_ROW_ID) financeHydrated = true;
-  else if (id === STUDIES_ROW_ID) studiesHydrated = true;
   else if (id === BEAUTY_ROW_ID) beautyHydrated = true;
-  else if (id === STUDY_LIB_ROW_ID) studyLibHydrated = true;
   else if (id === BIB_ROW_ID) bibHydrated = true;
   else if (id === VAULT_ROW_ID) vaultHydrated = true;
 }

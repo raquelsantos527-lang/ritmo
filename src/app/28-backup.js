@@ -11,9 +11,9 @@ const BACKUP_SECTIONS = [
   { id: STATE_ROW_ID, label: "Tarefas e listas" },
   { id: FINANCE_ROW_ID, label: "Finanças" },
   { id: HEALTH_ROW_ID, label: "Saúde (arquivada)" },
-  { id: STUDIES_ROW_ID, label: "Estudos" },
+  { id: STUDIES_ROW_ID, label: "Estudos antigos (arquivado)" },
   { id: BEAUTY_ROW_ID, label: "Beleza" },
-  { id: STUDY_LIB_ROW_ID, label: "Jurisprudência e provas" },
+  { id: STUDY_LIB_ROW_ID, label: "Jurisprudência e provas (arquivado)" },
   { id: BIB_ROW_ID, label: "Biblioteca de estudos" },
   { id: VAULT_ROW_ID, label: "Senhas (cifradas)" },
   { id: WORKOUT_ROW_ID, label: "Treinos (arquivado)" }
@@ -180,9 +180,7 @@ async function restoreCloudBackup(manifest) {
     const appliers = {
       [STATE_ROW_ID]: applyRemoteState,
       [FINANCE_ROW_ID]: applyFinanceRemote,
-      [STUDIES_ROW_ID]: applyStudiesRemote,
       [BEAUTY_ROW_ID]: applyBeautyRemote,
-      [STUDY_LIB_ROW_ID]: applyStudyLibRemote,
       [BIB_ROW_ID]: applyBibRemote,
       [VAULT_ROW_ID]: applyVaultRemote
     };
@@ -316,12 +314,8 @@ function listenToFirestore() {
   }));
   const unFin = listenToFinance();
   if (unFin) unsubscribeFirestore.push(unFin);
-  const unStu = listenToStudies();
-  if (unStu) unsubscribeFirestore.push(unStu);
   const unBeauty = listenToBeauty();
   if (unBeauty) unsubscribeFirestore.push(unBeauty);
-  const unStudyLib = listenToStudyLib();
-  if (unStudyLib) unsubscribeFirestore.push(unStudyLib);
   const unBib = listenToBib();
   if (unBib) unsubscribeFirestore.push(unBib);
   const unVault = listenToVault();
