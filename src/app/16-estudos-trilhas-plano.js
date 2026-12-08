@@ -18,7 +18,6 @@ const ANPD_MIN_BLOCK = 15;
 
 function anpdWeekdayOf(iso) { return dateOfIsoSafe(iso).getDay(); }
 function anpdMinutesOn(iso) { return anpdCfg().minutesByWeekday[anpdWeekdayOf(iso)] || 0; }
-function anpdModuleOf(id, ctx) { return ctx.mods.get(id) || null; }
 
 // Minutos de cada tipo de atividade de um assunto.
 function anpdItemMinutes(sub, module, kind, reinforce) {

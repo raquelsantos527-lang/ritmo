@@ -3,8 +3,6 @@
 // Conhecimentos Gerais · Mapas de Domínio · Revisões e Desempenho. As abas
 // antigas (Hoje, Cronograma, Atividades, Provas, Caderno) ficam em "Anteriores".
 const ANPD_TRACK_COLOR = { t1: "#d97706", t2: "#5b7f95", t3: "#a89a6b" };
-const ANPD_MAIN_TABS = ["panel", "t1", "t2", "t3", "maps", "anpdrev"];
-const ANPD_LEGACY_TABS = ["exams", "notebook"];
 const ANPD_STATUS_LABEL = { confirmado: "confirmado no edital", previsto: "previsto", complementar: "complementar" };
 const ANPD_PRIORITY_LABEL = { alta: "Alta", media: "Média", baixa: "Baixa" };
 const ANPD_WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];

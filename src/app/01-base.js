@@ -97,18 +97,11 @@ let userPreferences = (() => {
   catch { return normalizePreferences(null); }
 })();
 
-// ===== Retrato do mês e Desafios (removidos em out/2026) =====
-// Os campos `portraits` e `challenges` saem do documento das tarefas na
-// próxima gravação; os backups diários anteriores ainda têm os dois. Aqui só
-// se apaga a cópia local.
-try { ["ritmo-portraits-v1", "ritmo-challenges-v1"].forEach((k) => localStorage.removeItem(k)); } catch {}
-
 let fsDb = null;
 let fbAuth = null;
 let authUser = null;
 const ADMIN_EMAILS = new Set(["raquelsantos527@gmail.com"]);
 const AUTH_LOCAL_UID_KEY = "ritmo-active-user-v1";
-const LEGACY_STATE_KEY = "ritmo-legacy-local-backup-v1";
 let unsubscribeFirestore = [];
 let isSyncingFromCloud = false;
 let isSyncingFinanceFromCloud = false;

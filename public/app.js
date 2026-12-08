@@ -98,18 +98,11 @@ let userPreferences = (() => {
   catch { return normalizePreferences(null); }
 })();
 
-// ===== Retrato do mês e Desafios (removidos em out/2026) =====
-// Os campos `portraits` e `challenges` saem do documento das tarefas na
-// próxima gravação; os backups diários anteriores ainda têm os dois. Aqui só
-// se apaga a cópia local.
-try { ["ritmo-portraits-v1", "ritmo-challenges-v1"].forEach((k) => localStorage.removeItem(k)); } catch {}
-
 let fsDb = null;
 let fbAuth = null;
 let authUser = null;
 const ADMIN_EMAILS = new Set(["raquelsantos527@gmail.com"]);
 const AUTH_LOCAL_UID_KEY = "ritmo-active-user-v1";
-const LEGACY_STATE_KEY = "ritmo-legacy-local-backup-v1";
 let unsubscribeFirestore = [];
 let isSyncingFromCloud = false;
 let isSyncingFinanceFromCloud = false;
@@ -487,18 +480,11 @@ function listenToBib() {
     else bibHydrated = true;
   });
 }
-// ===== Saúde (removida) =====
-// A tela saiu antes da v69 e o código em set/2026. O documento 3 continua na
-// nuvem, intacto, e segue nos backups diários; o app só não lê nem grava mais.
+// ===== Saúde e Treinos (removidos) =====
+// Os documentos 3 (Saúde) e 8 (Treinos) continuam na nuvem, intactos, e seguem
+// nos backups diários como arquivados; o app só não lê nem grava mais.
 const HEALTH_ROW_ID = 3;
-try { localStorage.removeItem("ritmo-health-v1"); } catch {}
-// ===== Treinos (removido) =====
-// Mesmo caminho da Saúde: o documento 8 fica na nuvem, intacto, e segue nos
-// backups diários como arquivado; só a cópia local de cada conta é apagada.
 const WORKOUT_ROW_ID = 8;
-try {
-  Object.keys(localStorage).filter((k) => k.startsWith("ritmo-workouts-v1:")).forEach((k) => localStorage.removeItem(k));
-} catch {}
 function studiesIAEndpoint() {
   return aiFunctionUrl("assistente-estudos");
 }
@@ -10283,7 +10269,6 @@ initVault();
 
 initJurisPanel();
 initExamsPanel();
-initStudyTrail();
 initSubjectsPanel();
 initStudyQuestions();
 initStudiesToday();
@@ -10298,8 +10283,6 @@ initNotebook();
 // Solidificação. O julgado (kind "juris") tem uma etapa só, a Leitura.
 // Sem o R1 (dia seguinte): a primeira revisão é 7 dias depois do estudo.
 const STUDY_REVIEW_INTERVALS = [7, 15, 30, 60];
-let studyCompleteTaskId = null;
-let studyCompleteFromStage = false;
 
 function studyTaskReviewTopic(task) {
   return task && task.reviewTopicId ? studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId) || null : null;
@@ -10417,49 +10400,7 @@ function studyRerender() {
   renderCalendar();
 }
 
-// Revisão que cai na prova ou na véspera de uma prova agendada.
-function studyReviewExamHint(dates) {
-  const exams = studyLibState.exams.filter((e) => e.status === "agendada" && e.date && e.date >= today());
-  for (const d of dates) {
-    for (const e of exams) {
-      if (d.date === e.date) return `A ${d.stage} cai no dia da prova ${e.name}.`;
-      if (d.date === addDaysIso(e.date, -1)) return `A ${d.stage} cai na véspera da prova ${e.name}.`;
-    }
-  }
-  return "";
-}
 
-function openStudyCompleteModal(task, fromStage) {
-  const backdrop = $("#studyCompleteBackdrop");
-  if (!backdrop) return;
-  studyCompleteTaskId = task.id;
-  studyCompleteFromStage = fromStage;
-  const dates = STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, date: addDaysIso(today(), d) }));
-  const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "short" });
-  $("#studyCompleteTitle").textContent = fromStage ? "Etapas concluídas 🎉" : "Concluir assunto";
-  $("#studyCompleteText").textContent = `${task.title}. Mandar para as revisões?`;
-  $("#studyCompleteDates").innerHTML = dates.map((d) => `<span>${d.stage}<b>${escapeHtml(formatShortDate(d.date))}</b>${escapeHtml(weekday.format(dateOfIsoSafe(d.date)).replace(".", ""))}</span>`).join("");
-  const hint = studyReviewExamHint(dates);
-  $("#studyCompleteHint").textContent = (hint ? hint + " " : "") + "As datas aparecem em Hoje e no Calendário.";
-  $("#studyCompleteOnly").textContent = fromStage ? "Agora não" : "Só concluir";
-  backdrop.classList.remove("hidden");
-}
-function closeStudyCompleteModal() {
-  $("#studyCompleteBackdrop")?.classList.add("hidden");
-  studyCompleteTaskId = null;
-}
-function confirmStudyComplete(schedule) {
-  const task = studiesState.tasks.find((t) => t.id === studyCompleteTaskId);
-  const fromStage = studyCompleteFromStage;
-  closeStudyCompleteModal();
-  if (!task) return;
-  if (!schedule && fromStage) return;
-  task.done = true;
-  if (schedule) sendStudyTaskToReview(task);
-  saveStudies();
-  studyRerender();
-  showToast(schedule ? "Assunto concluído. As revisões R7, R15, R30 e R60 estão agendadas." : "Assunto concluído.");
-}
 
 // Check da tarefa (aba Estudos e blocos de Hoje/semana/calendário).
 function onStudyTaskCheck(task) {
@@ -10581,12 +10522,6 @@ function studyReviewPace(topic, review, pct, { minDays = 1, grade = "" } = {}) {
   return { review: next, sooner, bySubject, subject: subj };
 }
 
-function initStudyTrail() {
-  $("#studyCompleteSchedule")?.addEventListener("click", () => confirmStudyComplete(true));
-  $("#studyCompleteOnly")?.addEventListener("click", () => confirmStudyComplete(false));
-  $("#studyCompleteClose")?.addEventListener("click", closeStudyCompleteModal);
-  $("#studyCompleteBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudyCompleteModal(); });
-}
 // ==================== Estudos · Preparação ANPD · Domínio ====================
 // Mapas de Domínio (um por trilha) e indicador geral de preparação. Tudo é
 // calculado a partir do que foi de fato registrado — questões, recuperações
@@ -10603,7 +10538,6 @@ function initStudyTrail() {
 // mais componentes com dados; os pesos dos que faltam são redistribuídos entre
 // os que existem (e o assunto mostra de quantos componentes veio).
 const ANPD_COMP_WEIGHTS = { q: 40, r: 25, v: 25, t: 10 };
-const ANPD_COMP_NAMES = { q: "Questões e aplicação prática", r: "Recuperação ativa", v: "Desempenho nas revisões", t: "Retenção ao longo do tempo" };
 const ANPD_GRADE_SCORE = { bem: 100, medio: 60, mal: 20 };
 const ANPD_MIN_ITEMS = 5;
 const ANPD_HALF_LIFE_DAYS = 90;
@@ -10831,7 +10765,6 @@ const ANPD_MIN_BLOCK = 15;
 
 function anpdWeekdayOf(iso) { return dateOfIsoSafe(iso).getDay(); }
 function anpdMinutesOn(iso) { return anpdCfg().minutesByWeekday[anpdWeekdayOf(iso)] || 0; }
-function anpdModuleOf(id, ctx) { return ctx.mods.get(id) || null; }
 
 // Minutos de cada tipo de atividade de um assunto.
 function anpdItemMinutes(sub, module, kind, reinforce) {
@@ -11460,8 +11393,6 @@ function anpdProjection(count) {
 // Conhecimentos Gerais · Mapas de Domínio · Revisões e Desempenho. As abas
 // antigas (Hoje, Cronograma, Atividades, Provas, Caderno) ficam em "Anteriores".
 const ANPD_TRACK_COLOR = { t1: "#d97706", t2: "#5b7f95", t3: "#a89a6b" };
-const ANPD_MAIN_TABS = ["panel", "t1", "t2", "t3", "maps", "anpdrev"];
-const ANPD_LEGACY_TABS = ["exams", "notebook"];
 const ANPD_STATUS_LABEL = { confirmado: "confirmado no edital", previsto: "previsto", complementar: "complementar" };
 const ANPD_PRIORITY_LABEL = { alta: "Alta", media: "Média", baixa: "Baixa" };
 const ANPD_WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
@@ -19045,7 +18976,7 @@ async function completeUnlock(user) {
   // podia ser gravado por cima dos dados dela na nuvem antes de eles chegarem.
   if (!authUser || authUser.uid !== user.uid) resetSyncGuards();
 
-  const isNewUser = prepareLocalStateForUser(user.uid);
+  prepareLocalStateForUser(user.uid);
   authUser = user;
   passwordReady = true;
   flushPendingWeather();
@@ -19054,11 +18985,6 @@ async function completeUnlock(user) {
   // registrada na nuvem; o código e o e-mail da conta saíram do app.)
   const isAdmin = ADMIN_EMAILS.has((user.email || "").toLowerCase());
   document.body.dataset.role = isAdmin ? "admin" : "user";
-  if (isNewUser && isAdmin && localStorage.getItem(LEGACY_STATE_KEY) && !(await fsPull(STATE_ROW_ID))) {
-    if (confirm("Encontramos dados antigos neste navegador. Deseja importá-los para esta conta?")) {
-      restoreLegacyState();
-    }
-  }
   $("#authOverlay")?.classList.add("hidden");
   $("#userName").textContent = user.email || "Ritmo";
   render();
@@ -19115,7 +19041,6 @@ function prepareLocalStateForUser(uid) {
   let isNewUser = false;
   if (!localStorage.getItem(userReadyKey)) {
     isNewUser = true;
-    preserveLegacyState();
     tasks = [];
     userBuckets = sanitizeBuckets(structuredClone(DEFAULT_BUCKETS));
     financeState = defaultFinanceState();
@@ -19138,37 +19063,7 @@ function prepareLocalStateForUser(uid) {
   return isNewUser;
 }
 
-function preserveLegacyState() {
-  if (localStorage.getItem(LEGACY_STATE_KEY)) return;
-  try {
-    localStorage.setItem(LEGACY_STATE_KEY, JSON.stringify({ tasks, userBuckets, financeState, studiesState, beautyState, studyLibState }));
-  } catch (error) {
-    console.warn("Não foi possível preservar os dados locais antigos:", error);
-  }
-}
 
-function restoreLegacyState() {
-  try {
-    const legacy = JSON.parse(localStorage.getItem(LEGACY_STATE_KEY) || "null");
-    if (!legacy) return;
-    tasks = Array.isArray(legacy.tasks) ? legacy.tasks.map(normalizeTask) : [];
-    userBuckets = sanitizeBuckets(legacy.userBuckets || structuredClone(DEFAULT_BUCKETS));
-    financeState = normalizeFinance(legacy.financeState || defaultFinanceState());
-    studiesState = normalizeStudies(legacy.studiesState || defaultStudiesState());
-    beautyState = normalizeBeauty(legacy.beautyState || defaultBeautyState());
-    localStorage.setItem(BEAUTY_STORAGE_KEY, JSON.stringify(beautyState));
-    studyLibState = normalizeStudyLib(legacy.studyLibState || defaultStudyLibState());
-    localStorage.setItem(STUDY_LIB_STORAGE_KEY, JSON.stringify(studyLibState));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
-    localStorage.setItem(BUCKETS_STORAGE_KEY, JSON.stringify(userBuckets));
-    localStorage.setItem(FINANCE_STORAGE_KEY, JSON.stringify(financeState));
-    localStorage.setItem(STUDIES_STORAGE_KEY, JSON.stringify(studiesState));
-    refreshListOptions();
-    render();
-  } catch (error) {
-    console.warn("Não foi possível importar o backup local:", error);
-  }
-}
 
 async function initFirebaseAuth() {
   await fsReady;

@@ -7,8 +7,6 @@
 // Solidificação. O julgado (kind "juris") tem uma etapa só, a Leitura.
 // Sem o R1 (dia seguinte): a primeira revisão é 7 dias depois do estudo.
 const STUDY_REVIEW_INTERVALS = [7, 15, 30, 60];
-let studyCompleteTaskId = null;
-let studyCompleteFromStage = false;
 
 function studyTaskReviewTopic(task) {
   return task && task.reviewTopicId ? studiesState.reviewTopics.find((t) => t.id === task.reviewTopicId) || null : null;
@@ -126,49 +124,7 @@ function studyRerender() {
   renderCalendar();
 }
 
-// Revisão que cai na prova ou na véspera de uma prova agendada.
-function studyReviewExamHint(dates) {
-  const exams = studyLibState.exams.filter((e) => e.status === "agendada" && e.date && e.date >= today());
-  for (const d of dates) {
-    for (const e of exams) {
-      if (d.date === e.date) return `A ${d.stage} cai no dia da prova ${e.name}.`;
-      if (d.date === addDaysIso(e.date, -1)) return `A ${d.stage} cai na véspera da prova ${e.name}.`;
-    }
-  }
-  return "";
-}
 
-function openStudyCompleteModal(task, fromStage) {
-  const backdrop = $("#studyCompleteBackdrop");
-  if (!backdrop) return;
-  studyCompleteTaskId = task.id;
-  studyCompleteFromStage = fromStage;
-  const dates = STUDY_REVIEW_INTERVALS.map((d) => ({ stage: "R" + d, date: addDaysIso(today(), d) }));
-  const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "short" });
-  $("#studyCompleteTitle").textContent = fromStage ? "Etapas concluídas 🎉" : "Concluir assunto";
-  $("#studyCompleteText").textContent = `${task.title}. Mandar para as revisões?`;
-  $("#studyCompleteDates").innerHTML = dates.map((d) => `<span>${d.stage}<b>${escapeHtml(formatShortDate(d.date))}</b>${escapeHtml(weekday.format(dateOfIsoSafe(d.date)).replace(".", ""))}</span>`).join("");
-  const hint = studyReviewExamHint(dates);
-  $("#studyCompleteHint").textContent = (hint ? hint + " " : "") + "As datas aparecem em Hoje e no Calendário.";
-  $("#studyCompleteOnly").textContent = fromStage ? "Agora não" : "Só concluir";
-  backdrop.classList.remove("hidden");
-}
-function closeStudyCompleteModal() {
-  $("#studyCompleteBackdrop")?.classList.add("hidden");
-  studyCompleteTaskId = null;
-}
-function confirmStudyComplete(schedule) {
-  const task = studiesState.tasks.find((t) => t.id === studyCompleteTaskId);
-  const fromStage = studyCompleteFromStage;
-  closeStudyCompleteModal();
-  if (!task) return;
-  if (!schedule && fromStage) return;
-  task.done = true;
-  if (schedule) sendStudyTaskToReview(task);
-  saveStudies();
-  studyRerender();
-  showToast(schedule ? "Assunto concluído. As revisões R7, R15, R30 e R60 estão agendadas." : "Assunto concluído.");
-}
 
 // Check da tarefa (aba Estudos e blocos de Hoje/semana/calendário).
 function onStudyTaskCheck(task) {
@@ -290,9 +246,3 @@ function studyReviewPace(topic, review, pct, { minDays = 1, grade = "" } = {}) {
   return { review: next, sooner, bySubject, subject: subj };
 }
 
-function initStudyTrail() {
-  $("#studyCompleteSchedule")?.addEventListener("click", () => confirmStudyComplete(true));
-  $("#studyCompleteOnly")?.addEventListener("click", () => confirmStudyComplete(false));
-  $("#studyCompleteClose")?.addEventListener("click", closeStudyCompleteModal);
-  $("#studyCompleteBackdrop")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeStudyCompleteModal(); });
-}

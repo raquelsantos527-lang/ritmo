@@ -48,7 +48,7 @@ async function completeUnlock(user) {
   // podia ser gravado por cima dos dados dela na nuvem antes de eles chegarem.
   if (!authUser || authUser.uid !== user.uid) resetSyncGuards();
 
-  const isNewUser = prepareLocalStateForUser(user.uid);
+  prepareLocalStateForUser(user.uid);
   authUser = user;
   passwordReady = true;
   flushPendingWeather();
@@ -57,11 +57,6 @@ async function completeUnlock(user) {
   // registrada na nuvem; o código e o e-mail da conta saíram do app.)
   const isAdmin = ADMIN_EMAILS.has((user.email || "").toLowerCase());
   document.body.dataset.role = isAdmin ? "admin" : "user";
-  if (isNewUser && isAdmin && localStorage.getItem(LEGACY_STATE_KEY) && !(await fsPull(STATE_ROW_ID))) {
-    if (confirm("Encontramos dados antigos neste navegador. Deseja importá-los para esta conta?")) {
-      restoreLegacyState();
-    }
-  }
   $("#authOverlay")?.classList.add("hidden");
   $("#userName").textContent = user.email || "Ritmo";
   render();
@@ -118,7 +113,6 @@ function prepareLocalStateForUser(uid) {
   let isNewUser = false;
   if (!localStorage.getItem(userReadyKey)) {
     isNewUser = true;
-    preserveLegacyState();
     tasks = [];
     userBuckets = sanitizeBuckets(structuredClone(DEFAULT_BUCKETS));
     financeState = defaultFinanceState();
@@ -141,37 +135,7 @@ function prepareLocalStateForUser(uid) {
   return isNewUser;
 }
 
-function preserveLegacyState() {
-  if (localStorage.getItem(LEGACY_STATE_KEY)) return;
-  try {
-    localStorage.setItem(LEGACY_STATE_KEY, JSON.stringify({ tasks, userBuckets, financeState, studiesState, beautyState, studyLibState }));
-  } catch (error) {
-    console.warn("Não foi possível preservar os dados locais antigos:", error);
-  }
-}
 
-function restoreLegacyState() {
-  try {
-    const legacy = JSON.parse(localStorage.getItem(LEGACY_STATE_KEY) || "null");
-    if (!legacy) return;
-    tasks = Array.isArray(legacy.tasks) ? legacy.tasks.map(normalizeTask) : [];
-    userBuckets = sanitizeBuckets(legacy.userBuckets || structuredClone(DEFAULT_BUCKETS));
-    financeState = normalizeFinance(legacy.financeState || defaultFinanceState());
-    studiesState = normalizeStudies(legacy.studiesState || defaultStudiesState());
-    beautyState = normalizeBeauty(legacy.beautyState || defaultBeautyState());
-    localStorage.setItem(BEAUTY_STORAGE_KEY, JSON.stringify(beautyState));
-    studyLibState = normalizeStudyLib(legacy.studyLibState || defaultStudyLibState());
-    localStorage.setItem(STUDY_LIB_STORAGE_KEY, JSON.stringify(studyLibState));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
-    localStorage.setItem(BUCKETS_STORAGE_KEY, JSON.stringify(userBuckets));
-    localStorage.setItem(FINANCE_STORAGE_KEY, JSON.stringify(financeState));
-    localStorage.setItem(STUDIES_STORAGE_KEY, JSON.stringify(studiesState));
-    refreshListOptions();
-    render();
-  } catch (error) {
-    console.warn("Não foi possível importar o backup local:", error);
-  }
-}
 
 async function initFirebaseAuth() {
   await fsReady;

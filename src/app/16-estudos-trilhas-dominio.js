@@ -14,7 +14,6 @@
 // mais componentes com dados; os pesos dos que faltam são redistribuídos entre
 // os que existem (e o assunto mostra de quantos componentes veio).
 const ANPD_COMP_WEIGHTS = { q: 40, r: 25, v: 25, t: 10 };
-const ANPD_COMP_NAMES = { q: "Questões e aplicação prática", r: "Recuperação ativa", v: "Desempenho nas revisões", t: "Retenção ao longo do tempo" };
 const ANPD_GRADE_SCORE = { bem: 100, medio: 60, mal: 20 };
 const ANPD_MIN_ITEMS = 5;
 const ANPD_HALF_LIFE_DAYS = 90;

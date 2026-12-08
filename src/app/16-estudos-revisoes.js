@@ -264,7 +264,6 @@ initVault();
 
 initJurisPanel();
 initExamsPanel();
-initStudyTrail();
 initSubjectsPanel();
 initStudyQuestions();
 initStudiesToday();

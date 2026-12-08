@@ -1,15 +1,8 @@
-// ===== Saúde (removida) =====
-// A tela saiu antes da v69 e o código em set/2026. O documento 3 continua na
-// nuvem, intacto, e segue nos backups diários; o app só não lê nem grava mais.
+// ===== Saúde e Treinos (removidos) =====
+// Os documentos 3 (Saúde) e 8 (Treinos) continuam na nuvem, intactos, e seguem
+// nos backups diários como arquivados; o app só não lê nem grava mais.
 const HEALTH_ROW_ID = 3;
-try { localStorage.removeItem("ritmo-health-v1"); } catch {}
-// ===== Treinos (removido) =====
-// Mesmo caminho da Saúde: o documento 8 fica na nuvem, intacto, e segue nos
-// backups diários como arquivado; só a cópia local de cada conta é apagada.
 const WORKOUT_ROW_ID = 8;
-try {
-  Object.keys(localStorage).filter((k) => k.startsWith("ritmo-workouts-v1:")).forEach((k) => localStorage.removeItem(k));
-} catch {}
 function studiesIAEndpoint() {
   return aiFunctionUrl("assistente-estudos");
 }
