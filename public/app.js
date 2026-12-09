@@ -5071,8 +5071,8 @@ function renderFinanceChart() {
   const m = financeActiveMonth();
   const t = activeMonthTotals();
   const segments = [
-    { label: "Fixos", value: t.fixed, color: "#3f7d4e" },
-    { label: "Variáveis", value: t.variable, color: "#8fbf8b" }
+    { label: "Fixos", value: t.fixed, color: "#2a2622" },
+    { label: "Variáveis", value: t.variable, color: "#cf6852" }
   ];
   const max = Math.max(t.fixed, t.variable, 1);
   const bars = document.getElementById("finBarChart");
@@ -5113,7 +5113,7 @@ function renderFinanceChart() {
   const fixedPct = (t.fixed / total) * 100;
   const variablePct = (t.variable / total) * 100;
   donut.style.background =
-    "conic-gradient(#3f7d4e 0 " + fixedPct + "%, #8fbf8b " + fixedPct + "% " + (fixedPct + variablePct) + "%)";
+    "conic-gradient(#2a2622 0 " + fixedPct + "%, #cf6852 " + fixedPct + "% " + (fixedPct + variablePct) + "%)";
   document.getElementById("donutTotalLabel").textContent = formatMoney(t.total).replace(/^R\$\s*/, "");
 }
 // ---- Finanças · Gastos que se repetem ----
@@ -6573,23 +6573,17 @@ function viewTasks() {
 
 function updateLabels() {
   const labels = {
-    today: ["Seu foco de hoje", "Hoje", "O que merece sua atenção agora."],
-    week: ["Planejar os próximos dias", "Próximos 7 dias", "Veja como está a rotina de cada dia e arraste as tarefas para onde houver espaço."],
-    calendar: ["Seu calendário", "Tarefas de " + (calSelectedDate === today() ? "Hoje" : formatFullDate(calSelectedDate)), "Clique em um dia do calendário para ver ou planejar tarefas."],
-    finance: ["Suas finanças", "Finanças", "Controle seus gastos e acompanhe seus aportes."],
-    studies: ["Seus estudos", "Estudos", "Biblioteca, blocos da semana, registros e revisões."],
-    lists: ["Suas listas", "Listas", "Mercado, compras de consumo e coisas para resolver."],
-    vault: ["Seu cofre", "Senhas", "Cifradas no seu aparelho: só a senha mestra abre."]
+    today: ["Hoje", "Hoje", "O que merece sua atenção agora."],
+    week: ["Próximos dias", "Próximos 7 dias", "Veja como está a rotina de cada dia e arraste as tarefas para onde houver espaço."],
+    calendar: ["Calendário", "Tarefas de " + (calSelectedDate === today() ? "Hoje" : formatFullDate(calSelectedDate)), "Clique em um dia do calendário para ver ou planejar tarefas."],
+    finance: ["Finanças", "Finanças", "Controle seus gastos e acompanhe seus aportes."],
+    studies: ["Estudos", "Estudos", "Biblioteca, blocos da semana, registros e revisões."],
+    lists: ["Listas", "Listas", "Mercado, compras de consumo e coisas para resolver."],
+    vault: ["Senhas", "Senhas", "Cifradas no seu aparelho: só a senha mestra abre."]
   };
 
   const [title, listTitle, subtitle] = labels[currentView] || labels.today;
   $("#pageTitle").textContent = title;
-  const art = $("#areaArt");
-  if (art) {
-    const key = { today: "hoje", week: "proximos", calendar: "calendario", finance: "financas", studies: "estudos", lists: "listas", vault: "senhas" }[currentView] || "hoje";
-    const src = "img/area-" + key + ".svg";
-    if (art.getAttribute("src") !== src) art.setAttribute("src", src);
-  }
   const pageSub = $("#pageSub");
   if (pageSub) pageSub.hidden = currentView !== "today";
   $("#listTitle").textContent = listTitle;
@@ -6639,6 +6633,7 @@ if (currentView === "today") {
   $("#progressPercent").textContent = percent + "%";
   $("#progressRing").style.setProperty("--progress", percent);
   $("#encouragement").textContent = encouragementText;
+  if (currentView === "today") renderDayDial(completedCount, total);
 
   if ($("#todayCount")) $("#todayCount").textContent = tasks.filter(isTodayTask).length;
   if ($("#weekCount")) $("#weekCount").textContent = tasks.filter(isThisWeekTask).length;
@@ -6784,6 +6779,158 @@ function createDayCell(dayNum, isoString, isOtherMonth) {
   return cell;
 }
 
+// Obra do dia e relógio do dia (design Cadência).
+//
+// Uma pintura em domínio público do The Met por dia, escolhida de uma lista
+// fixa (sem busca na hora: a API de busca do museu muda e limita acessos).
+// Só a imagem vem da internet; sem rede, o relógio mostra a contagem no centro.
+const ARTWORKS = [
+  [436083, "Paisagem de rio com cegonhas", "Charles-François Daubigny", "1864", "DP-19020-001.jpg"],
+  [922227, "Buquê de flores num copo", "Ambrosius Bosschaert, o Velho", "c. 1620", "DP-41727-001.jpg"],
+  [437096, "Cena de jardim", "Jean-François Millet", "1854", "DP-22841-001.jpg"],
+  [437462, "Um jardim espanhol", "Martín Rico y Ortega", "1871", "DP267027.jpg"],
+  [437301, "O jardim público em Pontoise", "Camille Pissarro", "1874", "DT1868.jpg"],
+  [438010, "Nini no jardim", "Auguste Renoir", "1876", "DT1874.jpg"],
+  [436177, "O jardim de George Sand em Nohant", "Eugène Delacroix", "c. 1842–43", "DP-14092-001.jpg"],
+  [671456, "Crisântemos no jardim em Petit-Gennevilliers", "Gustave Caillebotte", "1893", "DP341200.jpg"],
+  [438031, "Flores de verão", "Henri Fantin-Latour", "1880", "DT4204.jpg"],
+  [436175, "Cesta de flores", "Eugène Delacroix", "1848–49", "DP-14347-001.jpg"],
+  [816523, "Frutas e flores", "Orsola Maddalena Caccia", "c. 1630", "DP-19715-001.jpg"],
+  [436634, "Um vaso de flores", "Margareta Haverman", "1716", "DP-15788-001.jpg"],
+  [437381, "Vaso etrusco com flores", "Odilon Redon", "1900–1910", "DT323419.jpg"],
+  [437920, "Um vaso com flores", "Jacob Vosmaer", "1613", "DP145940.jpg"],
+  [827660, "Um buquê de flores", "Clara Peeters", "c. 1612", "DP-19451-001.jpg"],
+  [435814, "Uma cesta de flores", "Jan Brueghel, o Jovem", "década de 1620", "DT2134.jpg"],
+  [437382, "Vaso de flores (fundo rosa)", "Odilon Redon", "c. 1906", "DT2159.jpg"],
+  [437148, "Flores num vaso azul", "Adolphe Monticelli", "1879–1883", "DT2791.jpg"],
+  [438849, "Paisagem", "Carl Rottmann", "c. 1835–45", "DP136056.jpg"],
+  [436594, "Paisagem fantástica", "Francesco Guardi", "c. 1765", "DT4562.jpg"],
+  [437429, "Natureza-morta com pêssegos", "Auguste Renoir", "1881", "DT1140.jpg"],
+  [436294, "Natureza-morta com amores-perfeitos", "Henri Fantin-Latour", "1874", "DT1576.jpg"],
+  [436345, "Natureza-morta com morangos", "Pintor italiano", "", "DP-23426-001.jpg"],
+  [437914, "Mar calmo", "Simon de Vlieger", "depois de 1640", "DP147592.jpg"],
+  [436005, "O mar calmo", "Gustave Courbet", "1869", "DT1973.jpg"],
+  [436081, "Paisagem à beira do rio", "Charles-François Daubigny", "1863", "DP-19584-001.jpg"],
+  [436832, "Ampla paisagem de rio", "Philips Koninck", "c. 1648–49", "DP146493.jpg"],
+  [437519, "Uma paisagem de rio", "Théodore Rousseau", "c. 1845–50", "DP274261.jpg"],
+  [438380, "Barcos de pesca num rio", "Salomon van Ruysdael", "início da década de 1660", "DP120419.jpg"],
+  [437838, "Mulher no jardim do senhor Forest", "Henri de Toulouse-Lautrec", "1889–91", "DP124056.jpg"]
+].map(([id, title, artist, date, file]) => ({
+  id, title, artist, date,
+  image: "https://images.metmuseum.org/CRDImages/ep/web-large/" + file,
+  url: "https://www.metmuseum.org/art/collection/search/" + id
+}));
+
+// Mesmo dia, mesma obra, em qualquer aparelho: o índice vem da data.
+function artworkOfDay(iso = today()) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dayNumber = Math.floor(Date.UTC(y, m - 1, d) / 86400000);
+  return ARTWORKS[((dayNumber % ARTWORKS.length) + ARTWORKS.length) % ARTWORKS.length];
+}
+
+const DIAL_DOTS = 48;
+function dialPeriodAt(hour, blocks) {
+  const minutes = hour * 60;
+  const block = blocks.find((b) => !b.untimed && minutes >= routineMinutes(b.start) && minutes < routineMinutes(b.end));
+  if (block) return block.id;
+  // Fim de semana (blocos sem horário): manhã, tarde e noite fixas.
+  if (blocks.some((b) => b.untimed)) {
+    if (hour >= 6 && hour < 12) return "manha";
+    if (hour >= 12 && hour < 18) return "tarde";
+    if (hour >= 18 && hour < 23) return "noite";
+  }
+  return "";
+}
+
+let dialArtFailed = "";
+function renderDayDial(done, total) {
+  const host = document.getElementById("dayDial");
+  if (!host) return;
+  const now = new Date();
+  const nowHour = now.getHours() + now.getMinutes() / 60;
+  let blocks = [];
+  try { blocks = routineBlocksFor(today()); } catch (e) { blocks = []; }
+  const art = artworkOfDay();
+  const showArt = dialArtFailed !== art.image;
+  let dots = "";
+  for (let i = 0; i < DIAL_DOTS; i++) {
+    const hour = i / 2;
+    const angle = -Math.PI / 2 + (2 * Math.PI * i) / DIAL_DOTS;
+    const x = 50 + 46 * Math.cos(angle);
+    const y = 50 + 46 * Math.sin(angle);
+    const period = dialPeriodAt(hour, blocks);
+    const cls = period ? `dial-dot p-${period}${hour > nowHour ? " later" : ""}${i % 2 ? " small" : ""}` : "dial-dot rest";
+    dots += `<span class="${cls}" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%"></span>`;
+  }
+  const a = -Math.PI / 2 + (2 * Math.PI * nowHour) / 24;
+  dots += `<span class="dial-now" style="left:${(50 + 46 * Math.cos(a)).toFixed(2)}%;top:${(50 + 46 * Math.sin(a)).toFixed(2)}%"></span>`;
+  const center = showArt
+    ? `<button type="button" class="dial-art" id="dialArtBtn" aria-label="Ver a obra do dia: ${escapeHtml(art.title)}, de ${escapeHtml(art.artist)}"><img src="${art.image}" alt="" loading="lazy" decoding="async"></button>`
+    : `<span class="dial-count"><b>${done}/${total}</b><small>feitas</small></span>`;
+  const key = `${art.id}|${showArt}|${done}|${total}|${dots.length}|${Math.floor(nowHour * 2)}`;
+  if (host.dataset.key === key) return;
+  host.dataset.key = key;
+  host.setAttribute("aria-label", `Relógio do dia: ${done} de ${total} feitas`);
+  host.innerHTML = dots + center;
+  const img = host.querySelector(".dial-art img");
+  if (img) img.addEventListener("error", () => { dialArtFailed = art.image; host.dataset.key = ""; renderDayDial(done, total); }, { once: true });
+  host.querySelector("#dialArtBtn")?.addEventListener("click", openArtworkModal);
+  const caption = document.getElementById("artworkCaption");
+  if (caption) {
+    caption.hidden = !showArt;
+    caption.innerHTML = `no centro: ${escapeHtml(art.title)}, ${escapeHtml(art.artist)} ›`;
+  }
+}
+
+function openArtworkModal() {
+  const art = artworkOfDay();
+  let modal = document.getElementById("artworkModal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "artworkModal";
+    modal.className = "artwork-modal";
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-label", "Obra do dia");
+    document.body.appendChild(modal);
+    modal.addEventListener("click", (event) => {
+      if (event.target === modal || event.target.closest("[data-art-close]")) closeArtworkModal();
+    });
+    document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !modal.classList.contains("hidden")) closeArtworkModal(); });
+  }
+  modal.innerHTML = `<div class="artwork-sheet">
+    <div class="artwork-top"><button type="button" class="artwork-back" data-art-close>← voltar</button><span>obra do dia · ${escapeHtml(formatFullDate(today()))}</span></div>
+    <figure class="artwork-frame"><img src="${art.image}" alt="${escapeHtml(art.title)}, de ${escapeHtml(art.artist)}"><span class="artwork-dots" aria-hidden="true"><i></i><i></i><i></i></span></figure>
+    <h2>${escapeHtml(art.title)}</h2>
+    <p class="artwork-artist">${escapeHtml(art.artist)}${art.date ? " · " + escapeHtml(art.date) : ""}</p>
+    <p class="artwork-meta">The Metropolitan Museum of Art · domínio público</p>
+    <a class="artwork-link" href="${art.url}" target="_blank" rel="noopener noreferrer">Ver no museu ↗</a>
+  </div>`;
+  modal.classList.remove("hidden");
+  modal.querySelector("[data-art-close]")?.focus();
+}
+function closeArtworkModal() {
+  document.getElementById("artworkModal")?.classList.add("hidden");
+}
+
+// Relógio de pontos decorativo da tela de entrada.
+function renderAuthDial() {
+  const host = document.querySelector(".auth-dial");
+  if (!host || host.childElementCount) return;
+  let html = "";
+  for (let i = 0; i < DIAL_DOTS; i++) {
+    const hour = i / 2;
+    const angle = -Math.PI / 2 + (2 * Math.PI * i) / DIAL_DOTS;
+    const period = hour >= 6 && hour < 12 ? "manha" : hour >= 12 && hour < 18 ? "tarde" : hour >= 18 && hour < 23 ? "noite" : "";
+    const cls = period ? `dial-dot p-${period}${i % 2 ? " small" : ""}` : "dial-dot rest";
+    html += `<span class="${cls}" style="left:${(50 + 46 * Math.cos(angle)).toFixed(2)}%;top:${(50 + 46 * Math.sin(angle)).toFixed(2)}%"></span>`;
+  }
+  const art = artworkOfDay();
+  html += `<span class="dial-art auth-art"><img src="${art.image}" alt="" decoding="async"></span>`;
+  host.innerHTML = html;
+  host.querySelector("img")?.addEventListener("error", () => host.querySelector(".auth-art")?.remove(), { once: true });
+}
+renderAuthDial();
 // ==================== Previsão do tempo ====================
 const WEATHER_ENDPOINT = aiFunctionUrl("previsao-tempo");
 const WEATHER_STORAGE_KEY = "ritmo-weather-location-v1";
@@ -6943,7 +7090,7 @@ function render() {
   const quickAdd = $(".quick-add");
   const taskArea = $(".task-area");
   const newTaskTrigger = $(".new-task-trigger");
-  if (focusCard) focusCard.classList.toggle("hidden", inModule || currentView === "week");
+  if (focusCard) focusCard.classList.toggle("hidden", currentView !== "today");
   if (quickAdd) quickAdd.classList.toggle("hidden", inModule);
   if (taskArea) taskArea.classList.toggle("hidden", inModule);
   if (newTaskTrigger) newTaskTrigger.classList.toggle("hidden", inModule);
@@ -7955,7 +8102,7 @@ function updateCloseDayButton() {
   if (!show) return;
   const n = closeDayItems().length;
   btn.classList.toggle("evening", new Date().getHours() >= CLOSE_DAY_HOUR);
-  btn.textContent = n ? `🌙 Fechar o dia · ${plural(n, "pendente", "pendentes")}` : "🌙 Fechar o dia";
+  btn.textContent = n ? `Fechar o dia · ${plural(n, "pendente", "pendentes")}` : "Fechar o dia";
 }
 
 function ensureCloseDayModal() {
@@ -9924,7 +10071,7 @@ initVault();
 initCloseDay();
 initGlobalSearch();
 $("#dateLabel").textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
-$$(".nav-item").forEach((button) => button.addEventListener("click", () => {
+$$(".nav-item[data-view]").forEach((button) => button.addEventListener("click", () => {
   currentView = button.dataset.view;
   currentFilter = "all";
   if (button.dataset.view === "finance") financeJustEntered = true;
@@ -9943,7 +10090,11 @@ $("#taskGoogleCalBtn")?.addEventListener("click", openGoogleCalendarForCurrentTa
 $("#addStepBtn").addEventListener("click", addStep);
 $("#newStepInput").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); addStep(); } });
 $("#modalBackdrop").addEventListener("click", (event) => { if (event.target === event.currentTarget) closeTaskModal(); });
-$("#menuBtn").addEventListener("click", () => $(".sidebar").classList.toggle("open"));
+// Celular: "mais" abre a conta, os dados e os lembretes (o menu fica no topo).
+$("#moreNavBtn")?.addEventListener("click", () => {
+  const open = $(".sidebar").classList.toggle("open");
+  $("#moreNavBtn").setAttribute("aria-expanded", String(open));
+});
 $("#exportBtn").addEventListener("click", () => exportAllData().catch((error) => alert("Não foi possível gerar o arquivo: " + (error.message || error))));
 $("#backupsBtn")?.addEventListener("click", openBackupsModal);
 $("#forceSyncBtn")?.addEventListener("click", forceSyncAllDocs);

@@ -110,23 +110,17 @@ function viewTasks() {
 
 function updateLabels() {
   const labels = {
-    today: ["Seu foco de hoje", "Hoje", "O que merece sua atenção agora."],
-    week: ["Planejar os próximos dias", "Próximos 7 dias", "Veja como está a rotina de cada dia e arraste as tarefas para onde houver espaço."],
-    calendar: ["Seu calendário", "Tarefas de " + (calSelectedDate === today() ? "Hoje" : formatFullDate(calSelectedDate)), "Clique em um dia do calendário para ver ou planejar tarefas."],
-    finance: ["Suas finanças", "Finanças", "Controle seus gastos e acompanhe seus aportes."],
-    studies: ["Seus estudos", "Estudos", "Biblioteca, blocos da semana, registros e revisões."],
-    lists: ["Suas listas", "Listas", "Mercado, compras de consumo e coisas para resolver."],
-    vault: ["Seu cofre", "Senhas", "Cifradas no seu aparelho: só a senha mestra abre."]
+    today: ["Hoje", "Hoje", "O que merece sua atenção agora."],
+    week: ["Próximos dias", "Próximos 7 dias", "Veja como está a rotina de cada dia e arraste as tarefas para onde houver espaço."],
+    calendar: ["Calendário", "Tarefas de " + (calSelectedDate === today() ? "Hoje" : formatFullDate(calSelectedDate)), "Clique em um dia do calendário para ver ou planejar tarefas."],
+    finance: ["Finanças", "Finanças", "Controle seus gastos e acompanhe seus aportes."],
+    studies: ["Estudos", "Estudos", "Biblioteca, blocos da semana, registros e revisões."],
+    lists: ["Listas", "Listas", "Mercado, compras de consumo e coisas para resolver."],
+    vault: ["Senhas", "Senhas", "Cifradas no seu aparelho: só a senha mestra abre."]
   };
 
   const [title, listTitle, subtitle] = labels[currentView] || labels.today;
   $("#pageTitle").textContent = title;
-  const art = $("#areaArt");
-  if (art) {
-    const key = { today: "hoje", week: "proximos", calendar: "calendario", finance: "financas", studies: "estudos", lists: "listas", vault: "senhas" }[currentView] || "hoje";
-    const src = "img/area-" + key + ".svg";
-    if (art.getAttribute("src") !== src) art.setAttribute("src", src);
-  }
   const pageSub = $("#pageSub");
   if (pageSub) pageSub.hidden = currentView !== "today";
   $("#listTitle").textContent = listTitle;
@@ -176,6 +170,7 @@ if (currentView === "today") {
   $("#progressPercent").textContent = percent + "%";
   $("#progressRing").style.setProperty("--progress", percent);
   $("#encouragement").textContent = encouragementText;
+  if (currentView === "today") renderDayDial(completedCount, total);
 
   if ($("#todayCount")) $("#todayCount").textContent = tasks.filter(isTodayTask).length;
   if ($("#weekCount")) $("#weekCount").textContent = tasks.filter(isThisWeekTask).length;

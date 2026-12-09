@@ -11,7 +11,7 @@ initVault();
 initCloseDay();
 initGlobalSearch();
 $("#dateLabel").textContent = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
-$$(".nav-item").forEach((button) => button.addEventListener("click", () => {
+$$(".nav-item[data-view]").forEach((button) => button.addEventListener("click", () => {
   currentView = button.dataset.view;
   currentFilter = "all";
   if (button.dataset.view === "finance") financeJustEntered = true;
@@ -30,7 +30,11 @@ $("#taskGoogleCalBtn")?.addEventListener("click", openGoogleCalendarForCurrentTa
 $("#addStepBtn").addEventListener("click", addStep);
 $("#newStepInput").addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); addStep(); } });
 $("#modalBackdrop").addEventListener("click", (event) => { if (event.target === event.currentTarget) closeTaskModal(); });
-$("#menuBtn").addEventListener("click", () => $(".sidebar").classList.toggle("open"));
+// Celular: "mais" abre a conta, os dados e os lembretes (o menu fica no topo).
+$("#moreNavBtn")?.addEventListener("click", () => {
+  const open = $(".sidebar").classList.toggle("open");
+  $("#moreNavBtn").setAttribute("aria-expanded", String(open));
+});
 $("#exportBtn").addEventListener("click", () => exportAllData().catch((error) => alert("Não foi possível gerar o arquivo: " + (error.message || error))));
 $("#backupsBtn")?.addEventListener("click", openBackupsModal);
 $("#forceSyncBtn")?.addEventListener("click", forceSyncAllDocs);

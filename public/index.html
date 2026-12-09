@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#ec4899" />
+    <meta name="theme-color" content="#f5eee6" />
     <meta name="description" content="Organize suas tarefas, metas e prioridades com foco total. Seu espaço pessoal de produtividade e foco." />
     <meta name="keywords" content="produtividade, tarefas, TODO, foco, planejamento" />
     <meta name="author" content="Ritmo" />
@@ -14,8 +14,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Ritmo" />
     <link rel="manifest" href="manifest.json" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect fill='%23ec4899' width='192' height='192'/><text x='96' y='120' font-size='100' font-weight='bold' fill='white' text-anchor='middle' font-family='Fraunces'>r</text></svg>" />
-    <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'><rect fill='%23ec4899' width='180' height='180' rx='40'/><text x='90' y='110' font-size='90' font-weight='bold' fill='white' text-anchor='middle' font-family='Fraunces'>r</text></svg>" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect fill='%232a2622' width='192' height='192'/><text x='96' y='120' font-size='100' font-weight='bold' fill='%23f5eee6' text-anchor='middle' font-family='Fraunces'>r</text></svg>" />
+    <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'><rect fill='%232a2622' width='180' height='180' rx='40'/><text x='90' y='110' font-size='90' font-weight='bold' fill='%23f5eee6' text-anchor='middle' font-family='Fraunces'>r</text></svg>" />
     
     <title>Ritmo — seu espaço de produtividade</title>
     <link rel="stylesheet" href="styles.css" />
@@ -24,26 +24,24 @@
     <div class="app-shell">
       <aside class="sidebar" aria-label="Navegação principal">
         <a class="brand" href="#hoje" aria-label="Ritmo, início">
-          <span class="brand-mark">r</span>
           <span>ritmo</span>
         </a>
 
         <nav class="nav-list">
           <div class="nav-group">
             <span class="nav-section-title">Visões</span>
-            <button class="nav-item active" data-view="today"><span>☀</span> <span class="nav-label">Hoje</span> <b class="count-badge" id="todayCount">0</b></button>
-            <button class="nav-item" data-view="week"><span>▦</span> <span class="nav-label">Próximos dias</span> <b class="count-badge" id="weekCount">0</b></button>
-
-            <button class="nav-item" data-view="calendar"><span>📅</span> <span class="nav-label">Calendário</span> <b class="count-badge" id="calendarCount">0</b></button>
-            <button class="nav-item finance-nav" data-view="finance"><span class="finance-r">R</span> <span class="nav-label">Finanças</span> <b class="count-badge" id="financeCount">0</b></button>
-            <button class="nav-item studies-nav" data-view="studies"><span class="studies-r">r</span> <span class="nav-label">Estudos</span> <b class="count-badge" id="studiesCount">0</b></button>
-            <button class="nav-item lists-nav" data-view="lists"><span>☰</span> <span class="nav-label">Listas</span> <b class="count-badge" id="listsCount">0</b></button>
-
-            <button class="nav-item vault-nav" data-view="vault"><span>🔐</span> <span class="nav-label">Senhas</span></button>
+            <button class="nav-item active" data-view="today"><span class="nav-dot" aria-hidden="true"></span><span class="nav-label">hoje</span> <b class="count-badge" id="todayCount">0</b></button>
+            <button class="nav-item" data-view="week"><span class="nav-dot" aria-hidden="true"></span><span class="nav-label"><span class="nav-long">próximos </span>dias</span> <b class="count-badge" id="weekCount">0</b></button>
+            <button class="nav-item" data-view="studies"><span class="nav-dot" aria-hidden="true"></span><span class="nav-label">estudos</span> <b class="count-badge" id="studiesCount">0</b></button>
+            <button class="nav-item" data-view="finance"><span class="nav-dot" aria-hidden="true"></span><span class="nav-label">finanças</span> <b class="count-badge" id="financeCount">0</b></button>
+            <button class="nav-item" data-view="lists"><span class="nav-dot" aria-hidden="true"></span><span class="nav-label">listas</span> <b class="count-badge" id="listsCount">0</b></button>
+            <button class="nav-item" data-view="calendar"><span class="nav-dot" aria-hidden="true"></span><span class="nav-label">calendário</span> <b class="count-badge" id="calendarCount">0</b></button>
+            <button class="nav-item" data-view="vault"><span class="nav-dot" aria-hidden="true"></span><span class="nav-label">senhas</span></button>
+            <button class="nav-item more-nav" type="button" id="moreNavBtn" aria-expanded="false" aria-controls="sidebarBottom"><span class="nav-dot" aria-hidden="true"></span><span class="nav-label">mais</span></button>
           </div>
         </nav>
 
-        <div class="sidebar-bottom">
+        <div class="sidebar-bottom" id="sidebarBottom">
           <div class="user-profile-row" id="userProfileRow">
             <span class="user-avatar" aria-hidden="true"></span>
             <div class="user-info">
@@ -62,13 +60,11 @@
 
       <main class="main-content">
         <header class="topbar">
-          <button class="mobile-menu" id="menuBtn" aria-label="Abrir menu">☰</button>
           <div>
             <p class="eyebrow" id="dateLabel"></p>
-            <h1 id="pageTitle">Seu foco de hoje</h1>
+            <h1 id="pageTitle">Hoje</h1>
             <p class="page-sub" id="pageSub">Um dia de cada vez. Veja o que importa, escolha o próximo passo e encontre seu ritmo.</p>
           </div>
-          <img class="area-art" id="areaArt" src="img/area-hoje.svg" alt="" width="300" height="168" />
           <div class="topbar-actions">
             <button type="button" class="topbar-search" id="globalSearchBtn" title="Buscar em tudo (atalho: /)"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Buscar</span></button>
             <button class="primary-button new-task-trigger">+ Nova tarefa</button>
@@ -77,12 +73,14 @@
 
         <div class="hero-grid">
         <section class="focus-card" id="focusCard">
+          <div class="day-dial" id="dayDial" role="img" aria-label="Relógio do dia"></div>
           <div class="focus-copy">
-            <span class="focus-label">RITMO DO DIA</span>
-            <div class="progress-ring" id="progressRing" aria-label="Progresso de hoje"><span id="progressPercent">0%</span><small>do dia em movimento</small></div>
-            <h2><span id="completedToday">0</span> de <span id="plannedToday">0</span> tarefas concluídas</h2>
+            <span class="focus-label">ritmo do dia</span>
+            <h2><span id="completedToday">0</span> de <span id="plannedToday">0</span> feitas</h2>
             <p id="encouragement">Escolha uma tarefa importante e comece com poucos minutos.</p>
-            <button type="button" class="close-day-btn hidden" id="closeDayBtn">🌙 Fechar o dia</button>
+            <button type="button" class="artwork-caption" id="artworkCaption" hidden></button>
+            <button type="button" class="close-day-btn hidden" id="closeDayBtn">Fechar o dia</button>
+            <div class="progress-ring" id="progressRing" hidden><span id="progressPercent">0%</span></div>
           </div>
         </section>
 
@@ -883,8 +881,8 @@
     <!-- Tela de Senha -->
     <div id="authOverlay" class="auth-overlay">
       <div class="auth-card">
+        <div class="auth-dial" aria-hidden="true"></div>
         <div class="auth-brand">
-          <span class="brand-mark">r</span>
           <h1>ritmo</h1>
         </div>
         <h2 id="authTitle" class="auth-title">Entrar no ritmo</h2>
