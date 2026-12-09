@@ -260,7 +260,6 @@ const FINANCE_STORAGE_KEY = "ritmo-finance-v1";
 const FINANCE_ROW_ID = 2;
 let financeActiveMonthIndex = 0;
 // Mês antigo destravado de propósito para correção; volta a travar ao trocar de mês.
-let financeUnlockedMonthKey = null;
 let financeState = (() => {
   try {
     const stored = JSON.parse(localStorage.getItem(FINANCE_STORAGE_KEY) || "null");

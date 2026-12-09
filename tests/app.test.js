@@ -122,7 +122,7 @@ test("gravação ao mesmo tempo em dois aparelhos: nenhuma alteração se perde"
   }
 });
 
-test("Finanças: mês arquivado só é editável depois de destravar, e trava de novo ao trocar de mês", async () => {
+test("Finanças: todos os meses ficam abertos para consultar e editar; mês novo não trava o anterior", async () => {
   const app = await loadApp();
   try {
     await app.login("A");
@@ -131,20 +131,72 @@ test("Finanças: mês arquivado só é editável depois de destravar, e trava de
     const s = app.state;
     const current = s.financeState.months[0];
     s.financeState.months.push({ ...structuredClone(current), key: "2000-01", label: "Janeiro 2000", fixed: [], variable: [] });
-    const oldIndex = s.financeState.months.findIndex((m) => m.key === "2000-01");
-    s.financeActiveMonthIndex = oldIndex;
+    s.financeActiveMonthIndex = s.financeState.months.findIndex((m) => m.key === "2000-01");
     s.renderFinance();
-    assert.equal(s.isMonthEditable(s.financeActiveMonth()), false);
-
-    app.document.querySelector("[data-fin-unlock]").click();
     assert.equal(s.isMonthEditable(s.financeActiveMonth()), true);
-    assert.ok(app.document.querySelector("[data-fin-lock]"), "mostra o botão de travar de novo");
+    assert.match(app.document.querySelector("#financeMonthSubtitle").textContent, /Mês anterior · dá para consultar e editar/);
+    assert.equal(app.document.querySelector("[data-fin-unlock]"), null);
+    // A lista mostra todos os meses, inclusive o atual.
+    const months = Array.from(app.document.querySelectorAll("#archiveList .archive-month"), (el) => el.textContent);
+    assert.equal(months.length, s.financeState.months.length);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});
 
-    s.financeActiveMonthIndex = s.financeState.months.findIndex((m) => m.key === current.key);
+test("Finanças: contas fixas cadastradas entram no mês, prestadores com PIX e WhatsApp, e gasto rápido", async () => {
+  const app = await loadApp();
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="finance"]').click();
+    await wait(50);
+    // Gasto rápido: valor, descrição e categoria num toque.
+    const quick = doc.querySelector("#finQuick");
+    quick.elements.value.value = "42,50";
+    quick.elements.name.value = "Feira";
+    quick.querySelector('input[name="category"][value="Mercado"]').checked = true;
+    quick.requestSubmit();
+    const v = s.financeActiveMonth().variable.find((e) => e.name === "Feira");
+    assert.ok(v && v.value === 42.5 && v.category === "Mercado");
+
+    // Aba de contas e prestadores.
+    doc.querySelector('[data-fin-tab="payees"]').click();
+    assert.ok(doc.querySelector("#financeSection").classList.contains("show-payees"));
+    s.financeState.payees = [
+      { id: "luz", kind: "conta", name: "Conta de luz", value: 180, dueDay: 10, pix: "" },
+      { id: "net", kind: "conta", name: "Internet", value: 120, dueDay: 15, active: false },
+      { id: "maria", kind: "prestador", name: "Maria", service: "faxina", phone: "(35) 99999-0000", pix: "maria@pix" }
+    ];
+    s.saveFinance();
     s.renderFinance();
-    s.financeActiveMonthIndex = oldIndex;
-    s.renderFinance();
-    assert.equal(s.isMonthEditable(s.financeActiveMonth()), false);
+    const panel = doc.querySelector("#finPayees");
+    assert.match(panel.textContent, /Conta de luz/);
+    assert.ok(panel.querySelector('a[href="https://wa.me/5535999990000"]'), "atalho do WhatsApp com DDI");
+    panel.querySelector("[data-payee-addall]").click();
+    const fixed = s.financeActiveMonth().fixed;
+    assert.ok(fixed.some((e) => e.payeeId === "luz" && e.dueDay === 10 && e.value === 180));
+    assert.ok(!fixed.some((e) => e.payeeId === "net"), "conta pausada não entra sozinha");
+    // Mês novo já começa com as contas ativas.
+    s.financeState.months.forEach(() => {});
+    const before = s.financeState.months.length;
+    doc.querySelector("#newMonthBtn").click();
+    assert.equal(s.financeState.months.length, before + 1);
+    assert.ok(s.financeActiveMonth().fixed.some((e) => e.payeeId === "luz"));
+    // Pagamento de prestador vira gasto variável.
+    doc.querySelector('[data-fin-tab="payees"]').click();
+    doc.querySelector('[data-payee-pay="maria"]').click();
+    const form = doc.querySelector("#anpdDialogForm");
+    form.elements.value.value = "150";
+    form.requestSubmit();
+    assert.ok(s.financeActiveMonth().variable.some((e) => e.name === "Maria · faxina" && e.value === 150));
+    // Sobrevive à normalização (vai para a nuvem do mesmo jeito).
+    const again = s.normalizeFinance(JSON.parse(JSON.stringify(s.financeState)));
+    assert.equal(again.payees.length, 3);
+    assert.ok(again.months.some((m) => m.fixed.some((e) => e.payeeId === "luz")));
+    assert.deepEqual(app.errors, []);
   } finally {
     app.close();
   }
@@ -676,6 +728,17 @@ test("Finanças em duas entradas: 5º dia útil, períodos e só na conta da Raq
     assert.equal(s.autoEntrada("2026-10", 5), 2);
     const b = s.financeCycleBounds("2026-10");
     assert.equal(day(b.end2), day(new Date(2026, 10, 8)));
+
+    // O mês começa no dia em que a receita entrou (anotado no mês); sem anotação, 5º dia útil.
+    const nov = s.financeState.months.find((x) => x.key === "2026-11") || (s.financeState.months.push({ key: "2026-11", label: "Novembro 2026", income: 0, income2: 0, fixed: [], variable: [], goals: [], checklist: [], description: "" }), s.financeState.months.find((x) => x.key === "2026-11"));
+    nov.incomeDate = "2026-11-04";
+    assert.equal(day(s.financeCycleBounds("2026-10").end2), day(new Date(2026, 10, 3)), "outubro termina na véspera da receita de novembro");
+    assert.equal(s.financeCycleKeyOf(new Date(2026, 10, 4)), "2026-11");
+    assert.equal(s.financeCycleKeyOf(new Date(2026, 10, 3)), "2026-10");
+    nov.incomeDate = "2026-10-30"; // receita adiantada, ainda em outubro
+    assert.equal(s.financeCycleKeyOf(new Date(2026, 9, 30)), "2026-11");
+    assert.equal(s.normalizeFinance({ months: [{ key: "2026-11", incomeDate: "2026-08-01" }] }).months[0].incomeDate, undefined, "data longe do mês é ignorada");
+    delete nov.incomeDate;
 
     const m = s.financeActiveMonth();
     m.income = 3200;

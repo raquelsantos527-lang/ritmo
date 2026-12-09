@@ -170,6 +170,11 @@
 
         <!-- Aba Financeira (Ritmo verde) -->
         <section class="finance-section hidden" id="financeSection" aria-label="Aba financeira">
+          <div class="fin-tabs" id="finTabs" role="tablist">
+            <button type="button" class="fin-tab active" data-fin-tab="month" role="tab">📅 Mês</button>
+            <button type="button" class="fin-tab" data-fin-tab="payees" role="tab">📌 Contas e prestadores</button>
+          </div>
+          <div class="fin-payees hidden" id="finPayees"></div>
           <div class="finance-top">
             <div class="finance-brand">
               <span class="finance-r">R</span>
@@ -330,7 +335,7 @@
           <div class="investments-card goals-card" id="goalsCard"></div>
 
           <div class="archive-card">
-            <div class="sheet-head"><h3>Meses anteriores (arquivados)</h3></div>
+            <div class="sheet-head"><h3>Todos os meses</h3><small>Toque para abrir; todos podem ser editados.</small></div>
             <div id="archiveList" class="archive-list"></div>
           </div>
         </section>

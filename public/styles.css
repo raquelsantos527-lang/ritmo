@@ -1996,3 +1996,34 @@ body.studies-body .topbar .eyebrow { color: #ad7229; }
 .bib-rt-tag { font: 700 11px "Work Sans", sans-serif; color: var(--bib, #0f8f86); text-transform: uppercase; letter-spacing: .03em; }
 .bib-weak-tag { font-style: normal; font-size: 11px; font-weight: 700; color: #c2410c; margin-left: 4px; }
 .bib-bars li.bib-weak span:first-child { color: #9a3412; }
+
+/* Finanças: abas, gasto rápido, contas e prestadores (dez/2026) */
+.fin-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.fin-tab { font: 600 14px "Work Sans", sans-serif; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 99px; padding: 8px 16px; cursor: pointer; }
+.fin-tab.active { background: #3f7d4e; color: #fff; border-color: transparent; }
+.finance-section.show-payees > :not(.fin-tabs):not(#finPayees) { display: none !important; }
+.fin-payees { display: grid; gap: 14px; }
+.payee-card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; box-shadow: var(--shadow); }
+.payee-head-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.payee-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.payee { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 2px; border-bottom: 1px dashed var(--line); flex-wrap: wrap; }
+.payee:last-child { border-bottom: 0; }
+.payee.paused { opacity: .6; }
+.payee-main { display: grid; gap: 2px; min-width: 0; }
+.payee-main small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.payee-actions { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.payee-actions a.rt-mini { text-decoration: none; }
+.payee-in { font: 700 11px "Work Sans", sans-serif; color: #3f7d4e; padding: 3px 8px; border-radius: 99px; background: #e6f2e8; }
+.fin-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 10px 12px; margin-bottom: 14px; }
+.fin-quick input[name="value"] { width: 110px; }
+.fin-quick input[name="name"] { flex: 1; min-width: 140px; }
+.fin-quick input[name="value"], .fin-quick input[name="name"] { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: 500 14px "Work Sans", sans-serif; }
+.fin-quick-cats { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; order: 3; }
+.fin-quick-cats input { position: absolute; opacity: 0; pointer-events: none; }
+.fin-quick-cats span { display: inline-block; font: 600 12px "Work Sans", sans-serif; border: 1px solid var(--line); border-radius: 99px; padding: 3px 10px; cursor: pointer; background: #fff; }
+.fin-quick-cats input:checked + span { background: #3f7d4e; color: #fff; border-color: transparent; }
+.fin-quick-cats input:focus-visible + span { outline: 2px solid #3f7d4e; outline-offset: 2px; }
+.fin-income-date { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin: 4px 0; }
+.fin-income-date input { border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; font: 500 12px "Work Sans", sans-serif; }
+.fin-income-date input.is-default { color: var(--muted); }
+.archive-item.is-open .archive-main { outline: 2px solid #3f7d4e; border-radius: 10px; }

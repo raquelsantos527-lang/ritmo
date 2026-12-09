@@ -5,6 +5,7 @@ initTaskSlotPicker();
 initStudiesScreen();
 initListsEvents();
 initDebts();
+initPayees();
 initRepeatModal();
 initVault();
 initCloseDay();

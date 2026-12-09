@@ -17,10 +17,10 @@ function currentMonthKey() {
 function latestFinanceMonthKey() {
   return financeState.months.reduce((mx, m) => (String(m.key) > mx ? String(m.key) : mx), "");
 }
+// Todos os meses podem ser editados e consultados a qualquer hora (dez/2026):
+// criar um mês novo não trava mais o anterior.
 function isMonthEditable(m) {
-  const latest = latestFinanceMonthKey();
-  if (m && financeUnlockedMonthKey && m.key === financeUnlockedMonthKey) return true;
-  return latest ? m.key === latest : true;
+  return Boolean(m);
 }
 // Aceita "1.234,56", "1234,56", "12.90" e "1,234.56". O teclado numérico do
 // celular muitas vezes só tem ponto: um único ponto seguido de 1 ou 2 dígitos
@@ -120,21 +120,44 @@ function fifthBusinessDay(monthKey) {
   }
   return new Date(y, m - 1, 7);
 }
+// Começo do mês financeiro: o dia em que a receita (1ª entrada) entrou, como a
+// pessoa anotou no mês; sem anotação, o 5º dia útil (o previsto).
+function financeMonthStart(monthKey) {
+  const month = typeof financeState !== "undefined" && financeState && Array.isArray(financeState.months)
+    ? financeState.months.find((x) => x.key === monthKey) : null;
+  if (month && month.incomeDate) {
+    const [y, mo, d] = month.incomeDate.split("-").map(Number);
+    return new Date(y, mo - 1, d);
+  }
+  return fifthBusinessDay(monthKey);
+}
+// A data anotada precisa cair perto do mês: até 15 dias antes do dia 1º e até o
+// dia 25 do próprio mês. Fora disso é engano de digitação e vale o previsto.
+function financeIncomeDateValid(monthKey, iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return false;
+  const [y, m] = monthKey.split("-").map(Number);
+  const [yy, mm, dd] = iso.split("-").map(Number);
+  const date = new Date(yy, mm - 1, dd);
+  return date >= new Date(y, m - 1, 1 - 15) && date <= new Date(y, m - 1, 25);
+}
 function financeCycleBounds(monthKey) {
   const [y, m] = monthKey.split("-").map(Number);
-  const nextStart = fifthBusinessDay(nextMonthKeyOf(monthKey));
+  const nextStart = financeMonthStart(nextMonthKeyOf(monthKey));
   return {
-    start1: fifthBusinessDay(monthKey),
+    start1: financeMonthStart(monthKey),
     end1: new Date(y, m - 1, 19),
     start2: new Date(y, m - 1, 20),
     end2: new Date(nextStart.getFullYear(), nextStart.getMonth(), nextStart.getDate() - 1)
   };
 }
-// Mês financeiro de uma data: antes do 5º dia útil ainda é o mês anterior.
+// Mês financeiro de uma data: antes da entrada da receita ainda é o mês
+// anterior; se a receita do mês seguinte já entrou (adiantada), é o seguinte.
 function financeCycleKeyOf(date) {
   const key = monthKeyOf(date);
   const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  return day < fifthBusinessDay(key) ? previousMonthKeyOf(key) : key;
+  const next = nextMonthKeyOf(key);
+  if (day >= financeMonthStart(next)) return next;
+  return day < financeMonthStart(key) ? previousMonthKeyOf(key) : key;
 }
 function financeMonthKeyNow() {
   return financeSplitOn() ? financeCycleKeyOf(new Date()) : currentMonthKey();
@@ -146,7 +169,8 @@ function financeMonthKeyOfIso(iso) {
 // Vencimento de uma conta do mês. Nas duas entradas, um dia antes do 5º dia
 // útil é o do mês seguinte (a conta do dia 5 de outubro é a de 05/11).
 function financeDueDate(monthKey, dueDay) {
-  if (financeSplitOn() && dueDay < fifthBusinessDay(monthKey).getDate()) return dueDateFor(nextMonthKeyOf(monthKey), dueDay);
+  const start = financeMonthStart(monthKey);
+  if (financeSplitOn() && monthKeyOf(start) === monthKey && dueDay < start.getDate()) return dueDateFor(nextMonthKeyOf(monthKey), dueDay);
   return dueDateFor(monthKey, dueDay);
 }
 function autoEntrada(monthKey, dueDay) {
@@ -326,7 +350,9 @@ function normalizeFinance(raw) {
         // Renda extra só é gravada quando tem valor: os meses sem ela ficam
         // iguais aos já sincronizados (senão todo aparelho acharia que mudou).
         ...(Number(m.income3) > 0 ? { income3: Number(m.income3) } : {}),
-        fixed: (Array.isArray(m.fixed) ? m.fixed : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), dueDay: normalizeDueDay(e.dueDay), seriesId: String(e.seriesId || ""), entrada: normalizeEntrada(e.entrada) })),
+        // Dia em que a receita entrou (começo do mês financeiro); só gravado quando anotado.
+        ...(financeIncomeDateValid(m.key, m.incomeDate) ? { incomeDate: String(m.incomeDate) } : {}),
+        fixed: (Array.isArray(m.fixed) ? m.fixed : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), dueDay: normalizeDueDay(e.dueDay), seriesId: String(e.seriesId || ""), entrada: normalizeEntrada(e.entrada), ...(e.payeeId ? { payeeId: String(e.payeeId) } : {}) })),
         variable: (Array.isArray(m.variable) ? m.variable : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), category: FINANCE_CATEGORIES.includes(e.category) ? e.category : "", seriesId: String(e.seriesId || ""), entrada: normalizeEntrada(e.entrada) })),
         goals: (Array.isArray(m.goals) ? m.goals : []).filter(Boolean),
         checklist: (Array.isArray(m.checklist) ? m.checklist : []).map((c) => ({ id: c.id || makeId(), title: String(c.title || ""), done: Boolean(c.done) })).filter((c) => c.title),
@@ -345,7 +371,8 @@ function normalizeFinance(raw) {
       goals: normalizeFinanceGoals(inv.goals)
     },
     debts: normalizeDebts(raw.debts),
-    recurring: normalizeRecurring(raw.recurring)
+    recurring: normalizeRecurring(raw.recurring),
+    payees: normalizePayees(raw.payees)
   };
 }
 function defaultFinanceState() {
@@ -370,7 +397,8 @@ function defaultFinanceState() {
       goals: []
     },
     debts: [],
-    recurring: []
+    recurring: [],
+    payees: []
   };
   return state;
 }
@@ -520,7 +548,7 @@ function addNextMonth() {
     description: ""
   });
   financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === nextKey);
-  const repeated = materializeRecurring(financeState.months[financeActiveMonthIndex]);
+  const repeated = materializeRecurring(financeState.months[financeActiveMonthIndex]) + materializePayees(financeState.months[financeActiveMonthIndex]);
   saveFinance();
   renderFinance();
   showToast(monthLabelFor(nextKey) + " adicionado." + (repeated ? ` ${repeated} ${repeated === 1 ? "gasto repetido entrou" : "gastos repetidos entraram"} sozinho${repeated === 1 ? "" : "s"}.` : ""));
@@ -638,9 +666,9 @@ function financeActiveMonth() {
   const idx = Math.min(Math.max(0, financeActiveMonthIndex), financeState.months.length - 1);
   return financeState.months[idx] || financeState.months[0];
 }
+// Todos os meses, para consultar (nenhum fica arquivado).
 function financeArchivedMonths() {
-  const latest = latestFinanceMonthKey();
-  return financeState.months.filter((m) => m.key !== latest);
+  return financeState.months.slice();
 }
 function activeMonthTotals() {
   const m = financeActiveMonth();
@@ -678,24 +706,21 @@ function renderFinance() {
 
   if (financeJustEntered) {
     financeJustEntered = false;
-    financeUnlockedMonthKey = null;
-    financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === latestFinanceMonthKey());
+    const nowKey = financeMonthKeyNow();
+    financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === nowKey);
+    if (financeActiveMonthIndex < 0) financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === latestFinanceMonthKey());
     if (financeActiveMonthIndex < 0) financeActiveMonthIndex = 0;
     pullFinanceFromCloud();
   }
 
   const m = financeActiveMonth();
-  if (financeUnlockedMonthKey && financeUnlockedMonthKey !== m.key) financeUnlockedMonthKey = null;
   document.getElementById("financeMonthTitle").textContent = m.label;
   const subtitle = document.getElementById("financeMonthSubtitle");
-  const isLatest = m.key === latestFinanceMonthKey();
-  if (isLatest) {
-    subtitle.textContent = "Ritmo das suas finanças.";
-  } else if (financeUnlockedMonthKey === m.key) {
-    subtitle.innerHTML = 'Mês anterior — <strong>destravado para correção</strong>. <button type="button" class="link-btn" data-fin-lock>Travar de novo</button>';
-  } else {
-    subtitle.innerHTML = 'Mês anterior — arquivado. <button type="button" class="link-btn" data-fin-unlock>Destravar para corrigir</button>';
-  }
+  const nowKey = financeMonthKeyNow();
+  subtitle.textContent = m.key === nowKey ? "Mês atual · ritmo das suas finanças."
+    : m.key < nowKey ? "Mês anterior · dá para consultar e editar normalmente."
+    : "Mês seguinte · planejamento.";
+  renderFinanceTabs();
 
   renderMonthChips();
   renderFinanceSummary();

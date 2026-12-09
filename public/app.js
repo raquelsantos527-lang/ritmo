@@ -261,7 +261,6 @@ const FINANCE_STORAGE_KEY = "ritmo-finance-v1";
 const FINANCE_ROW_ID = 2;
 let financeActiveMonthIndex = 0;
 // Mês antigo destravado de propósito para correção; volta a travar ao trocar de mês.
-let financeUnlockedMonthKey = null;
 let financeState = (() => {
   try {
     const stored = JSON.parse(localStorage.getItem(FINANCE_STORAGE_KEY) || "null");
@@ -1447,10 +1446,10 @@ function currentMonthKey() {
 function latestFinanceMonthKey() {
   return financeState.months.reduce((mx, m) => (String(m.key) > mx ? String(m.key) : mx), "");
 }
+// Todos os meses podem ser editados e consultados a qualquer hora (dez/2026):
+// criar um mês novo não trava mais o anterior.
 function isMonthEditable(m) {
-  const latest = latestFinanceMonthKey();
-  if (m && financeUnlockedMonthKey && m.key === financeUnlockedMonthKey) return true;
-  return latest ? m.key === latest : true;
+  return Boolean(m);
 }
 // Aceita "1.234,56", "1234,56", "12.90" e "1,234.56". O teclado numérico do
 // celular muitas vezes só tem ponto: um único ponto seguido de 1 ou 2 dígitos
@@ -1550,21 +1549,44 @@ function fifthBusinessDay(monthKey) {
   }
   return new Date(y, m - 1, 7);
 }
+// Começo do mês financeiro: o dia em que a receita (1ª entrada) entrou, como a
+// pessoa anotou no mês; sem anotação, o 5º dia útil (o previsto).
+function financeMonthStart(monthKey) {
+  const month = typeof financeState !== "undefined" && financeState && Array.isArray(financeState.months)
+    ? financeState.months.find((x) => x.key === monthKey) : null;
+  if (month && month.incomeDate) {
+    const [y, mo, d] = month.incomeDate.split("-").map(Number);
+    return new Date(y, mo - 1, d);
+  }
+  return fifthBusinessDay(monthKey);
+}
+// A data anotada precisa cair perto do mês: até 15 dias antes do dia 1º e até o
+// dia 25 do próprio mês. Fora disso é engano de digitação e vale o previsto.
+function financeIncomeDateValid(monthKey, iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return false;
+  const [y, m] = monthKey.split("-").map(Number);
+  const [yy, mm, dd] = iso.split("-").map(Number);
+  const date = new Date(yy, mm - 1, dd);
+  return date >= new Date(y, m - 1, 1 - 15) && date <= new Date(y, m - 1, 25);
+}
 function financeCycleBounds(monthKey) {
   const [y, m] = monthKey.split("-").map(Number);
-  const nextStart = fifthBusinessDay(nextMonthKeyOf(monthKey));
+  const nextStart = financeMonthStart(nextMonthKeyOf(monthKey));
   return {
-    start1: fifthBusinessDay(monthKey),
+    start1: financeMonthStart(monthKey),
     end1: new Date(y, m - 1, 19),
     start2: new Date(y, m - 1, 20),
     end2: new Date(nextStart.getFullYear(), nextStart.getMonth(), nextStart.getDate() - 1)
   };
 }
-// Mês financeiro de uma data: antes do 5º dia útil ainda é o mês anterior.
+// Mês financeiro de uma data: antes da entrada da receita ainda é o mês
+// anterior; se a receita do mês seguinte já entrou (adiantada), é o seguinte.
 function financeCycleKeyOf(date) {
   const key = monthKeyOf(date);
   const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  return day < fifthBusinessDay(key) ? previousMonthKeyOf(key) : key;
+  const next = nextMonthKeyOf(key);
+  if (day >= financeMonthStart(next)) return next;
+  return day < financeMonthStart(key) ? previousMonthKeyOf(key) : key;
 }
 function financeMonthKeyNow() {
   return financeSplitOn() ? financeCycleKeyOf(new Date()) : currentMonthKey();
@@ -1576,7 +1598,8 @@ function financeMonthKeyOfIso(iso) {
 // Vencimento de uma conta do mês. Nas duas entradas, um dia antes do 5º dia
 // útil é o do mês seguinte (a conta do dia 5 de outubro é a de 05/11).
 function financeDueDate(monthKey, dueDay) {
-  if (financeSplitOn() && dueDay < fifthBusinessDay(monthKey).getDate()) return dueDateFor(nextMonthKeyOf(monthKey), dueDay);
+  const start = financeMonthStart(monthKey);
+  if (financeSplitOn() && monthKeyOf(start) === monthKey && dueDay < start.getDate()) return dueDateFor(nextMonthKeyOf(monthKey), dueDay);
   return dueDateFor(monthKey, dueDay);
 }
 function autoEntrada(monthKey, dueDay) {
@@ -1756,7 +1779,9 @@ function normalizeFinance(raw) {
         // Renda extra só é gravada quando tem valor: os meses sem ela ficam
         // iguais aos já sincronizados (senão todo aparelho acharia que mudou).
         ...(Number(m.income3) > 0 ? { income3: Number(m.income3) } : {}),
-        fixed: (Array.isArray(m.fixed) ? m.fixed : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), dueDay: normalizeDueDay(e.dueDay), seriesId: String(e.seriesId || ""), entrada: normalizeEntrada(e.entrada) })),
+        // Dia em que a receita entrou (começo do mês financeiro); só gravado quando anotado.
+        ...(financeIncomeDateValid(m.key, m.incomeDate) ? { incomeDate: String(m.incomeDate) } : {}),
+        fixed: (Array.isArray(m.fixed) ? m.fixed : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), dueDay: normalizeDueDay(e.dueDay), seriesId: String(e.seriesId || ""), entrada: normalizeEntrada(e.entrada), ...(e.payeeId ? { payeeId: String(e.payeeId) } : {}) })),
         variable: (Array.isArray(m.variable) ? m.variable : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), category: FINANCE_CATEGORIES.includes(e.category) ? e.category : "", seriesId: String(e.seriesId || ""), entrada: normalizeEntrada(e.entrada) })),
         goals: (Array.isArray(m.goals) ? m.goals : []).filter(Boolean),
         checklist: (Array.isArray(m.checklist) ? m.checklist : []).map((c) => ({ id: c.id || makeId(), title: String(c.title || ""), done: Boolean(c.done) })).filter((c) => c.title),
@@ -1775,7 +1800,8 @@ function normalizeFinance(raw) {
       goals: normalizeFinanceGoals(inv.goals)
     },
     debts: normalizeDebts(raw.debts),
-    recurring: normalizeRecurring(raw.recurring)
+    recurring: normalizeRecurring(raw.recurring),
+    payees: normalizePayees(raw.payees)
   };
 }
 function defaultFinanceState() {
@@ -1800,7 +1826,8 @@ function defaultFinanceState() {
       goals: []
     },
     debts: [],
-    recurring: []
+    recurring: [],
+    payees: []
   };
   return state;
 }
@@ -1950,7 +1977,7 @@ function addNextMonth() {
     description: ""
   });
   financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === nextKey);
-  const repeated = materializeRecurring(financeState.months[financeActiveMonthIndex]);
+  const repeated = materializeRecurring(financeState.months[financeActiveMonthIndex]) + materializePayees(financeState.months[financeActiveMonthIndex]);
   saveFinance();
   renderFinance();
   showToast(monthLabelFor(nextKey) + " adicionado." + (repeated ? ` ${repeated} ${repeated === 1 ? "gasto repetido entrou" : "gastos repetidos entraram"} sozinho${repeated === 1 ? "" : "s"}.` : ""));
@@ -2068,9 +2095,9 @@ function financeActiveMonth() {
   const idx = Math.min(Math.max(0, financeActiveMonthIndex), financeState.months.length - 1);
   return financeState.months[idx] || financeState.months[0];
 }
+// Todos os meses, para consultar (nenhum fica arquivado).
 function financeArchivedMonths() {
-  const latest = latestFinanceMonthKey();
-  return financeState.months.filter((m) => m.key !== latest);
+  return financeState.months.slice();
 }
 function activeMonthTotals() {
   const m = financeActiveMonth();
@@ -2108,24 +2135,21 @@ function renderFinance() {
 
   if (financeJustEntered) {
     financeJustEntered = false;
-    financeUnlockedMonthKey = null;
-    financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === latestFinanceMonthKey());
+    const nowKey = financeMonthKeyNow();
+    financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === nowKey);
+    if (financeActiveMonthIndex < 0) financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === latestFinanceMonthKey());
     if (financeActiveMonthIndex < 0) financeActiveMonthIndex = 0;
     pullFinanceFromCloud();
   }
 
   const m = financeActiveMonth();
-  if (financeUnlockedMonthKey && financeUnlockedMonthKey !== m.key) financeUnlockedMonthKey = null;
   document.getElementById("financeMonthTitle").textContent = m.label;
   const subtitle = document.getElementById("financeMonthSubtitle");
-  const isLatest = m.key === latestFinanceMonthKey();
-  if (isLatest) {
-    subtitle.textContent = "Ritmo das suas finanças.";
-  } else if (financeUnlockedMonthKey === m.key) {
-    subtitle.innerHTML = 'Mês anterior — <strong>destravado para correção</strong>. <button type="button" class="link-btn" data-fin-lock>Travar de novo</button>';
-  } else {
-    subtitle.innerHTML = 'Mês anterior — arquivado. <button type="button" class="link-btn" data-fin-unlock>Destravar para corrigir</button>';
-  }
+  const nowKey = financeMonthKeyNow();
+  subtitle.textContent = m.key === nowKey ? "Mês atual · ritmo das suas finanças."
+    : m.key < nowKey ? "Mês anterior · dá para consultar e editar normalmente."
+    : "Mês seguinte · planejamento.";
+  renderFinanceTabs();
 
   renderMonthChips();
   renderFinanceSummary();
@@ -3473,6 +3497,252 @@ function initBibScreen() {
   });
 }
 initBibScreen();
+// ---- Finanças · Contas e prestadores ----
+// Aba fixa, fora dos meses: as contas fixas (luz, internet, condomínio…) ficam
+// cadastradas uma vez, com valor, vencimento e como pagar, e entram sozinhas em
+// cada mês novo (ou num toque no mês aberto). Como viram gastos fixos com
+// vencimento, os avisos de "vence amanhã/hoje" já saem pelos lembretes.
+// Os prestadores (diarista, eletricista, manicure…) guardam telefone e PIX,
+// com atalhos para copiar o PIX, chamar no WhatsApp e lançar um pagamento.
+// Também fica aqui o "gasto rápido": valor, descrição e categoria num toque.
+let financeTab = "month";
+
+function normalizePayees(raw) {
+  const str = (v, max) => String(v == null ? "" : v).slice(0, max).trim();
+  return (Array.isArray(raw) ? raw : []).map((p) => ({
+    id: str(p && p.id, 80) || makeId(),
+    kind: p && p.kind === "prestador" ? "prestador" : "conta",
+    name: str(p && p.name, 120),
+    service: str(p && p.service, 120),
+    value: Math.max(0, Math.round((Number(p && p.value) || 0) * 100) / 100),
+    dueDay: normalizeDueDay(p && p.dueDay),
+    category: FINANCE_CATEGORIES.includes(p && p.category) ? p.category : "",
+    pay: str(p && p.pay, 200),
+    pix: str(p && p.pix, 200),
+    phone: str(p && p.phone, 40),
+    notes: str(p && p.notes, 600),
+    // Conta pausada não entra nos meses novos.
+    active: p && p.active === false ? false : true
+  })).filter((p) => p.name);
+}
+function financePayees(kind) {
+  if (!Array.isArray(financeState.payees)) financeState.payees = [];
+  return financeState.payees.filter((p) => !kind || p.kind === kind)
+    .sort((a, b) => (a.dueDay || 99) - (b.dueDay || 99) || a.name.localeCompare(b.name));
+}
+// A conta já está no mês? (pelo vínculo ou, para gastos antigos, pelo nome)
+function payeeEntryIn(month, payee) {
+  return month.fixed.find((e) => e.payeeId === payee.id)
+    || month.fixed.find((e) => !e.payeeId && normalizeSearchText(e.name) === normalizeSearchText(payee.name)) || null;
+}
+function payeeToMonth(month, payee) {
+  if (!month || payeeEntryIn(month, payee)) return null;
+  const entry = { id: makeId(), name: payee.name, value: payee.value, paid: false, dueDay: payee.dueDay, seriesId: "", entrada: 0, payeeId: payee.id };
+  month.fixed.push(entry);
+  return entry;
+}
+// Mês novo: entram as contas ativas que ainda não estão nele.
+function materializePayees(month) {
+  if (!month) return 0;
+  return financePayees("conta").filter((p) => p.active !== false).reduce((n, p) => n + (payeeToMonth(month, p) ? 1 : 0), 0);
+}
+function payeeWhatsApp(phone) {
+  let digits = String(phone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length <= 11) digits = "55" + digits;
+  return "https://wa.me/" + digits;
+}
+// Gasto rápido: entra nos variáveis do mês aberto (na entrada de agora).
+function financeQuickExpense({ name, value, category }) {
+  const m = financeActiveMonth();
+  const amount = Math.round((Number(value) || 0) * 100) / 100;
+  if (!m || !(amount > 0)) return null;
+  const entry = { id: makeId(), name: String(name || category || "Gasto").trim(), value: amount, paid: true, category: FINANCE_CATEGORIES.includes(category) ? category : "", seriesId: "" };
+  if (financeSplitOn()) entry.entrada = financeSplitTotals(m).active === 2 ? 2 : 1;
+  m.variable.push(entry);
+  saveFinance();
+  return entry;
+}
+
+// ---- Tela ----
+function renderFinanceTabs() {
+  const section = $("#financeSection");
+  if (!section) return;
+  section.classList.toggle("show-payees", financeTab === "payees");
+  $$("#finTabs [data-fin-tab]").forEach((b) => {
+    b.classList.toggle("active", b.dataset.finTab === financeTab);
+    b.setAttribute("aria-selected", String(b.dataset.finTab === financeTab));
+  });
+  $("#finPayees")?.classList.toggle("hidden", financeTab !== "payees");
+  ensureQuickExpense();
+  if (financeTab === "payees") renderPayees();
+}
+function ensureQuickExpense() {
+  if ($("#finQuick")) return;
+  const anchor = $(".finance-summary");
+  if (!anchor) return;
+  anchor.insertAdjacentHTML("beforebegin", `
+    <form class="fin-quick" id="finQuick" autocomplete="off">
+      <span class="fin-label">Gasto rápido</span>
+      <input name="value" inputmode="decimal" placeholder="R$ 0,00" aria-label="Valor" required />
+      <input name="name" maxlength="80" placeholder="O que foi? (opcional)" aria-label="Descrição" />
+      <div class="fin-quick-cats" role="radiogroup" aria-label="Categoria">${FINANCE_CATEGORIES.map((c, i) =>
+        `<label><input type="radio" name="category" value="${escapeHtml(c)}" ${i === 0 ? "checked" : ""}/><span>${escapeHtml(c)}</span></label>`).join("")}</div>
+      <button type="submit" class="primary-button">Lançar</button>
+    </form>`);
+  $("#finQuick").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const f = event.target;
+    const entry = financeQuickExpense({ name: f.elements.name.value, value: parseMoney(f.elements.value.value), category: f.elements.category.value });
+    if (!entry) { showToast("Informe o valor do gasto."); return; }
+    f.elements.value.value = "";
+    f.elements.name.value = "";
+    renderFinance();
+    showToast(`${formatMoney(entry.value)} em ${entry.category || "variáveis"} lançado em ${financeActiveMonth().label}.`);
+  });
+}
+function payeeCardHtml(p, month) {
+  const inMonth = p.kind === "conta" && month ? payeeEntryIn(month, p) : null;
+  const wa = payeeWhatsApp(p.phone);
+  const meta = p.kind === "conta"
+    ? [p.value ? formatMoney(p.value) : "", p.dueDay ? "vence dia " + p.dueDay : "", p.category, p.pay].filter(Boolean)
+    : [p.service, p.phone].filter(Boolean);
+  return `
+    <li class="payee${p.active !== false ? "" : " paused"}" data-payee="${escapeHtml(p.id)}">
+      <div class="payee-main">
+        <b>${escapeHtml(p.name)}</b>
+        ${meta.length ? `<small>${meta.map(escapeHtml).join(" · ")}</small>` : ""}
+        ${p.pix ? `<small class="payee-pix">PIX: ${escapeHtml(p.pix)}</small>` : ""}
+        ${p.notes ? `<small class="payee-notes">${escapeHtml(p.notes)}</small>` : ""}
+      </div>
+      <div class="payee-actions">
+        ${p.kind === "conta" ? (inMonth
+          ? `<span class="payee-in">${inMonth.paid ? "✓ paga" : "no mês"}</span>`
+          : `<button type="button" class="rt-mini" data-payee-add="${escapeHtml(p.id)}">+ No mês</button>`) : ""}
+        ${p.kind === "prestador" ? `<button type="button" class="rt-mini" data-payee-pay="${escapeHtml(p.id)}">Paguei</button>` : ""}
+        ${p.pix ? `<button type="button" class="rt-mini" data-payee-pix="${escapeHtml(p.id)}">Copiar PIX</button>` : ""}
+        ${wa ? `<a class="rt-mini" href="${escapeHtml(wa)}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ""}
+        <button type="button" class="rt-mini" data-payee-edit="${escapeHtml(p.id)}" aria-label="Editar ${escapeHtml(p.name)}">✎</button>
+      </div>
+    </li>`;
+}
+function renderPayees() {
+  const box = $("#finPayees");
+  if (!box) return;
+  const month = financeActiveMonth();
+  const contas = financePayees("conta");
+  const prest = financePayees("prestador");
+  const missing = month ? contas.filter((p) => p.active !== false && !payeeEntryIn(month, p)) : [];
+  box.innerHTML = `
+    <article class="payee-card">
+      <header class="sheet-head"><h3>Contas fixas</h3>
+        <div class="payee-head-actions">
+          ${missing.length ? `<button type="button" class="add-row-btn" data-payee-addall>Pôr ${missing.length} em ${escapeHtml(month.label)}</button>` : ""}
+          <button type="button" class="add-row-btn" data-payee-new="conta">+ Conta</button>
+        </div></header>
+      <p class="budget-hint">Cadastre uma vez: cada mês novo já começa com elas, e os avisos de vencimento saem sozinhos.</p>
+      ${contas.length ? `<ul class="payee-list">${contas.map((p) => payeeCardHtml(p, month)).join("")}</ul>` : `<p class="archive-empty">Nenhuma conta cadastrada.</p>`}
+    </article>
+    <article class="payee-card">
+      <header class="sheet-head"><h3>Prestadores de serviço</h3><button type="button" class="add-row-btn" data-payee-new="prestador">+ Prestador</button></header>
+      ${prest.length ? `<ul class="payee-list">${prest.map((p) => payeeCardHtml(p, month)).join("")}</ul>` : `<p class="archive-empty">Nenhum prestador cadastrado.</p>`}
+    </article>`;
+}
+function openPayeeDialog(payee, kind) {
+  const p = payee || { kind, name: "", service: "", value: 0, dueDay: 0, category: "", pay: "", pix: "", phone: "", notes: "", active: true };
+  const isConta = p.kind === "conta";
+  const body = `
+    ${appField("Nome", `<input name="name" maxlength="120" required value="${escapeHtml(p.name)}" placeholder="${isConta ? "Ex.: Conta de luz" : "Ex.: Maria (diarista)"}">`)}
+    ${isConta ? `
+      <div class="an-grid2">
+        ${appField("Valor (R$)", `<input name="value" inputmode="decimal" value="${p.value ? escapeHtml(moneyInputDisplay(p.value)) : ""}" placeholder="0,00">`, "Se muda todo mês, ponha uma média")}
+        ${appField("Vence dia", `<input name="dueDay" type="number" min="1" max="31" value="${p.dueDay || ""}">`)}
+      </div>
+      ${appField("Categoria", `<select name="category"><option value="">—</option>${appOptions(FINANCE_CATEGORIES.map((c) => [c, c]), p.category)}</select>`)}
+      ${appField("Como pagar", `<input name="pay" maxlength="200" value="${escapeHtml(p.pay)}" placeholder="Débito automático, boleto no app do banco…">`)}`
+    : appField("Serviço", `<input name="service" maxlength="120" value="${escapeHtml(p.service)}" placeholder="Ex.: faxina às quintas">`)}
+    <div class="an-grid2">
+      ${appField("Chave PIX", `<input name="pix" maxlength="200" value="${escapeHtml(p.pix)}">`)}
+      ${appField("Telefone / WhatsApp", `<input name="phone" maxlength="40" inputmode="tel" value="${escapeHtml(p.phone)}">`)}
+    </div>
+    ${appField("Anotações", `<textarea name="notes" rows="2" maxlength="600">${escapeHtml(p.notes)}</textarea>`)}
+    ${isConta ? `<label class="bib-check"><input type="checkbox" name="active" ${p.active !== false ? "checked" : ""}/> Entra sozinha nos meses novos</label>` : ""}`;
+  const extra = payee ? `<button type="button" class="delete-button" data-payee-delete="${escapeHtml(payee.id)}">Excluir</button>` : "";
+  appOpenDialog(payee ? "Editar " + (isConta ? "conta" : "prestador") : isConta ? "Nova conta fixa" : "Novo prestador", body, (form) => {
+    const data = {
+      kind: p.kind, name: appVal(form, "name"), service: appVal(form, "service"), value: parseMoney(appVal(form, "value")),
+      dueDay: Number(appVal(form, "dueDay")) || 0, category: appVal(form, "category"), pay: appVal(form, "pay"),
+      pix: appVal(form, "pix"), phone: appVal(form, "phone"), notes: appVal(form, "notes"),
+      active: form.elements.active ? form.elements.active.checked : true
+    };
+    if (!String(data.name).trim()) return false;
+    if (!Array.isArray(financeState.payees)) financeState.payees = [];
+    const current = payee && financeState.payees.find((x) => x.id === payee.id);
+    if (current) Object.assign(current, data);
+    else financeState.payees.push({ id: makeId(), ...data });
+    financeState.payees = normalizePayees(financeState.payees);
+    saveFinance();
+    renderFinance();
+    return true;
+  }, { extra });
+}
+function openPayeePayDialog(payee) {
+  appOpenDialog("Paguei: " + payee.name, `
+    ${appField("Valor (R$)", `<input name="value" inputmode="decimal" required placeholder="0,00">`)}
+    ${appField("Categoria", `<select name="category">${appOptions(FINANCE_CATEGORIES.map((c) => [c, c]), "Casa")}</select>`)}
+    <p class="an-hint">Entra nos gastos variáveis de ${escapeHtml(financeActiveMonth().label)}.</p>`, (form) => {
+    const entry = financeQuickExpense({ name: payee.name + (payee.service ? " · " + payee.service : ""), value: parseMoney(appVal(form, "value")), category: appVal(form, "category") });
+    if (!entry) { showToast("Informe o valor."); return false; }
+    renderFinance();
+    showToast(`${formatMoney(entry.value)} lançado para ${payee.name}.`);
+    return true;
+  }, { submit: "Lançar" });
+}
+function initPayees() {
+  $("#finTabs")?.addEventListener("click", (event) => {
+    const b = event.target.closest("[data-fin-tab]");
+    if (!b) return;
+    financeTab = b.dataset.finTab;
+    renderFinanceTabs();
+  });
+  $("#finPayees")?.addEventListener("click", (event) => {
+    const b = event.target.closest("button");
+    if (!b) return;
+    const d = b.dataset;
+    const find = (id) => financePayees().find((p) => p.id === id);
+    if (d.payeeNew) return openPayeeDialog(null, d.payeeNew);
+    if (d.payeeEdit) { const p = find(d.payeeEdit); if (p) openPayeeDialog(p); return; }
+    if (d.payeePay) { const p = find(d.payeePay); if (p) openPayeePayDialog(p); return; }
+    if (d.payeeAdd) {
+      const p = find(d.payeeAdd);
+      if (p && payeeToMonth(financeActiveMonth(), p)) { saveFinance(); renderFinance(); showToast(`"${p.name}" entrou em ${financeActiveMonth().label}.`); }
+      return;
+    }
+    if (d.payeeAddall !== undefined) {
+      const n = materializePayees(financeActiveMonth());
+      if (n) { saveFinance(); renderFinance(); showToast(`${n} ${n === 1 ? "conta entrou" : "contas entraram"} em ${financeActiveMonth().label}.`); }
+      return;
+    }
+    if (d.payeePix) {
+      const p = find(d.payeePix);
+      if (!p) return;
+      const done = () => showToast("PIX copiado: " + p.pix);
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(p.pix).then(done, () => prompt("Copie a chave PIX:", p.pix));
+      else prompt("Copie a chave PIX:", p.pix);
+    }
+  });
+  // Excluir fica na janela (genérica) de edição.
+  $("#anpdDialog")?.addEventListener("click", (event) => {
+    const del = event.target.closest("[data-payee-delete]");
+    if (!del) return;
+    const p = financePayees().find((x) => x.id === del.dataset.payeeDelete);
+    if (!p || !confirm(`Excluir "${p.name}"? Os gastos já lançados nos meses continuam.`)) return;
+    financeState.payees = financeState.payees.filter((x) => x.id !== p.id);
+    saveFinance();
+    appCloseDialog();
+    renderFinance();
+  });
+}
 // ---- Finanças · Investimentos & Metas ----
 // Investimentos (reserva de emergência, desafio e os criados) ficam fora dos
 // meses, como as dívidas: cada um guarda quanto já tem, a meta, quanto pretende
@@ -4239,6 +4509,7 @@ function ensureSplitCards() {
     <div class="fin-period p${n}" data-period="${n}">
       <div class="fin-period-top"><span class="fin-label" data-f="title"></span><span class="fin-period-pill" data-f="pill"></span></div>
       <input type="text" class="fin-money-input" id="finIncome${n}Input" inputmode="decimal" placeholder="0,00" aria-label="Valor da ${financePotName(n).toLowerCase()}" />
+      ${n === 1 ? `<label class="fin-income-date">A receita entrou em <input type="date" id="finIncomeDateInput" /></label>` : ""}
       <div class="fin-period-lines">
         <div><span data-f="fixedLabel"></span><span data-f="fixed"></span></div>
         <div class="fin-period-sub" data-f="fixedNote"></div>
@@ -4261,6 +4532,20 @@ function ensureSplitCards() {
       renderFinanceSummary();
     });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
+  });
+  // O mês financeiro começa no dia em que a receita entra: vazio = 5º dia útil.
+  document.getElementById("finIncomeDateInput")?.addEventListener("change", (event) => {
+    const m = financeActiveMonth();
+    const value = event.target.value;
+    if (value && !financeIncomeDateValid(m.key, value)) {
+      showToast("Essa data fica longe do mês. Use um dia entre o fim do mês anterior e o dia 25.");
+      event.target.value = m.incomeDate || "";
+      return;
+    }
+    if (value) m.incomeDate = value; else delete m.incomeDate;
+    saveFinance();
+    renderFinance();
+    showToast(value ? `${m.label} começa em ${financeShortDate(financeMonthStart(m.key))}.` : `${m.label} volta a começar no 5º dia útil.`);
   });
   return wrap;
 }
@@ -4285,6 +4570,11 @@ function renderFinanceSplit(m) {
     const end = n === 1 ? b.end1 : b.end2;
     card.classList.toggle("now", t.active === n);
     f("title").textContent = extra ? "Renda extra" : `${n}ª entrada · ${financeWeekdayDate(start)}`;
+    if (n === 1) {
+      const dateInput = document.getElementById("finIncomeDateInput");
+      if (dateInput && document.activeElement !== dateInput) dateInput.value = m.incomeDate || toIsoDate(start);
+      dateInput?.classList.toggle("is-default", !m.incomeDate);
+    }
     const pill = f("pill");
     const until = financeDayDiff(new Date(), start);
     pill.textContent = extra ? "" : t.active === n ? "Agora" : t.active === 2 && n === 1 ? "Encerrado" : t.active === 1 && n === 2 ? (until === 1 ? "amanhã" : `em ${until} dias`) : "";
@@ -5323,18 +5613,6 @@ function submitDebtPay(event) {
 }
 
 function initDebts() {
-  $("#financeMonthSubtitle")?.addEventListener("click", (event) => {
-    const btn = event.target.closest("button");
-    if (!btn) return;
-    const m = financeActiveMonth();
-    if (btn.dataset.finUnlock !== undefined) {
-      if (!confirm(`Destravar ${m.label} para corrigir lançamentos? Ele volta a travar quando você trocar de mês ou sair de Finanças.`)) return;
-      financeUnlockedMonthKey = m.key;
-    } else if (btn.dataset.finLock !== undefined) {
-      financeUnlockedMonthKey = null;
-    } else return;
-    renderFinance();
-  });
   $("#debtsCard")?.addEventListener("click", (event) => {
     const btn = event.target.closest("button");
     if (!btn) return;
@@ -5364,7 +5642,7 @@ function renderArchive() {
   const list = document.getElementById("archiveList");
   list.innerHTML = "";
   if (!archived.length) {
-    list.innerHTML = "<p class='archive-empty'>Ainda não há meses arquivados. Eles aparecem aqui quando você iniciar um novo mês.</p>";
+    list.innerHTML = "<p class='archive-empty'>Nenhum mês ainda.</p>";
     return;
   }
   const sorted = [...archived].sort((a, b) => b.key.localeCompare(a.key));
@@ -5376,8 +5654,9 @@ function renderArchive() {
     const main = document.createElement("button");
     main.type = "button";
     main.className = "archive-main";
+    if (m.key === financeActiveMonth().key) item.classList.add("is-open");
     main.innerHTML =
-      "<span class='archive-month'>" + escapeHtml(m.label) + "</span>" +
+      "<span class='archive-month'>" + escapeHtml(m.label) + (m.key === financeMonthKeyNow() ? " · atual" : "") + "</span>" +
       "<span class='archive-nums'>Fixos " + formatMoney(fixed) + " · Variáveis " + formatMoney(variable) + "</span>" +
       "<span class='archive-total'>" + formatMoney(fixed + variable) + "</span>";
     main.addEventListener("click", () => {
@@ -9622,6 +9901,7 @@ initTaskSlotPicker();
 initStudiesScreen();
 initListsEvents();
 initDebts();
+initPayees();
 initRepeatModal();
 initVault();
 initCloseDay();
