@@ -34,7 +34,7 @@ test("Biblioteca: importa o seed inteiro, com fontes, selo 'a verificar' e sem i
     const art = s.bibState.topics.find((t) => t.id === "pd-lgpd-02").sources[0];
     assert.equal(art.provisions, "art. 6º");
     assert.equal(art.verify, false);
-    assert.ok(s.bibState.trail.length === 8 && s.bibState.template.length === 14);
+    assert.ok(s.bibState.trail.length === 8 && s.bibState.template.length === 9);
   });
 });
 
@@ -72,20 +72,86 @@ test("Biblioteca: grava no documento 10 da nuvem, entra nos backups e na sincron
   });
 });
 
-test("Biblioteca: gerar a semana pelo modelo usa o próximo tópico não estudado e não repete", async () => {
+test("Biblioteca: gerar a semana pelo modelo usa o próximo tópico não estudado, um por dia, e não repete", async () => {
   await withApp((app, s) => {
     s.bibImportText(SEED);
+    assert.ok(!s.bibState.disciplines.some((d) => ["Inglês", "Programação"].includes(d.name)), "o seed não tem mais Inglês nem Programação");
     const n = s.bibGenerateWeek("2026-11-23");
-    assert.equal(n, 14);
+    assert.equal(n, 8, "um bloco de tópico novo por dia, mais as questões de sábado e a revisão de domingo");
     assert.equal(s.bibGenerateWeek("2026-11-23"), 0, "não repete");
     const pd = s.bibState.blocks.filter((b) => b.disciplineId === "pd" && b.tplId && b.type === "teoria");
     assert.equal(pd.length, 2);
     // segue a trilha da semana 1 e não repete tópico entre os dois blocos
     assert.deepEqual(Array.from(pd, (b) => b.topicId), ["pd-lgpd-01", "pd-lgpd-02"]);
-    const en = s.bibState.blocks.filter((b) => b.disciplineId === "en");
-    assert.equal(en.length, 3);
-    assert.ok(en.every((b) => b.topicId === "" && b.status === "pendente"));
+    // Sexta tem dois blocos de tópico novo no modelo (Português e Constitucional): entra um, e na semana seguinte o outro.
+    const friday = (iso) => s.bibState.blocks.filter((b) => b.date === iso && b.topicId).map((b) => b.disciplineId);
+    const first = friday("2026-11-27");
+    assert.equal(first.length, 1);
+    s.bibGenerateWeek("2026-11-30");
+    const second = friday("2026-12-04");
+    assert.equal(second.length, 1);
+    assert.notEqual(first[0], second[0], "alterna de semana em semana");
+    const perDay = new Map();
+    s.bibState.blocks.filter((b) => b.topicId && b.type !== "revisao").forEach((b) => perDay.set(b.date, (perDay.get(b.date) || 0) + 1));
+    assert.ok([...perDay.values()].every((x) => x === 1), "nunca dois tópicos novos no mesmo dia");
     assert.equal(s.bibWeekStart("2026-11-29"), "2026-11-23", "domingo pertence à semana que começou na segunda");
+  });
+});
+
+test("Biblioteca: abaixo de 80% o tópico volta em reforços (até 3), entra no ciclo das mais fracas e sai ao bater a meta", async () => {
+  await withApp((app, s) => {
+    s.bibImportText(SEED);
+    s.bibGenerateWeek("2026-11-23");
+    const block = s.bibState.blocks.find((b) => b.topicId === "pd-lgpd-01");
+    const log = s.bibCompleteBlock(block.id, { minutes: 60, questions: 10, correct: 6 });
+    assert.equal(log.accuracy.state, "again");
+    const topic = () => s.bibState.topics.find((x) => x.id === "pd-lgpd-01");
+    const reinforce = () => topic().reviews.filter((r) => r.id.startsWith("f"));
+    assert.deepEqual(Array.from(reinforce(), (r) => r.due), ["2026-11-26"]);
+    // Revisão de reforço ainda abaixo: outro reforço; depois de 3, para.
+    assert.equal(s.bibDoReview("pd-lgpd-01", "f1", { questions: 10, correct: 5 }).state, "again");
+    assert.equal(s.bibDoReview("pd-lgpd-01", "f2", { questions: 10, correct: 7 }).state, "again");
+    assert.equal(s.bibDoReview("pd-lgpd-01", "f3", { questions: 10, correct: 7 }).state, "max");
+    assert.equal(reinforce().length, 3);
+    // Painel: acerto por matéria e o mais fraco no ciclo da semana.
+    const m = s.bibMetrics("2026-11-23");
+    const row = m.accuracy.find((x) => x.acc.questions > 0);
+    assert.ok(row && row.acc.pct < 80);
+    assert.equal(m.weak[0].topic.id, "pd-lgpd-01");
+    s.bibGenerateWeek("2026-11-30");
+    const sunday = s.bibState.blocks.find((b) => b.date === "2026-12-06" && b.type === "revisao");
+    assert.equal(sunday.topicId, "pd-lgpd-01", "o bloco de revisões puxa o tópico mais fraco");
+    // Bateu 80%: os reforços saem e ficam só as revisões normais.
+    assert.equal(s.bibDoReview("pd-lgpd-01", "r1", { questions: 10, correct: 9 }).state, "ok");
+    assert.equal(reinforce().length, 0);
+    assert.deepEqual(Array.from(topic().reviews, (r) => r.days), [1, 7, 15, 30, 60]);
+    // Revisão sem questões só marca como feita.
+    assert.equal(s.bibDoReview("pd-lgpd-01", "r7"), null);
+    s.renderBibTab && s.setStudiesTab("bpainel");
+    assert.deepEqual(app.errors, []);
+  });
+});
+
+test("Biblioteca: Inglês e Programação saem uma vez só (arquivadas, fora do modelo e sem blocos futuros)", async () => {
+  await withApp(async (app, s) => {
+    const cloudData = s.normalizeBib({
+      disciplines: [{ id: "pd", name: "Proteção de Dados" }, { id: "en", name: "Inglês" }, { id: "prog", name: "Programação" }],
+      template: [{ id: "t1", day: "seg", disciplineId: "pd", topic: "proximo" }, { id: "t2", day: "seg", disciplineId: "en", topic: "livre" }],
+      blocks: [{ id: "b1", date: "2026-11-20", disciplineId: "en", status: "feito" }, { id: "b2", date: "2026-11-25", disciplineId: "prog" }, { id: "b3", date: "2026-11-25", disciplineId: "pd" }],
+      logs: [{ id: "l1", date: "2026-11-20", disciplineId: "en", minutes: 30 }]
+    });
+    s.applyBibRemote(cloudData);
+    await wait(20);
+    const b = s.bibState;
+    assert.deepEqual(b.disciplines.filter((d) => d.archived).map((d) => d.id).sort(), ["en", "prog"]);
+    assert.deepEqual(b.template.map((t) => t.id), ["t1"]);
+    assert.deepEqual(b.blocks.map((x) => x.id).sort(), ["b1", "b3"], "fica o histórico; sai o bloco futuro");
+    assert.equal(b.logs.length, 1);
+    // Desarquivar depois não é desfeito pelo ajuste (só roda uma vez).
+    b.disciplines.find((d) => d.id === "en").archived = false;
+    s.applyBibRemote(JSON.parse(JSON.stringify(b)));
+    await wait(20);
+    assert.equal(s.bibState.disciplines.find((d) => d.id === "en").archived, false);
   });
 });
 
@@ -94,7 +160,7 @@ test("Biblioteca: concluir bloco gera registro, atualiza o tópico, agenda revis
     s.bibImportText(SEED);
     s.bibGenerateWeek("2026-11-23");
     const block = s.bibState.blocks.find((b) => b.topicId === "pd-lgpd-01");
-    const log = s.bibCompleteBlock(block.id, { minutes: 75, questions: 10, correct: 7, note: "ok" });
+    const log = s.bibCompleteBlock(block.id, { minutes: 75, questions: 10, correct: 8, note: "ok" });
     assert.equal(log.minutes, 75);
     assert.equal(s.bibState.blocks.find((b) => b.id === block.id).status, "feito");
     const t = s.bibState.topics.find((x) => x.id === "pd-lgpd-01");
@@ -104,7 +170,7 @@ test("Biblioteca: concluir bloco gera registro, atualiza o tópico, agenda revis
     // Indicadores calculados dos mesmos dados.
     const m = s.bibMetrics("2026-11-23");
     assert.equal(m.done, 1);
-    assert.equal(m.planned, 14);
+    assert.equal(m.planned, 8);
     assert.equal(m.totalMinutes, 75);
     assert.equal(m.streak, 1);
     assert.equal(s.bibMetrics("2026-11-25").dueReviews, 1);
@@ -154,6 +220,13 @@ test("Biblioteca: as telas novas desenham sem erro e o Hoje lê os mesmos blocos
     assert.ok(/Blocos de hoje/.test(text) && /O que estudar hoje/.test(text));
     assert.ok(app.document.querySelector("#studiesPanelBib a[href^='https://www.planalto.gov.br']"), "link da fonte clicável");
     assert.ok(/Blocos de hoje/.test(s.bibRoutineHtml()));
-    assert.equal(app.document.querySelector("#studiesCount").textContent, "2", "contador = blocos de hoje que faltam");
+    assert.equal(app.document.querySelector("#studiesCount").textContent, "1", "contador = blocos de hoje que faltam (um tópico por dia)");
+    // No Hoje, o bloco das 19:00 entra no bloco "Fim do dia", não num quadro à parte.
+    app.document.querySelector('.nav-item[data-view="today"]').click();
+    await wait(20);
+    const fim = app.document.querySelector('.rt-block[data-block="noite"] .rt-studies');
+    assert.ok(fim && /Estudo · 19:00/.test(fim.textContent), "estudo encaixado no bloco pelo horário");
+    assert.match(app.document.querySelector(".rt-study").textContent, /já estão nos blocos do dia/);
+    assert.deepEqual(app.errors, []);
   });
 });

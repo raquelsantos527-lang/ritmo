@@ -28,4 +28,8 @@ Estudos é só a Biblioteca: disciplina › matéria › tópico › fontes, cro
 
 - Dados: documento 10 do Firestore (`users/{uid}/ritmo_state/10`), código em `src/app/02-estudos-dados-biblioteca.js` (dados), `16-biblioteca-logica.js` (regras), `16-biblioteca-tela.js` (telas) e `16-biblioteca-painel.js` (indicadores).
 - Conteúdo inicial: `seeds/seed-biblioteca-anpd.json`, importado pela tela Estudos › Biblioteca › Importar JSON (junta por `id`, sem apagar nem duplicar).
+- Regra dos 80%: o acerto vem do último registro com questões de cada tópico. Abaixo de 80%, o tópico ganha um reforço em 3 dias (no máximo 3 seguidos); depois disso, o bloco de revisões do modelo semanal puxa o tópico mais fraco. Ao bater 80%, os reforços saem.
+- Um tópico novo por dia: no dia com dois blocos de "próximo tópico" no modelo, eles se alternam de semana em semana.
+- No Hoje, os blocos de estudo com horário entram no bloco do dia em que o horário cai.
+- Inglês e Programação saíram em dez/2026 (ficam arquivadas, com o histórico).
 - O sistema anterior (assuntos com etapas, cronograma de 3 h, preparação ANPD, Provas e Caderno) saiu em dez/2026. Os documentos 4 (Estudos antigos) e 6 (Jurisprudência e provas) continuam na nuvem, intactos, e seguem em "Baixar meus dados" e nos backups diários como arquivados, como Saúde (3) e Treinos (8). Para ver o código antigo, volte o git para a v153.

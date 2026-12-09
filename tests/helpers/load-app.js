@@ -28,7 +28,7 @@ const EXPOSE = `
   investmentsSummary, renderInvestments, openInvestContribModal, currentMonthKey, addMonthsToKey, mergeValue, itemIdentity, stableStringify,
   loadSyncBase, pendingDocs, get studiesTab() { return studiesTab; }, setStudiesTab, get calSelectedDate() { return calSelectedDate; },
   set calSelectedDate(v) { calSelectedDate = v; }, SYNCED_DOC_IDS, BACKUP_SECTIONS, get bibState() { return bibState; }, saveBib, bibImportText, bibFromSeed,
-  bibGenerateWeek, bibCompleteBlock, bibReopenBlock, bibMetrics, bibSearch, bibNextTopic, bibDeleteTopic, bibUndo, bibSaveBlock, bibSaveLog,
+  applyBibRemote, bibGenerateWeek, bibCompleteBlock, bibReopenBlock, bibMetrics, bibSearch, bibNextTopic, bibDeleteTopic, bibUndo, bibSaveBlock, bibSaveLog,
   bibDeleteLog, bibDoReview, bibMergeIn, normalizeBib, BIB_ROW_ID, bibRoutineHtml, bibWeekStart, renderBibTab, STATE_ROW_ID, FINANCE_ROW_ID,
   addDaysIso, normalizeSearchText, routineBlocksFor, resolveTaskSlot, reorderTaskInList, reorderRoutineTask, planTaskTo,
   placeInWeekPlan, suggestTaskSlot, openTaskModal, normalizeTask, today, toIsoDate, renderWeather

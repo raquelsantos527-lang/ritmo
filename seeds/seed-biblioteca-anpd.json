@@ -1296,148 +1296,6 @@
           ]
         }
       ]
-    },
-    {
-      "id": "en",
-      "nome": "Inglês",
-      "cor": "#0891B2",
-      "peso": "pessoal",
-      "concurso": "",
-      "observacao": "Curso pessoal (nível básico; foco em conversação, leitura técnica, inglês jurídico e provas). Matéria do dia alterável.",
-      "materias": [
-        {
-          "id": "en-curso",
-          "nome": "Curso de inglês",
-          "topicos": [
-            {
-              "id": "en-01",
-              "ordem": 1,
-              "nome": "Gramática (tema da aula com o Claude)",
-              "sessoes_estimadas": 0,
-              "foco_cebraspe": "",
-              "fontes": [
-                {
-                  "tipo": "estudo_com_claude",
-                  "nome": "Aula + exercícios com o Claude",
-                  "dispositivos": "",
-                  "url": "",
-                  "status": "verificado",
-                  "obs": "Trocar o tema a cada bloco"
-                }
-              ]
-            },
-            {
-              "id": "en-02",
-              "ordem": 2,
-              "nome": "Inglês jurídico: data protection vocabulary (GDPR)",
-              "sessoes_estimadas": 0,
-              "foco_cebraspe": "",
-              "fontes": [
-                {
-                  "tipo": "lei",
-                  "nome": "Regulation (EU) 2016/679 – GDPR (texto oficial em inglês)",
-                  "dispositivos": "Art. 4 (definitions), Art. 5 (principles), Art. 6 (lawfulness)",
-                  "url": "https://eur-lex.europa.eu/eli/reg/2016/679/oj",
-                  "status": "verificado",
-                  "obs": "Comparar com os arts. 5º, 6º e 7º da LGPD; une inglês e ANPD"
-                }
-              ]
-            },
-            {
-              "id": "en-03",
-              "ordem": 3,
-              "nome": "Listening com conteúdo autêntico",
-              "sessoes_estimadas": 0,
-              "foco_cebraspe": "",
-              "fontes": [
-                {
-                  "tipo": "site",
-                  "nome": "BBC Learning English",
-                  "dispositivos": "",
-                  "url": "https://www.bbc.co.uk/learningenglish",
-                  "status": "verificado",
-                  "obs": "Preferir reportagens e séries curtas"
-                }
-              ]
-            },
-            {
-              "id": "en-04",
-              "ordem": 4,
-              "nome": "Leitura técnica",
-              "sessoes_estimadas": 0,
-              "foco_cebraspe": "",
-              "fontes": [
-                {
-                  "tipo": "estudo_com_claude",
-                  "nome": "Texto técnico + vocabulário com o Claude",
-                  "dispositivos": "",
-                  "url": "",
-                  "status": "verificado",
-                  "obs": ""
-                }
-              ]
-            },
-            {
-              "id": "en-05",
-              "ordem": 5,
-              "nome": "Conversação",
-              "sessoes_estimadas": 0,
-              "foco_cebraspe": "",
-              "fontes": [
-                {
-                  "tipo": "estudo_com_claude",
-                  "nome": "Conversa guiada com o Claude",
-                  "dispositivos": "",
-                  "url": "",
-                  "status": "verificado",
-                  "obs": ""
-                }
-              ]
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "prog",
-      "nome": "Programação",
-      "cor": "#4B5563",
-      "peso": "pessoal",
-      "concurso": "",
-      "observacao": "Curso pessoal (iniciante; Python primeiro, depois JavaScript).",
-      "materias": [
-        {
-          "id": "prog-python",
-          "nome": "Python",
-          "topicos": [
-            {
-              "id": "prog-01",
-              "ordem": 1,
-              "nome": "Tutorial oficial do Python (seguir em ordem)",
-              "sessoes_estimadas": 0,
-              "foco_cebraspe": "",
-              "fontes": [
-                {
-                  "tipo": "curso",
-                  "nome": "Tutorial oficial do Python (pt-BR)",
-                  "dispositivos": "seção do dia",
-                  "url": "https://docs.python.org/pt-br/3/tutorial/",
-                  "status": "verificado",
-                  "obs": ""
-                },
-                {
-                  "tipo": "estudo_com_claude",
-                  "nome": "Aula + exercícios com o Claude",
-                  "dispositivos": "",
-                  "url": "",
-                  "status": "verificado",
-                  "obs": ""
-                }
-              ]
-            }
-          ]
-        }
-      ]
     }
   ],
   "trilha": {
@@ -1551,7 +1409,7 @@
     ]
   },
   "modelo_semanal": {
-    "descricao": "Template inicial dos blocos semanais. Horários são sugestão; tudo editável. Blocos ANPD puxam o próximo tópico pendente da trilha.",
+    "descricao": "Template inicial dos blocos semanais: um tópico novo por dia (no dia com dois blocos de próximo tópico, eles se alternam de semana em semana). Horários são sugestão; tudo editável. Blocos ANPD puxam o próximo tópico pendente da trilha; o bloco de revisões puxa o tópico mais fraco (abaixo de 80% de acerto).",
     "blocos": [
       {
         "dia": "seg",
@@ -1562,28 +1420,12 @@
         "topico": "proximo_da_trilha"
       },
       {
-        "dia": "seg",
-        "inicio": "20:45",
-        "duracao_min": 60,
-        "disciplina": "en",
-        "tipo": "aula",
-        "topico": "livre"
-      },
-      {
         "dia": "ter",
         "inicio": "19:00",
         "duracao_min": 60,
         "disciplina": "reg",
         "tipo": "teoria",
         "topico": "proximo_da_trilha"
-      },
-      {
-        "dia": "ter",
-        "inicio": "20:15",
-        "duracao_min": 60,
-        "disciplina": "prog",
-        "tipo": "aula",
-        "topico": "livre"
       },
       {
         "dia": "qua",
@@ -1594,28 +1436,12 @@
         "topico": "proximo_da_trilha"
       },
       {
-        "dia": "qua",
-        "inicio": "20:45",
-        "duracao_min": 60,
-        "disciplina": "en",
-        "tipo": "aula",
-        "topico": "livre"
-      },
-      {
         "dia": "qui",
         "inicio": "19:00",
         "duracao_min": 60,
         "disciplina": "adm",
         "tipo": "teoria",
         "topico": "proximo_da_trilha"
-      },
-      {
-        "dia": "qui",
-        "inicio": "20:15",
-        "duracao_min": 60,
-        "disciplina": "prog",
-        "tipo": "aula",
-        "topico": "livre"
       },
       {
         "dia": "sex",
@@ -1650,14 +1476,6 @@
         "topico": "proximo_da_trilha"
       },
       {
-        "dia": "sab",
-        "inicio": "15:00",
-        "duracao_min": 60,
-        "disciplina": "en",
-        "tipo": "aula",
-        "topico": "livre"
-      },
-      {
         "dia": "dom",
         "inicio": "10:00",
         "duracao_min": 60,
@@ -1667,9 +1485,7 @@
       }
     ],
     "totais_semanais_horas": {
-      "ANPD": 11,
-      "Inglês": 3,
-      "Programação": 2
+      "ANPD": 11
     }
   },
   "regras_de_revisao": {

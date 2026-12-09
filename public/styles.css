@@ -1989,3 +1989,10 @@ body.studies-body .topbar .eyebrow { color: #ad7229; }
 .ls-link { border: 0; background: none; color: var(--purple-dark); font: 600 13px "Work Sans", sans-serif; cursor: pointer; text-decoration: underline; }
 .ls-remind { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 @media (max-width: 560px) { .ls-tools .rt-mini[data-ls-edit] { padding: 3px 8px; } .ls-row { flex-wrap: wrap; } .ls-tools { margin-left: 28px; } }
+
+/* Estudo encaixado nos blocos do Hoje (dez/2026) */
+.rt-studies { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
+.rt-studies .bib-rt { background: color-mix(in srgb, #0f8f86 8%, #fff); border: 1px solid color-mix(in srgb, #0f8f86 25%, var(--line)); border-radius: 12px; padding: 6px 10px; }
+.bib-rt-tag { font: 700 11px "Work Sans", sans-serif; color: var(--bib, #0f8f86); text-transform: uppercase; letter-spacing: .03em; }
+.bib-weak-tag { font-style: normal; font-size: 11px; font-weight: 700; color: #c2410c; margin-left: 4px; }
+.bib-bars li.bib-weak span:first-child { color: #9a3412; }

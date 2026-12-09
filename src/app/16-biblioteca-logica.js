@@ -277,19 +277,47 @@ function bibPostponeBlock(id, date) {
 }
 // Cria os blocos de uma semana (segunda a domingo) a partir do modelo semanal.
 // Não repete blocos já gerados. Devolve quantos criou.
+//
+// Um tópico novo por dia: se o modelo tem mais de um bloco "próximo tópico" no
+// mesmo dia, entra só um, alternando de semana em semana (assim nenhuma
+// disciplina fica para trás). O bloco de revisões puxa o tópico mais fraco
+// (abaixo de 80% de acerto) que ainda não está em outro bloco.
 function bibGenerateWeek(weekStartIso) {
   const start = bibWeekStart(weekStartIso);
   const used = [];
   let n = 0;
+  const weekNumber = Math.floor(dateOfIsoSafe(start).getTime() / (7 * 86400000));
+  const active = new Set(bibActiveDisciplines().map((d) => d.id));
+  const nextByDay = new Map();
   bibState.template.forEach((tpl) => {
+    if (tpl.topic !== "proximo" || (tpl.disciplineId && !active.has(tpl.disciplineId))) return;
+    nextByDay.set(tpl.day, (nextByDay.get(tpl.day) || []).concat(tpl.id));
+  });
+  const weakDone = new Set(bibState.blocks.filter((b) => b.status !== "feito" && b.topicId).map((b) => b.topicId));
+  bibState.template.forEach((tpl) => {
+    if (tpl.disciplineId && !active.has(tpl.disciplineId)) return;
     const date = addDaysIso(start, BIB_WEEKDAYS.indexOf(tpl.day) === 0 ? 6 : BIB_WEEKDAYS.indexOf(tpl.day) - 1);
     if (bibState.blocks.some((b) => b.tplId === tpl.id && b.date === date)) return;
+    if (tpl.topic === "proximo") {
+      const sameDay = nextByDay.get(tpl.day) || [];
+      if (sameDay.length > 1 && sameDay[weekNumber % sameDay.length] !== tpl.id) return;
+    }
     const block = { id: makeId(), date, time: tpl.time, duration: tpl.duration, disciplineId: tpl.disciplineId, type: tpl.type, status: "pendente", topicId: "", freeText: "", note: "", tplId: tpl.id };
     if (tpl.topic === "proximo") {
       const t = bibNextTopic(tpl.disciplineId, used);
       if (t) { block.topicId = t.id; used.push(t.id); }
     } else if (tpl.topic === "semana") block.freeText = "Questões dos tópicos da semana";
-    else if (tpl.topic === "revisoes") block.freeText = "Revisões pendentes";
+    else if (tpl.topic === "revisoes") {
+      const weak = bibWeakTopics().find((w) => !used.includes(w.topic.id) && !weakDone.has(w.topic.id));
+      if (weak) {
+        const disc = bibDisciplineOfTopic(weak.topic);
+        block.topicId = weak.topic.id;
+        block.disciplineId = disc ? disc.id : block.disciplineId;
+        block.type = "revisao";
+        block.note = `Reforço: ${weak.acc.pct}% de acerto na última vez (meta ${BIB_TARGET_PCT}%).`;
+        used.push(weak.topic.id);
+      } else block.freeText = "Revisões pendentes";
+    }
     bibState.blocks.push(block);
     n++;
   });
@@ -326,6 +354,7 @@ function bibCompleteBlock(blockId, opts) {
     else if (t.status === "nao_iniciado") t.status = "em_estudo";
     if (t.status === "revisado" || t.status === "dominado") t.lastReview = log.date;
     if (b.type !== "revisao") bibScheduleReviews(t, log.date);
+    if (log.questions > 0) log.accuracy = bibApplyAccuracy(t);
   }
   bibCommit();
   return log;
@@ -344,6 +373,8 @@ function bibSaveLog(data) {
   const l = data.id && bibState.logs.find((x) => x.id === data.id);
   if (l) Object.assign(l, data);
   else bibState.logs.push({ id: makeId(), createdAt: Date.now(), date: today(), ...data });
+  const t = data.topicId && bibTopic(data.topicId);
+  if (t && data.questions > 0) bibApplyAccuracy(t);
   bibCommit();
 }
 function bibDeleteLog(id) {
@@ -371,12 +402,106 @@ function bibReviewCount(test) {
 const bibReviewsDueOn = (iso) => bibReviewCount((rv) => !rv.done && rv.due === iso);
 const bibReviewsLateOn = (iso) => bibReviewCount((rv) => !rv.done && rv.due && rv.due < iso);
 const bibReviewsDoneOn = (iso) => bibReviewCount((rv) => rv.done === iso);
-function bibDoReview(topicId, reviewId) {
+// opts: { questions, correct, minutes } (opcional). Com questões, vira um
+// registro e entra na regra dos 80%.
+function bibDoReview(topicId, reviewId, opts) {
   const t = bibTopic(topicId);
   const rv = t && t.reviews.find((x) => x.id === reviewId);
-  if (!rv) return;
+  if (!rv) return null;
+  const o = opts || {};
   rv.done = today();
   t.lastReview = today();
   if (t.status === "em_estudo" || t.status === "nao_iniciado") t.status = "revisado";
+  let result = null;
+  if (o.questions > 0) {
+    const disc = bibDisciplineOfTopic(t);
+    bibState.logs.push({ id: makeId(), date: today(), blockId: "", disciplineId: disc ? disc.id : "", topicId: t.id, freeText: "",
+      minutes: o.minutes || 0, questions: o.questions, correct: Math.min(o.questions, o.correct || 0), note: "Revisão", createdAt: Date.now() });
+    result = bibApplyAccuracy(t);
+  }
   bibCommit();
+  return result;
+}
+
+// ---- Acerto das questões: meta de 80% ----
+// Abaixo de 80% o tópico ganha uma revisão de reforço em 3 dias (id "f1",
+// "f2"...). Para não repetir para sempre, no máximo 3 reforços seguidos; depois
+// disso ele entra no ciclo semanal das mais fracas (bloco de revisões do
+// modelo). Ao chegar a 80%, os reforços saem e fica só o calendário normal.
+const BIB_TARGET_PCT = 80;
+const BIB_REINFORCE_DAYS = 3;
+const BIB_REINFORCE_MAX = 3;
+const bibIsReinforce = (rv) => /^f\d+$/.test(rv.id);
+function bibPct(questions, correct) {
+  return questions > 0 ? Math.round((Math.min(correct, questions) / questions) * 100) : null;
+}
+// Último registro com questões do tópico (é ele que diz se já chegou a 80%).
+function bibTopicAccuracy(topicId) {
+  let last = null;
+  bibState.logs.forEach((l) => {
+    if (l.topicId !== topicId || !(l.questions > 0)) return;
+    if (!last || l.date > last.date || (l.date === last.date && l.createdAt >= last.createdAt)) last = l;
+  });
+  return last ? { pct: bibPct(last.questions, last.correct), questions: last.questions, correct: last.correct, date: last.date } : null;
+}
+// Acerto da matéria: soma do último registro de cada tópico dela.
+function bibMatterAccuracy(matterId) {
+  let questions = 0, correct = 0, weak = 0, topics = 0;
+  bibTopicsOf(matterId).forEach((t) => {
+    const acc = bibTopicAccuracy(t.id);
+    if (!acc) return;
+    topics++;
+    questions += acc.questions;
+    correct += acc.correct;
+    if (acc.pct < BIB_TARGET_PCT) weak++;
+  });
+  return topics ? { pct: bibPct(questions, correct), questions, correct, weak, topics } : null;
+}
+// Tópicos abaixo da meta, do mais fraco para o menos fraco.
+function bibWeakTopics() {
+  const active = new Set(bibActiveDisciplines().map((d) => d.id));
+  return bibState.topics.map((topic) => ({ topic, acc: bibTopicAccuracy(topic.id) }))
+    .filter((x) => x.acc && x.acc.pct < BIB_TARGET_PCT && active.has((bibDisciplineOfTopic(x.topic) || {}).id))
+    .sort((a, b) => a.acc.pct - b.acc.pct || a.acc.date.localeCompare(b.acc.date));
+}
+// Devolve "ok" (meta batida), "again" (reforço marcado), "pending" (já há um
+// reforço por fazer) ou "max" (chegou ao limite de reforços seguidos).
+function bibApplyAccuracy(topic) {
+  const acc = bibTopicAccuracy(topic.id);
+  if (!acc) return null;
+  const reinforce = topic.reviews.filter(bibIsReinforce);
+  if (acc.pct >= BIB_TARGET_PCT) {
+    topic.reviews = topic.reviews.filter((rv) => !bibIsReinforce(rv));
+    return { state: "ok", pct: acc.pct };
+  }
+  if (reinforce.some((rv) => !rv.done)) return { state: "pending", pct: acc.pct };
+  if (reinforce.length >= BIB_REINFORCE_MAX) return { state: "max", pct: acc.pct };
+  const n = reinforce.length + 1;
+  topic.reviews.push({ id: "f" + n, days: BIB_REINFORCE_DAYS, due: addDaysIso(today(), BIB_REINFORCE_DAYS), done: "" });
+  return { state: "again", pct: acc.pct, due: addDaysIso(today(), BIB_REINFORCE_DAYS) };
+}
+function bibAccuracyMessage(result) {
+  if (!result) return "";
+  if (result.state === "ok") return `Acerto de ${result.pct}%: meta de ${BIB_TARGET_PCT}% batida.`;
+  if (result.state === "again") return `Acerto de ${result.pct}%: abaixo de ${BIB_TARGET_PCT}%, o tópico volta em ${BIB_REINFORCE_DAYS} dias.`;
+  if (result.state === "pending") return `Acerto de ${result.pct}%: o reforço que já está marcado continua.`;
+  return `Acerto de ${result.pct}%: ele entra no ciclo das mais fracas da semana.`;
+}
+
+// ---- Ajustes únicos na biblioteca ----
+// dez/2026: Inglês e Programação saem dos estudos. As disciplinas ficam
+// arquivadas (registros e tópicos continuam), saem do modelo da semana e os
+// blocos futuros ainda não feitos delas são apagados.
+const BIB_MIGRATION_NO_EN_PROG = "2026-12-sem-ingles-programacao";
+function bibMigrate() {
+  if (bibState.migrations.includes(BIB_MIGRATION_NO_EN_PROG)) return false;
+  const gone = new Set(bibState.disciplines
+    .filter((d) => ["ingles", "programacao"].includes(normalizeSearchText(d.name).trim()))
+    .map((d) => d.id));
+  gone.forEach((id) => { const d = bibDiscipline(id); if (d) d.archived = true; });
+  bibState.template = bibState.template.filter((tpl) => !gone.has(tpl.disciplineId));
+  const now = today();
+  bibState.blocks = bibState.blocks.filter((b) => !(gone.has(b.disciplineId) && b.status !== "feito" && b.date >= now));
+  bibState.migrations.push(BIB_MIGRATION_NO_EN_PROG);
+  return true;
 }

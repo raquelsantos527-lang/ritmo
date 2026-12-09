@@ -305,7 +305,7 @@ const BIB_PALETTE = ["#2563EB", "#7C3AED", "#059669", "#BE185D", "#DC2626", "#D9
 const BIB_LIMITS = { topics: 4000, logs: 4000, blocks: 4000 };
 
 function bibEmpty() {
-  return { version: 1, concurso: null, disciplines: [], matters: [], topics: [], blocks: [], logs: [], template: [], trail: [] };
+  return { version: 1, concurso: null, disciplines: [], matters: [], topics: [], blocks: [], logs: [], template: [], trail: [], migrations: [] };
 }
 
 function normalizeBib(raw) {
@@ -426,7 +426,9 @@ function normalizeBib(raw) {
   return {
     version: 1,
     concurso: c ? { name: str(c.name, 200), organ: str(c.organ, 200), board: str(c.board, 80), style: str(c.style, 300), note: str(c.note, 1000), editalDate: iso(c.editalDate) } : null,
-    disciplines, matters, topics, blocks, logs, template, trail
+    disciplines, matters, topics, blocks, logs, template, trail,
+    // Ajustes únicos já feitos nesta biblioteca (ver bibMigrate).
+    migrations: [...new Set(list(r.migrations).map((x) => str(x, 80)).filter(Boolean))].slice(0, 50)
   };
 }
 
@@ -461,6 +463,8 @@ function applyBibRemote(data) {
   bibState = normalizeBib(data);
   try { localStorage.setItem(BIB_STORAGE_KEY, JSON.stringify(bibState)); } catch {}
   bibAfterChange();
+  // Ajustes únicos só depois de a nuvem chegar (nunca sobre dados velhos do aparelho).
+  setTimeout(() => { if (typeof bibMigrate === "function" && bibMigrate()) bibCommit(); }, 0);
 }
 function listenToBib() {
   if (!fsDb) return;
@@ -2550,19 +2554,47 @@ function bibPostponeBlock(id, date) {
 }
 // Cria os blocos de uma semana (segunda a domingo) a partir do modelo semanal.
 // Não repete blocos já gerados. Devolve quantos criou.
+//
+// Um tópico novo por dia: se o modelo tem mais de um bloco "próximo tópico" no
+// mesmo dia, entra só um, alternando de semana em semana (assim nenhuma
+// disciplina fica para trás). O bloco de revisões puxa o tópico mais fraco
+// (abaixo de 80% de acerto) que ainda não está em outro bloco.
 function bibGenerateWeek(weekStartIso) {
   const start = bibWeekStart(weekStartIso);
   const used = [];
   let n = 0;
+  const weekNumber = Math.floor(dateOfIsoSafe(start).getTime() / (7 * 86400000));
+  const active = new Set(bibActiveDisciplines().map((d) => d.id));
+  const nextByDay = new Map();
   bibState.template.forEach((tpl) => {
+    if (tpl.topic !== "proximo" || (tpl.disciplineId && !active.has(tpl.disciplineId))) return;
+    nextByDay.set(tpl.day, (nextByDay.get(tpl.day) || []).concat(tpl.id));
+  });
+  const weakDone = new Set(bibState.blocks.filter((b) => b.status !== "feito" && b.topicId).map((b) => b.topicId));
+  bibState.template.forEach((tpl) => {
+    if (tpl.disciplineId && !active.has(tpl.disciplineId)) return;
     const date = addDaysIso(start, BIB_WEEKDAYS.indexOf(tpl.day) === 0 ? 6 : BIB_WEEKDAYS.indexOf(tpl.day) - 1);
     if (bibState.blocks.some((b) => b.tplId === tpl.id && b.date === date)) return;
+    if (tpl.topic === "proximo") {
+      const sameDay = nextByDay.get(tpl.day) || [];
+      if (sameDay.length > 1 && sameDay[weekNumber % sameDay.length] !== tpl.id) return;
+    }
     const block = { id: makeId(), date, time: tpl.time, duration: tpl.duration, disciplineId: tpl.disciplineId, type: tpl.type, status: "pendente", topicId: "", freeText: "", note: "", tplId: tpl.id };
     if (tpl.topic === "proximo") {
       const t = bibNextTopic(tpl.disciplineId, used);
       if (t) { block.topicId = t.id; used.push(t.id); }
     } else if (tpl.topic === "semana") block.freeText = "Questões dos tópicos da semana";
-    else if (tpl.topic === "revisoes") block.freeText = "Revisões pendentes";
+    else if (tpl.topic === "revisoes") {
+      const weak = bibWeakTopics().find((w) => !used.includes(w.topic.id) && !weakDone.has(w.topic.id));
+      if (weak) {
+        const disc = bibDisciplineOfTopic(weak.topic);
+        block.topicId = weak.topic.id;
+        block.disciplineId = disc ? disc.id : block.disciplineId;
+        block.type = "revisao";
+        block.note = `Reforço: ${weak.acc.pct}% de acerto na última vez (meta ${BIB_TARGET_PCT}%).`;
+        used.push(weak.topic.id);
+      } else block.freeText = "Revisões pendentes";
+    }
     bibState.blocks.push(block);
     n++;
   });
@@ -2599,6 +2631,7 @@ function bibCompleteBlock(blockId, opts) {
     else if (t.status === "nao_iniciado") t.status = "em_estudo";
     if (t.status === "revisado" || t.status === "dominado") t.lastReview = log.date;
     if (b.type !== "revisao") bibScheduleReviews(t, log.date);
+    if (log.questions > 0) log.accuracy = bibApplyAccuracy(t);
   }
   bibCommit();
   return log;
@@ -2617,6 +2650,8 @@ function bibSaveLog(data) {
   const l = data.id && bibState.logs.find((x) => x.id === data.id);
   if (l) Object.assign(l, data);
   else bibState.logs.push({ id: makeId(), createdAt: Date.now(), date: today(), ...data });
+  const t = data.topicId && bibTopic(data.topicId);
+  if (t && data.questions > 0) bibApplyAccuracy(t);
   bibCommit();
 }
 function bibDeleteLog(id) {
@@ -2644,14 +2679,108 @@ function bibReviewCount(test) {
 const bibReviewsDueOn = (iso) => bibReviewCount((rv) => !rv.done && rv.due === iso);
 const bibReviewsLateOn = (iso) => bibReviewCount((rv) => !rv.done && rv.due && rv.due < iso);
 const bibReviewsDoneOn = (iso) => bibReviewCount((rv) => rv.done === iso);
-function bibDoReview(topicId, reviewId) {
+// opts: { questions, correct, minutes } (opcional). Com questões, vira um
+// registro e entra na regra dos 80%.
+function bibDoReview(topicId, reviewId, opts) {
   const t = bibTopic(topicId);
   const rv = t && t.reviews.find((x) => x.id === reviewId);
-  if (!rv) return;
+  if (!rv) return null;
+  const o = opts || {};
   rv.done = today();
   t.lastReview = today();
   if (t.status === "em_estudo" || t.status === "nao_iniciado") t.status = "revisado";
+  let result = null;
+  if (o.questions > 0) {
+    const disc = bibDisciplineOfTopic(t);
+    bibState.logs.push({ id: makeId(), date: today(), blockId: "", disciplineId: disc ? disc.id : "", topicId: t.id, freeText: "",
+      minutes: o.minutes || 0, questions: o.questions, correct: Math.min(o.questions, o.correct || 0), note: "Revisão", createdAt: Date.now() });
+    result = bibApplyAccuracy(t);
+  }
   bibCommit();
+  return result;
+}
+
+// ---- Acerto das questões: meta de 80% ----
+// Abaixo de 80% o tópico ganha uma revisão de reforço em 3 dias (id "f1",
+// "f2"...). Para não repetir para sempre, no máximo 3 reforços seguidos; depois
+// disso ele entra no ciclo semanal das mais fracas (bloco de revisões do
+// modelo). Ao chegar a 80%, os reforços saem e fica só o calendário normal.
+const BIB_TARGET_PCT = 80;
+const BIB_REINFORCE_DAYS = 3;
+const BIB_REINFORCE_MAX = 3;
+const bibIsReinforce = (rv) => /^f\d+$/.test(rv.id);
+function bibPct(questions, correct) {
+  return questions > 0 ? Math.round((Math.min(correct, questions) / questions) * 100) : null;
+}
+// Último registro com questões do tópico (é ele que diz se já chegou a 80%).
+function bibTopicAccuracy(topicId) {
+  let last = null;
+  bibState.logs.forEach((l) => {
+    if (l.topicId !== topicId || !(l.questions > 0)) return;
+    if (!last || l.date > last.date || (l.date === last.date && l.createdAt >= last.createdAt)) last = l;
+  });
+  return last ? { pct: bibPct(last.questions, last.correct), questions: last.questions, correct: last.correct, date: last.date } : null;
+}
+// Acerto da matéria: soma do último registro de cada tópico dela.
+function bibMatterAccuracy(matterId) {
+  let questions = 0, correct = 0, weak = 0, topics = 0;
+  bibTopicsOf(matterId).forEach((t) => {
+    const acc = bibTopicAccuracy(t.id);
+    if (!acc) return;
+    topics++;
+    questions += acc.questions;
+    correct += acc.correct;
+    if (acc.pct < BIB_TARGET_PCT) weak++;
+  });
+  return topics ? { pct: bibPct(questions, correct), questions, correct, weak, topics } : null;
+}
+// Tópicos abaixo da meta, do mais fraco para o menos fraco.
+function bibWeakTopics() {
+  const active = new Set(bibActiveDisciplines().map((d) => d.id));
+  return bibState.topics.map((topic) => ({ topic, acc: bibTopicAccuracy(topic.id) }))
+    .filter((x) => x.acc && x.acc.pct < BIB_TARGET_PCT && active.has((bibDisciplineOfTopic(x.topic) || {}).id))
+    .sort((a, b) => a.acc.pct - b.acc.pct || a.acc.date.localeCompare(b.acc.date));
+}
+// Devolve "ok" (meta batida), "again" (reforço marcado), "pending" (já há um
+// reforço por fazer) ou "max" (chegou ao limite de reforços seguidos).
+function bibApplyAccuracy(topic) {
+  const acc = bibTopicAccuracy(topic.id);
+  if (!acc) return null;
+  const reinforce = topic.reviews.filter(bibIsReinforce);
+  if (acc.pct >= BIB_TARGET_PCT) {
+    topic.reviews = topic.reviews.filter((rv) => !bibIsReinforce(rv));
+    return { state: "ok", pct: acc.pct };
+  }
+  if (reinforce.some((rv) => !rv.done)) return { state: "pending", pct: acc.pct };
+  if (reinforce.length >= BIB_REINFORCE_MAX) return { state: "max", pct: acc.pct };
+  const n = reinforce.length + 1;
+  topic.reviews.push({ id: "f" + n, days: BIB_REINFORCE_DAYS, due: addDaysIso(today(), BIB_REINFORCE_DAYS), done: "" });
+  return { state: "again", pct: acc.pct, due: addDaysIso(today(), BIB_REINFORCE_DAYS) };
+}
+function bibAccuracyMessage(result) {
+  if (!result) return "";
+  if (result.state === "ok") return `Acerto de ${result.pct}%: meta de ${BIB_TARGET_PCT}% batida.`;
+  if (result.state === "again") return `Acerto de ${result.pct}%: abaixo de ${BIB_TARGET_PCT}%, o tópico volta em ${BIB_REINFORCE_DAYS} dias.`;
+  if (result.state === "pending") return `Acerto de ${result.pct}%: o reforço que já está marcado continua.`;
+  return `Acerto de ${result.pct}%: ele entra no ciclo das mais fracas da semana.`;
+}
+
+// ---- Ajustes únicos na biblioteca ----
+// dez/2026: Inglês e Programação saem dos estudos. As disciplinas ficam
+// arquivadas (registros e tópicos continuam), saem do modelo da semana e os
+// blocos futuros ainda não feitos delas são apagados.
+const BIB_MIGRATION_NO_EN_PROG = "2026-12-sem-ingles-programacao";
+function bibMigrate() {
+  if (bibState.migrations.includes(BIB_MIGRATION_NO_EN_PROG)) return false;
+  const gone = new Set(bibState.disciplines
+    .filter((d) => ["ingles", "programacao"].includes(normalizeSearchText(d.name).trim()))
+    .map((d) => d.id));
+  gone.forEach((id) => { const d = bibDiscipline(id); if (d) d.archived = true; });
+  bibState.template = bibState.template.filter((tpl) => !gone.has(tpl.disciplineId));
+  const now = today();
+  bibState.blocks = bibState.blocks.filter((b) => !(gone.has(b.disciplineId) && b.status !== "feito" && b.date >= now));
+  bibState.migrations.push(BIB_MIGRATION_NO_EN_PROG);
+  return true;
 }
 // ==================== Estudos · Biblioteca · Painel e indicadores ====================
 // Tudo aqui é CALCULADO na hora a partir da biblioteca, dos blocos e dos
@@ -2695,7 +2824,10 @@ function bibMetrics(iso) {
   return {
     weekStart: ws, weekEnd: we, minutesByDisc, totalMinutes: logsWeek.reduce((n, l) => n + l.minutes, 0),
     planned: blocksWeek.length, done: blocksWeek.filter((b) => b.status === "feito").length,
-    streak, nextBlock, matters, stale, dueReviews: bibDueReviews(now).length
+    streak, nextBlock, matters, stale, dueReviews: bibDueReviews(now).length,
+    // Acerto por matéria (último registro com questões de cada tópico), as mais fracas primeiro.
+    accuracy: matters.map((x) => ({ ...x, acc: bibMatterAccuracy(x.matter.id) })).filter((x) => x.acc).sort((a, b) => a.acc.pct - b.acc.pct),
+    weak: bibWeakTopics()
   };
 }
 
@@ -2728,6 +2860,10 @@ function bibPanelHtml() {
     <section class="hj-card"><div class="hj-card-head"><h3>Horas na semana por disciplina</h3><span>${bibEsc(formatMinutes(m.totalMinutes))} no total</span></div>
       ${hours ? `<ul class="bib-bars">${hours}</ul>` : `<p class="bib-muted">Nenhum registro nesta semana ainda. Conclua um bloco para aparecer aqui.</p>`}
       <div class="bib-row">${go("blog", "Ver registros")}</div></section>
+    <section class="hj-card"><div class="hj-card-head"><h3>Acerto por matéria</h3><span>meta ${BIB_TARGET_PCT}%</span></div>
+      ${m.accuracy.length ? `<ul class="bib-bars">${m.accuracy.map((x) => `<li class="${x.acc.pct < BIB_TARGET_PCT ? "bib-weak" : ""}"><span>${bibDot(x.discipline.color)}${bibEsc(x.matter.name)}${x.acc.pct < BIB_TARGET_PCT ? ` <em class="bib-weak-tag">abaixo de ${BIB_TARGET_PCT}%</em>` : ""}</span><span class="an-bar"><i style="width:${x.acc.pct}%;background:${x.acc.pct < BIB_TARGET_PCT ? "#c2410c" : bibEsc(x.discipline.color)}"></i></span><small>${x.acc.pct}% · ${x.acc.correct}/${x.acc.questions}</small></li>`).join("")}</ul>
+        ${m.weak.length ? `<p class="bib-muted">Mais fracos agora: ${m.weak.slice(0, 3).map((w) => bibEsc(w.topic.name) + " (" + w.acc.pct + "%)").join(", ")}. Eles entram no bloco de revisões da semana.</p>` : ""}`
+        : `<p class="bib-muted">Ainda sem questões registradas. Ao concluir um bloco ou uma revisão, anote as questões feitas e os acertos.</p>`}</section>
     <section class="hj-card"><div class="hj-card-head"><h3>Tópicos revisados por matéria</h3></div>
       ${m.matters.length ? `<ul class="bib-bars">${m.matters.map((x) => `<li><span>${bibDot(x.discipline.color)}${bibEsc(x.matter.name)}</span><span class="an-bar"><i style="width:${x.pct || 0}%;background:${bibEsc(x.discipline.color)}"></i></span><small>${x.reviewed}/${x.total}</small></li>`).join("")}</ul>` : `<p class="bib-muted">Sem tópicos na biblioteca.</p>`}</section>
     <section class="hj-card"><div class="hj-card-head"><h3>Parados há mais tempo</h3><span>para revisar</span></div>
@@ -2739,21 +2875,32 @@ function onBibPanelClick(d) {
   if (d.bibAct === "goto") setStudiesTab(d.tab);
 }
 
-// ---------------- Cartão na tela Hoje ----------------
-// Mesma fonte dos Estudos: lê os blocos de hoje direto da biblioteca.
-function bibRoutineHtml() {
-  const iso = today();
-  const blocks = bibBlocksOn(iso);
+// ---------------- Na tela Hoje ----------------
+// Mesma fonte dos Estudos: lê os blocos de hoje direto da biblioteca. Os
+// blocos com horário entram no bloco do dia em que o horário cai (ver
+// renderRoutineToday); os sem horário e as revisões ficam no quadro de estudo.
+function bibStudyRowHtml(b) {
+  const t = b.topicId && bibTopic(b.topicId);
+  const link = t ? (t.sources.find((s) => s.url) || null) : null;
+  const d = bibDiscipline(b.disciplineId);
+  return `<li class="bib-rt${b.status === "feito" ? " done" : ""}" data-bib-block="${bibEsc(b.id)}"><span class="bib-rt-tag" style="--bib:${bibEsc(d ? d.color : "#0f8f86")}">✎ Estudo${b.time ? " · " + bibEsc(b.time) : ""}</span><b>${bibEsc(bibBlockTitle(b))}</b>
+    ${link && b.status !== "feito" ? `<a class="hj-btn" href="${bibEsc(link.url)}" target="_blank" rel="noopener noreferrer">Material ↗</a>` : ""}
+    ${b.status === "feito" ? `<span class="an-check">✓</span>` : `<button type="button" class="hj-btn primary" data-bib-rt="${bibEsc(b.id)}">Concluir</button>`}</li>`;
+}
+function bibRoutineHtml(list) {
+  const blocks = list || bibBlocksOn(today());
   if (!blocks.length) return `<div class="cr-today crt-routine"><div class="day-studies-head"><span aria-hidden="true">🗓</span> <strong>Blocos de hoje</strong></div><p class="rt-empty">Nenhum bloco de estudo hoje.</p></div>`;
   const done = blocks.filter((b) => b.status === "feito").length;
   return `<div class="cr-today crt-routine"><div class="day-studies-head"><span aria-hidden="true">🗓</span> <strong>Blocos de hoje</strong><span class="crt-count">${done} de ${plural(blocks.length, "bloco", "blocos")}</span></div>
-    <ol class="crt-list">${blocks.map((b) => {
-      const t = b.topicId && bibTopic(b.topicId);
-      const link = t ? (t.sources.find((s) => s.url) || null) : null;
-      return `<li class="bib-rt${b.status === "feito" ? " done" : ""}"><span>${bibEsc(b.time || "")}</span><b>${bibEsc(bibBlockTitle(b))}</b>
-        ${link && b.status !== "feito" ? `<a class="hj-btn" href="${bibEsc(link.url)}" target="_blank" rel="noopener noreferrer">Material ↗</a>` : ""}
-        ${b.status === "feito" ? `<span class="an-check">✓</span>` : `<button type="button" class="hj-btn primary" data-bib-rt="${bibEsc(b.id)}">Concluir</button>`}</li>`;
-    }).join("")}</ol></div>`;
+    <ol class="crt-list">${blocks.map(bibStudyRowHtml).join("")}</ol></div>`;
+}
+// Revisões que vencem hoje (ou atrasadas), com o botão "Revisei".
+function bibReviewsTodayHtml(iso) {
+  const due = bibDueReviews(iso || today());
+  if (!due.length) return "";
+  return `<div class="cr-today crt-routine"><div class="day-studies-head"><span aria-hidden="true">🔁</span> <strong>Revisões</strong><span class="crt-count">${due.length}</span></div>
+    <ol class="crt-list">${due.slice(0, 8).map(({ topic, review }) => `<li class="bib-rt"><b>${bibEsc(topic.name)}</b><small class="bib-muted">${bibEsc(bibReviewLabel(review))}</small>
+      <button type="button" class="hj-btn primary" data-bib-review="${bibEsc(topic.id)}" data-review="${bibEsc(review.id)}">Revisei</button></li>`).join("")}</ol></div>`;
 }
 // Atualiza o cartão do Hoje quando a biblioteca muda (sem redesenhar a tela toda).
 function renderBibToday() {
@@ -2761,6 +2908,8 @@ function renderBibToday() {
   updateStudiesNavCount();
 }
 document.addEventListener("click", (e) => {
+  const review = e.target.closest("[data-bib-review]");
+  if (review) { bibReviewDialog(review.dataset.bibReview, review.dataset.review); return; }
   const btn = e.target.closest("[data-bib-rt]");
   if (!btn) return;
   // Abre a janela de conclusão (tempo e tópico já preenchidos, editáveis).
@@ -2858,7 +3007,7 @@ function bibTodayHtml() {
   if (due.length) {
     html += `<section class="hj-card"><div class="hj-card-head"><h3>Revisões</h3><span>${due.length} para fazer</span></div><ul class="an-list">${due.slice(0, 12).map(({ topic, review }) => {
       const disc = bibDisciplineOfTopic(topic);
-      return `<li class="an-item"><div class="an-item-main"><b>${bibEsc(topic.name)}</b><small>${disc ? bibEsc(disc.name) + " · " : ""}revisão de ${review.days} dia${review.days > 1 ? "s" : ""} · venceu em ${bibEsc(bibDayLabel(review.due))}</small></div>
+      return `<li class="an-item"><div class="an-item-main"><b>${bibEsc(topic.name)}</b><small>${disc ? bibEsc(disc.name) + " · " : ""}${bibEsc(bibReviewLabel(review))} · venceu em ${bibEsc(bibDayLabel(review.due))}</small></div>
         <div class="an-actions">${bibBtn("topic-open", "Ver fontes", `data-id="${bibEsc(topic.id)}"`)}${bibBtn("review-done", "Revisei", `data-topic="${bibEsc(topic.id)}" data-id="${bibEsc(review.id)}"`, "primary")}</div></li>`;
     }).join("")}</ul></section>`;
   }
@@ -3141,9 +3290,29 @@ function bibOpenComplete(blockId) {
     (t ? appField("Status do tópico", `<select name="topicStatus">${appOptions(Object.entries(BIB_TOPIC_STATUS), suggested)}</select>`, "Ao concluir, as revisões (1, 7, 15, 30 e 60 dias) são agendadas no tópico.") : "") +
     appField("Anotações", `<textarea name="note" rows="3" maxlength="2000"></textarea>`),
     (form) => {
-      bibCompleteBlock(b.id, { minutes: bibNum(form, "minutes"), questions: bibNum(form, "questions"), correct: bibNum(form, "correct"), note: appVal(form, "note"), topicStatus: form.elements.topicStatus ? appVal(form, "topicStatus") : "" });
-      showToast("Bloco concluído e registro criado.");
+      const log = bibCompleteBlock(b.id, { minutes: bibNum(form, "minutes"), questions: bibNum(form, "questions"), correct: bibNum(form, "correct"), note: appVal(form, "note"), topicStatus: form.elements.topicStatus ? appVal(form, "topicStatus") : "" });
+      showToast(["Bloco concluído e registro criado.", bibAccuracyMessage(log && log.accuracy)].filter(Boolean).join(" "));
     }, { submit: "Concluir" });
+}
+
+// "Revisei": pergunta as questões feitas na revisão (opcional) para a regra dos 80%.
+function bibReviewLabel(review) {
+  if (/^f\d+$/.test(review.id)) return `reforço ${review.id.slice(1)} (abaixo de ${BIB_TARGET_PCT}%)`;
+  return `revisão de ${review.days} dia${review.days > 1 ? "s" : ""}`;
+}
+function bibReviewDialog(topicId, reviewId) {
+  const t = bibTopic(topicId);
+  const rv = t && t.reviews.find((x) => x.id === reviewId);
+  if (!rv) return;
+  const acc = bibTopicAccuracy(t.id);
+  bibOpenDialog("Revisei: " + t.name,
+    `<p class="an-hint">${bibEsc(bibReviewLabel(rv))}${acc ? ` · última vez: ${acc.pct}% de acerto (${acc.correct} de ${acc.questions})` : ""}. Abaixo de ${BIB_TARGET_PCT}%, o tópico volta para um reforço em ${BIB_REINFORCE_DAYS} dias.</p>
+     <div class="an-grid2">${appField("Questões feitas", `<input name="questions" type="number" min="0" value="0" />`)}${appField("Acertos", `<input name="correct" type="number" min="0" value="0" />`)}</div>
+     ${appField("Tempo (min)", `<input name="minutes" type="number" min="0" max="1440" value="0" />`, "Opcional. Sem questões, a revisão só fica marcada como feita.")}`,
+    (form) => {
+      const result = bibDoReview(t.id, rv.id, { questions: bibNum(form, "questions"), correct: bibNum(form, "correct"), minutes: bibNum(form, "minutes") });
+      showToast(bibAccuracyMessage(result) || "Revisão marcada.");
+    }, { submit: "Marcar revisão" });
 }
 
 function bibLogDialog(id) {
@@ -3256,7 +3425,7 @@ function onBibClick(e) {
     case "block-done": return bibOpenComplete(d.id);
     case "block-reopen": if (confirm("Desmarcar este bloco? O registro gerado por ele será apagado (dá para desfazer).")) bibReopenBlock(d.id); return;
     case "block-postpone": { bibPostponeBlock(d.id, addDaysIso(bibState.blocks.find((b) => b.id === d.id).date, 1)); showToast("Bloco adiado para amanhã."); return; }
-    case "review-done": return bibDoReview(d.topic, d.id);
+    case "review-done": return bibReviewDialog(d.topic, d.id);
     case "week-prev": bibWeek = addDaysIso(bibWeek || bibWeekStart(today()), -7); return renderStudies();
     case "week-next": bibWeek = addDaysIso(bibWeek || bibWeekStart(today()), 7); return renderStudies();
     case "week-now": bibWeek = bibWeekStart(today()); return renderStudies();
@@ -5364,6 +5533,14 @@ function renderRoutineToday(container) {
   const dayTasks = tasks.filter((t) => isTodayTask(t) || routineDoneToday(t));
   const bySlot = new Map([["livre", []]].concat(blocks.map((b) => [b.id, []])));
   dayTasks.forEach((t) => bySlot.get(resolveTaskSlot(t, iso)).push(t));
+  // Blocos de estudo: entram no bloco do dia pelo horário; sem horário (ou
+  // fora dos blocos) ficam no quadro de estudo.
+  const studyBySlot = new Map(blocks.map((b) => [b.id, []]));
+  const studyLoose = [];
+  bibBlocksOn(iso).forEach((sb) => {
+    const slot = sb.time ? suggestTaskSlot({ time: sb.time, date: iso }).id : "livre";
+    if (studyBySlot.has(slot)) studyBySlot.get(slot).push(sb); else studyLoose.push(sb);
+  });
 
   const grid = document.createElement("div");
   grid.className = "rt-grid";
@@ -5375,8 +5552,9 @@ function renderRoutineToday(container) {
 
   blocks.forEach((block) => {
     const blockTasks = bySlot.get(block.id).sort(routineTaskSort);
-    const total = blockTasks.length;
-    const done = blockTasks.filter((t) => t.done).length;
+    const studies = studyBySlot.get(block.id) || [];
+    const total = blockTasks.length + studies.length;
+    const done = blockTasks.filter((t) => t.done).length + studies.filter((sb) => sb.status === "feito").length;
     const isNow = current && current.id === block.id;
     const past = !block.untimed && nowMin >= routineMinutes(block.end);
 
@@ -5397,6 +5575,7 @@ function renderRoutineToday(container) {
       </div>`;
     const body = el.querySelector(".rt-body");
 
+    if (studies.length) body.insertAdjacentHTML("beforeend", `<ul class="rt-studies">${studies.map(bibStudyRowHtml).join("")}</ul>`);
     // Tarefas marcadas neste bloco, na ordem combinada.
     blockTasks.map((task) => ({ task })).sort(routineMixedSort).forEach((e) => body.appendChild(buildTaskNode(e.task)));
     if (!total && !body.children.length) body.insertAdjacentHTML("beforeend", `<p class="rt-empty">Nada neste bloco hoje.</p>`);
@@ -5404,7 +5583,7 @@ function renderRoutineToday(container) {
   });
 
   timeline.insertAdjacentHTML("beforeend", `<p class="rt-config"><button type="button" class="rt-mini" data-rt-config>⚙ Ajustar blocos do dia</button></p>`);
-  side.appendChild(routineStudyPanel());
+  side.appendChild(routineStudyPanel(studyLoose, iso));
   side.appendChild(routineLoosePanel(bySlot.get("livre").sort(routineTaskSort), blocks));
   container.appendChild(grid);
 }
@@ -5463,20 +5642,23 @@ function renumberRoutineEntries(iso, slot, ref, targetRef, after) {
 }
 
 
-function routineStudyPanel() {
+function routineStudyPanel(loose, iso) {
   const panel = document.createElement("section");
   panel.className = "rt-study";
   panel.setAttribute("aria-label", "Estudo de hoje");
   panel.innerHTML = `
     <header class="rt-head">
       <span class="rt-dot" aria-hidden="true">✎</span>
-      <div class="rt-title"><h3>Estudo de hoje</h3><small>Blocos da sua biblioteca de estudos</small></div>
+      <div class="rt-title"><h3>Estudo de hoje</h3><small>Os blocos com horário já estão no seu dia; aqui ficam os sem horário e as revisões</small></div>
     </header>
     <div class="rt-study-body"></div>
     <footer class="rt-study-foot"><span></span><button type="button" class="rt-mini" data-rt-studies>Abrir Estudos ›</button></footer>`;
   const body = panel.querySelector(".rt-study-body");
-  body.insertAdjacentHTML("beforeend", bibRoutineHtml());
-  if (!body.children.length) body.innerHTML = `<p class="rt-empty">Nada de estudo marcado para hoje.</p>`;
+  if (loose.length) body.insertAdjacentHTML("beforeend", bibRoutineHtml(loose));
+  body.insertAdjacentHTML("beforeend", bibReviewsTodayHtml(iso));
+  if (!body.children.length) {
+    body.innerHTML = `<p class="rt-empty">${bibBlocksOn(iso).length ? "Os estudos de hoje já estão nos blocos do dia." : "Nada de estudo marcado para hoje."}</p>`;
+  }
   return panel;
 }
 
