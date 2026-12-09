@@ -30,7 +30,7 @@ function updateCloseDayButton() {
   if (!show) return;
   const n = closeDayItems().length;
   btn.classList.toggle("evening", new Date().getHours() >= CLOSE_DAY_HOUR);
-  btn.textContent = n ? `🌙 Fechar o dia · ${plural(n, "pendente", "pendentes")}` : "🌙 Fechar o dia";
+  btn.textContent = n ? `Fechar o dia · ${plural(n, "pendente", "pendentes")}` : "Fechar o dia";
 }
 
 function ensureCloseDayModal() {

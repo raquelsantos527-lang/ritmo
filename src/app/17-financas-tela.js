@@ -597,8 +597,8 @@ function renderFinanceChart() {
   const m = financeActiveMonth();
   const t = activeMonthTotals();
   const segments = [
-    { label: "Fixos", value: t.fixed, color: "#3f7d4e" },
-    { label: "Variáveis", value: t.variable, color: "#8fbf8b" }
+    { label: "Fixos", value: t.fixed, color: "#2a2622" },
+    { label: "Variáveis", value: t.variable, color: "#cf6852" }
   ];
   const max = Math.max(t.fixed, t.variable, 1);
   const bars = document.getElementById("finBarChart");
@@ -639,7 +639,7 @@ function renderFinanceChart() {
   const fixedPct = (t.fixed / total) * 100;
   const variablePct = (t.variable / total) * 100;
   donut.style.background =
-    "conic-gradient(#3f7d4e 0 " + fixedPct + "%, #8fbf8b " + fixedPct + "% " + (fixedPct + variablePct) + "%)";
+    "conic-gradient(#2a2622 0 " + fixedPct + "%, #cf6852 " + fixedPct + "% " + (fixedPct + variablePct) + "%)";
   document.getElementById("donutTotalLabel").textContent = formatMoney(t.total).replace(/^R\$\s*/, "");
 }
 // ---- Finanças · Gastos que se repetem ----
