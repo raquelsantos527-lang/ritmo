@@ -146,7 +146,8 @@ test("Finanças: todos os meses ficam abertos para consultar e editar; mês novo
 });
 
 test("Finanças: contas fixas cadastradas entram no mês, prestadores com PIX e WhatsApp, e gasto rápido", async () => {
-  const app = await loadApp();
+  const cloud = new Map();
+  const app = await loadApp({ cloud });
   try {
     await app.login("A");
     const s = app.state;
@@ -197,6 +198,14 @@ test("Finanças: contas fixas cadastradas entram no mês, prestadores com PIX e 
     assert.equal(again.payees.length, 3);
     assert.ok(again.months.some((m) => m.fixed.some((e) => e.payeeId === "luz")));
     assert.deepEqual(app.errors, []);
+    // Outro aparelho recebe o cadastro pela nuvem (e ele não some ao chegar).
+    await wait(150);
+    const other = await loadApp({ cloud });
+    try {
+      await other.login("A");
+      await wait(150);
+      assert.deepEqual(other.state.financeState.payees.map((p) => p.id).sort(), ["luz", "maria", "net"]);
+    } finally { other.close(); }
   } finally {
     app.close();
   }
@@ -406,7 +415,8 @@ test("Próximos dias: cada dia com os blocos da rotina, quanto está cheio, band
     doc.querySelector('.nav-item[data-view="week"]').click();
     const days = Array.from(doc.querySelectorAll("[data-wp-day]"), (el) => el.dataset.wpDay);
     assert.deepEqual(days, [1, 2, 3, 4, 5, 6, 7].map(iso), "amanhã e os 6 dias seguintes");
-    assert.equal(doc.querySelectorAll(".wp-meter-day").length, 7);
+    assert.equal(doc.querySelectorAll(".wp-day-bar").length, 7, "cada dia tem a barra de quanto está cheio");
+    assert.ok(doc.querySelector("#focusCard").classList.contains("hidden"), "o quadro da semana sobe: sem o cartão do Ritmo do dia");
 
     const day = (offset) => doc.querySelector(`[data-wp-day="${iso(offset)}"]`);
     const zone = (offset, slot) => doc.querySelector(`[data-wp-zone="${iso(offset)}|${slot}"]`);
@@ -420,7 +430,7 @@ test("Próximos dias: cada dia com os blocos da rotina, quanto está cheio, band
     assert.ok(!tray.textContent.includes("Só hoje"));
     assert.ok(!doc.querySelector(".wp").textContent.includes("Só hoje"));
     assert.match(day(1).querySelector(".wp-load").textContent, /leve/);
-    assert.match(doc.querySelector(`[data-wp-jump="${iso(1)}"]`).textContent, /2/);
+    assert.match(day(1).querySelector(".wp-load").textContent, /^2 · leve/);
     assert.ok(zone(1, "noite") ? zone(1, "noite").classList.contains("is-empty") : true, "bloco vazio fica numa linha");
 
     // Filtro da bandeja.

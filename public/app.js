@@ -1895,6 +1895,7 @@ function applyFinanceRemote(data, { previousBase = null, merged = false } = {}) 
       budgets: incoming.budgets,
       debts: incoming.debts,
       recurring: incoming.recurring,
+      payees: incoming.payees,
       // Junta os alertas já disparados nos dois lados, para nenhum repetir.
       budgetAlerts: { ...(financeState.budgetAlerts || {}), ...incoming.budgetAlerts }
     });
@@ -6110,14 +6111,16 @@ function initTaskSlotPicker() {
     $(sel)?.addEventListener("change", paintTaskSlotPicker);
   });
 }
-// ===== Esta semana: planejar os próximos dias pela rotina =====
-// A tela "Esta semana" mostra amanhã e os 6 dias seguintes, cada um com os
-// blocos da rotina (os mesmos da tela Hoje). Em cada dia aparecem as tarefas
-// marcadas, as repetidas que ainda vão nascer (só para ver), os passos de
-// beleza e o estudo/revisões. Em cima, o termômetro de cada dia e a bandeja
-// "Para planejar" (tarefas sem data e atrasadas). Arrastar uma tarefa para um
-// bloco de um dia grava a data e o bloco; de volta para a bandeja, tira a data.
-// Soltar sobre outra tarefa (ou estudo) do bloco muda a ordem.
+// ===== Próximos dias: planejar a semana num quadro =====
+// A tela mostra amanhã e os 6 dias seguintes lado a lado, como colunas de um
+// quadro (no celular, desliza para o lado). Cada dia tem os blocos da rotina
+// (os mesmos da tela Hoje) com as tarefas marcadas, as repetidas que ainda vão
+// nascer (só para ver) e os estudos daquele dia, encaixados pelo horário. No
+// topo de cada dia ficam as contas que vencem e os lembretes das Listas; no
+// cabeçalho, uma barra mostra quanto o dia está cheio. Em cima de tudo, a
+// bandeja "Para planejar" (tarefas sem data e atrasadas). Arrastar uma tarefa
+// para um bloco de um dia grava a data e o bloco; de volta para a bandeja,
+// tira a data. Soltar sobre outra tarefa do bloco muda a ordem.
 const WEEK_PLAN_DAYS = 7;
 // Listas que só dizem "quando": ao ganhar uma data viram "Esta Semana" (a data
 // passa a mandar); as listas da pessoa (Trabalho, Casa…) ficam como estão.
@@ -6162,6 +6165,30 @@ function weekPlanRepeats(days) {
   return out;
 }
 
+// O que mais acontece no dia, além das tarefas: estudos (por bloco do dia),
+// contas que vencem e lembretes das Listas.
+function weekPlanExtras(iso) {
+  const study = new Map();
+  (typeof bibBlocksOn === "function" ? bibBlocksOn(iso) : []).forEach((b) => {
+    const slot = b.time ? suggestTaskSlot({ time: b.time, date: iso }).id : "livre";
+    if (!study.has(slot)) study.set(slot, []);
+    study.get(slot).push(b);
+  });
+  const bills = [];
+  const keys = new Set([financeMonthKeyOfIso(iso), previousMonthKeyOf(financeMonthKeyOfIso(iso))]);
+  financeState.months.filter((m) => keys.has(m.key)).forEach((m) => m.fixed.forEach((e) => {
+    if (!e.dueDay || e.paid) return;
+    if (toIsoDate(financeDueDate(m.key, e.dueDay)) === iso && !bills.some((x) => x.name === e.name)) bills.push(e);
+  }));
+  const reminders = listsState.items.filter((i) => !i.done && i.remindOn === iso);
+  return { study, bills, reminders };
+}
+function weekPlanStudyHtml(b) {
+  const d = bibDiscipline(b.disciplineId);
+  return `<div class="wp-study${b.status === "feito" ? " is-done" : ""}" style="--bib:${escapeHtml(d ? d.color : "#0f8f86")}" title="Estudo${d ? " · " + escapeHtml(d.name) : ""}">
+    <span aria-hidden="true">✎</span>${b.time ? `<span class="sp-time">${escapeHtml(b.time)}</span>` : ""}<span class="wp-study-name">${escapeHtml(bibBlockTitle(b))}</span></div>`;
+}
+
 function weekPlanLoadLabel(n) {
   if (!n) return "livre";
   if (n <= 3) return "leve";
@@ -6193,8 +6220,10 @@ function weekPlanData() {
   });
   plan.forEach((day) => {
     day.bySlot.forEach((list) => list.sort(routineMixedSort));
+    day.extras = weekPlanExtras(day.iso);
     day.load = [...day.bySlot.values()].reduce((n, l) => n + l.length, 0)
-      + [...day.repeats.values()].reduce((n, l) => n + l.length, 0);
+      + [...day.repeats.values()].reduce((n, l) => n + l.length, 0)
+      + [...day.extras.study.values()].reduce((n, l) => n + l.length, 0);
   });
   tray.sort((a, b) => Number(Boolean(b.date)) - Number(Boolean(a.date)) || (a.date || "").localeCompare(b.date || "") || (a.createdAt || 0) - (b.createdAt || 0));
   return { days, plan, tray };
@@ -6203,11 +6232,6 @@ function weekPlanData() {
 function weekPlanDayName(iso) {
   if (iso === inDays(1)) return "Amanhã";
   return new Intl.DateTimeFormat("pt-BR", { weekday: "long" }).format(dateOfIsoSafe(iso)).replace("-feira", "");
-}
-// "qua 30": dia da semana curto e o número do dia.
-function weekPlanMeterName(iso) {
-  const d = dateOfIsoSafe(iso);
-  return new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(d).replace(".", "") + " " + d.getDate();
 }
 function weekPlanDayDate(iso) {
   return new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short" }).format(dateOfIsoSafe(iso)).replace(".", "");
@@ -6225,7 +6249,7 @@ function weekPlanTaskHtml(task) {
 
 // Um bloco do dia. Vazio, vira uma linha só ("livre"), para o dia ficar curto.
 function weekPlanBlockHtml(iso, id, icon, name, entries, repeats, extra = "") {
-  const n = entries.length + repeats.length + (extra ? 1 : 0);
+  const n = entries.length + repeats.length + (extra.match(/class="wp-study[ "]/g) || []).length;
   const rows = entries.map((e) => weekPlanTaskHtml(e.task)).join("");
   const reps = repeats.length ? `<p class="wp-reps" title="Repetidas: a de cada dia nasce quando você conclui a anterior">↻ ${repeats.map((t) => escapeHtml((t.time ? t.time + " " : "") + t.title)).join(" · ")}</p>` : "";
   return `<div class="wp-block rt-${id}${n ? "" : " is-empty"}" data-wp-zone="${iso}|${id}">
@@ -6240,17 +6264,6 @@ function renderWeekPlan(container) {
   const root = document.createElement("div");
   root.className = "wp";
 
-  // Termômetro: um olhar para achar os dias com espaço.
-  root.insertAdjacentHTML("beforeend", `<nav class="wp-meter" aria-label="Quanto cada dia está cheio">${days.map((iso) => {
-    const day = plan.get(iso);
-    const label = weekPlanLoadLabel(day.load);
-    return `<button type="button" class="wp-meter-day is-${label}" data-wp-jump="${iso}" aria-label="${escapeHtml(weekPlanDayName(iso))}: ${plural(day.load, "item", "itens")}, ${label}">
-      <span class="wp-meter-name">${escapeHtml(weekPlanMeterName(iso))}</span>
-      <span class="wp-meter-bar"><i style="height:${Math.round((day.load / max) * 100)}%"></i></span>
-      <b>${day.load}</b><small>${label}</small>
-    </button>`;
-  }).join("")}</nav>`);
-
   // Bandeja: o que ainda não tem dia.
   const lists = [...new Set(tray.map((t) => (t.date ? "Atrasadas" : t.bucket)))];
   if (weekPlanTrayFilter && !lists.includes(weekPlanTrayFilter)) weekPlanTrayFilter = "";
@@ -6264,19 +6277,25 @@ function renderWeekPlan(container) {
 
   const grid = document.createElement("div");
   grid.className = "wp-days";
+  grid.setAttribute("aria-label", "Os próximos 7 dias");
   days.forEach((iso) => {
     const day = plan.get(iso);
     const weekend = routineIsWeekend(iso);
     const label = weekPlanLoadLabel(day.load);
+    const { study, bills, reminders } = day.extras;
+    const studyHtml = (slot) => (study.get(slot) || []).map(weekPlanStudyHtml).join("");
+    const flags = bills.map((e) => `<span class="wp-flag is-bill" title="Conta que vence neste dia">💸 ${escapeHtml(e.name || "Conta")}${e.value ? " · " + escapeHtml(formatMoney(e.value)) : ""}</span>`)
+      .concat(reminders.map((i) => `<span class="wp-flag is-list" title="Lembrete das Listas">🔔 ${escapeHtml(i.name)}</span>`)).join("");
     grid.insertAdjacentHTML("beforeend", `
       <section class="wp-day is-${label}${weekend ? " is-weekend" : ""}" id="wp-${iso}" data-wp-day="${iso}">
         <header class="wp-day-head">
           <div class="wp-day-title"><h3>${escapeHtml(weekPlanDayName(iso))}</h3><small>${escapeHtml(weekPlanDayDate(iso))}</small></div>
-          <span class="wp-load">${label}</span>
           <button type="button" class="wp-add" data-wp-add="${iso}" aria-label="Nova tarefa para ${escapeHtml(weekPlanDayName(iso))}" title="Nova tarefa neste dia">+</button>
         </header>
-        ${day.blocks.map((b) => weekPlanBlockHtml(iso, b.id, b.icon, b.short, day.bySlot.get(b.id), day.repeats.get(b.id) || [])).join("")}
-        ${weekPlanBlockHtml(iso, "livre", "◌", "Qualquer hora", day.bySlot.get("livre"), day.repeats.get("livre") || [])}
+        <div class="wp-day-load" aria-label="${plural(day.load, "item", "itens")}, ${label}"><span class="wp-day-bar"><i style="width:${Math.max(day.load ? 8 : 0, Math.round((day.load / max) * 100))}%"></i></span><span class="wp-load">${day.load ? day.load + " · " : ""}${label}</span></div>
+        ${flags ? `<div class="wp-flags">${flags}</div>` : ""}
+        ${day.blocks.map((b) => weekPlanBlockHtml(iso, b.id, b.icon, b.short, day.bySlot.get(b.id), day.repeats.get(b.id) || [], studyHtml(b.id))).join("")}
+        ${weekPlanBlockHtml(iso, "livre", "◌", "Qualquer hora", day.bySlot.get("livre"), day.repeats.get("livre") || [], studyHtml("livre"))}
       </section>`);
   });
   root.appendChild(grid);
@@ -6372,8 +6391,6 @@ function initWeekPlan(list) {
     if (add) { openTaskModal(null, { date: add.dataset.wpAdd }); return; }
     const filter = event.target.closest("[data-wp-filter]");
     if (filter) { weekPlanTrayFilter = filter.dataset.wpFilter; render(); return; }
-    const jump = event.target.closest("[data-wp-jump]");
-    if (jump) document.getElementById("wp-" + jump.dataset.wpJump)?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   list.addEventListener("dragstart", (event) => {
@@ -6926,7 +6943,7 @@ function render() {
   const quickAdd = $(".quick-add");
   const taskArea = $(".task-area");
   const newTaskTrigger = $(".new-task-trigger");
-  if (focusCard) focusCard.classList.toggle("hidden", inModule);
+  if (focusCard) focusCard.classList.toggle("hidden", inModule || currentView === "week");
   if (quickAdd) quickAdd.classList.toggle("hidden", inModule);
   if (taskArea) taskArea.classList.toggle("hidden", inModule);
   if (newTaskTrigger) newTaskTrigger.classList.toggle("hidden", inModule);

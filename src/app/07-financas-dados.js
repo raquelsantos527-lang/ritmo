@@ -466,6 +466,7 @@ function applyFinanceRemote(data, { previousBase = null, merged = false } = {}) 
       budgets: incoming.budgets,
       debts: incoming.debts,
       recurring: incoming.recurring,
+      payees: incoming.payees,
       // Junta os alertas já disparados nos dois lados, para nenhum repetir.
       budgetAlerts: { ...(financeState.budgetAlerts || {}), ...incoming.budgetAlerts }
     });

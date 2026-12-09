@@ -1329,18 +1329,7 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 
 /* ===== Próximos dias: planejar a semana pela rotina ===== */
 .wp { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.wp-meter { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 10px; }
-.wp-meter-day { --load: #5a9e78; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 0; background: none; border-radius: 10px; padding: 4px 2px; cursor: pointer; font: inherit; color: var(--ink); min-width: 0; }
-.wp-meter-day:hover { background: var(--lavender); }
-.wp-meter-day:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
-.wp-meter-day.is-livre { --load: #b9b4c7; }
-.wp-meter-day.is-equilibrado { --load: #d99a1e; }
-.wp-meter-day.is-cheio { --load: #c2410c; }
-.wp-meter-name { font-size: 12px; font-weight: 700; text-transform: capitalize; color: var(--muted); }
-.wp-meter-bar { width: 14px; height: 54px; border-radius: 99px; background: color-mix(in srgb, var(--load) 16%, transparent); display: flex; align-items: flex-end; overflow: hidden; }
-.wp-meter-bar i { display: block; width: 100%; background: var(--load); border-radius: 99px; min-height: 3px; }
-.wp-meter-day b { font-size: 14px; font-variant-numeric: tabular-nums; }
-.wp-meter-day small { font-size: 10.5px; color: var(--muted); }
+
 .wp-tray { background: #fff; border: 1px dashed #e1c8d4; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
 .wp-tray h3 { margin: 0; font-family: "Source Serif 4", Georgia, serif; font-size: 16px; color: var(--ink); }
 .wp-tray header small { font-size: 12px; color: var(--muted); }
@@ -1418,7 +1407,7 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .wp-block.sp-drop { background: color-mix(in srgb, var(--rt, var(--purple)) 12%, #fff); }
 
 /* Janela "Quando fazer" */
-@media (max-width: 520px) { .wp-meter { gap: 2px; padding: 8px 4px; } .wp-meter-day small { display: none; } .wp-days { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) {   .wp-days { grid-template-columns: minmax(0, 1fr); } }
 
 /* "Onde entra no seu dia?" no modal de tarefa */
 .slot-picker { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px 12px; margin: 4px 0 12px; background: #fff; }
@@ -2027,3 +2016,26 @@ body.studies-body .topbar .eyebrow { color: #ad7229; }
 .fin-income-date input { border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; font: 500 12px "Work Sans", sans-serif; }
 .fin-income-date input.is-default { color: var(--muted); }
 .archive-item.is-open .archive-main { outline: 2px solid #3f7d4e; border-radius: 10px; }
+
+/* Próximos dias como quadro da semana (dez/2026) */
+.wp-days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); grid-template-columns: none; gap: 12px; align-items: stretch; overflow-x: auto; scroll-snap-type: x proximity; padding: 2px 2px 12px; }
+.wp-day { scroll-snap-align: start; border-top: 4px solid #b9b4c7; }
+.wp-day.is-leve { border-top-color: #5a9e78; }
+.wp-day.is-equilibrado { border-top-color: #d99a1e; }
+.wp-day.is-cheio { border-top-color: #c2410c; }
+.wp-day.is-weekend { background: #fbf8fd; }
+.wp-day-load { display: flex; align-items: center; gap: 8px; }
+.wp-day-bar { flex: 1; height: 6px; border-radius: 99px; background: #f1eef4; overflow: hidden; }
+.wp-day-bar i { display: block; height: 100%; border-radius: 99px; background: #5a9e78; }
+.wp-day.is-equilibrado .wp-day-bar i { background: #d99a1e; }
+.wp-day.is-cheio .wp-day-bar i { background: #c2410c; }
+.wp-flags { display: flex; flex-direction: column; gap: 4px; }
+.wp-flag { font: 600 11.5px "Work Sans", sans-serif; border-radius: 8px; padding: 4px 8px; overflow-wrap: anywhere; }
+.wp-flag.is-bill { background: #fdf0e6; color: #8a4b12; }
+.wp-flag.is-list { background: #f3ecf9; color: #5b3b7a; }
+.wp-study { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; border-radius: 9px; padding: 5px 8px; font: 600 12.5px "Work Sans", sans-serif; color: color-mix(in srgb, var(--bib) 75%, #1d1b26); background: color-mix(in srgb, var(--bib) 10%, #fff); border: 1px solid color-mix(in srgb, var(--bib) 30%, #fff); }
+.wp-study.is-done { opacity: .55; text-decoration: line-through; }
+.wp-study-name { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .wp-days { grid-auto-columns: 82%; } }
+.rt-studies .bib-rt b { flex: 1 1 160px; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; max-width: none; font-size: 14px; }
+.rt-studies .bib-rt-tag { flex-basis: 100%; }

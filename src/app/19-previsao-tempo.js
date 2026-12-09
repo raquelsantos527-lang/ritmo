@@ -157,7 +157,7 @@ function render() {
   const quickAdd = $(".quick-add");
   const taskArea = $(".task-area");
   const newTaskTrigger = $(".new-task-trigger");
-  if (focusCard) focusCard.classList.toggle("hidden", inModule);
+  if (focusCard) focusCard.classList.toggle("hidden", inModule || currentView === "week");
   if (quickAdd) quickAdd.classList.toggle("hidden", inModule);
   if (taskArea) taskArea.classList.toggle("hidden", inModule);
   if (newTaskTrigger) newTaskTrigger.classList.toggle("hidden", inModule);
