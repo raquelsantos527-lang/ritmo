@@ -1,44 +1,21 @@
 // ===== Cartão "Seu dia" (tela Hoje) =====
-// Junta num lugar só o que está espalhado por várias telas: rotina de skin
-// care, perfume sugerido, revisões que vencem e contas
-// e parcelas do dia, com os botões para resolver ali mesmo.
+// Junta num lugar só o que está espalhado por várias telas: lembretes das
+// Listas, revisões que vencem e contas e parcelas do dia, com os botões para resolver ali mesmo.
 function yourDayItems() {
   const iso = today();
   const now = new Date();
   const items = [];
 
-  [["am", "☀️", "Rotina da manhã"], ["pm", "🌙", "Rotina da noite"]].forEach(([period, icon, label]) => {
-    const steps = beautyStepsFor(period, now);
-    if (!steps.length) return;
-    const done = beautyDoneIds(iso);
-    const count = steps.filter((s) => done.includes(s.id)).length;
-    const complete = count === steps.length;
+  listsRemindersDue(iso).forEach((i) => {
+    const list = LISTS.find((l) => l.id === i.list);
     items.push({
-      icon,
-      text: `${label} · ${count}/${steps.length}`,
-      done: complete,
-      kind: "routine",
-      doneText: label + " completa",
-      action: complete ? null : { label: "Marquei a rotina", yd: "routine", id: period }
+      icon: list.icon,
+      kind: "list",
+      text: `${i.name} · ${list.name}${i.remindOn < iso ? " · lembrete de " + formatShortDate(i.remindOn) : i.remindAt ? " · " + i.remindAt : ""}`,
+      alert: i.remindOn < iso,
+      action: { label: i.list === "resolver" ? "Resolvi" : "Comprei", yd: "list", id: i.id }
     });
   });
-
-  const wornToday = beautyState.perfumes.find((p) => p.wears.includes(iso));
-  if (wornToday) {
-    items.push({ icon: "🌸", kind: "perfume", done: true, doneText: "Perfume de hoje: " + wornToday.name });
-  } else {
-    const suggestion = perfumeSuggestions();
-    const pick = suggestion.list[0];
-    if (pick) {
-      items.push({
-        icon: "🌸",
-        kind: "perfume",
-        text: `Perfume: ${pick.name} · dia de ${suggestion.band.label}, ${Math.round(suggestion.temp)}°${suggestion.fromDay ? " de média" : ""}`,
-        action: { label: "Usei hoje", yd: "perfume", id: pick.id }
-      });
-    }
-  }
-
 
   const dueToday = bibReviewsDueOn(iso);
   const overdue = bibReviewsLateOn(iso);
@@ -83,9 +60,9 @@ function renderYourDay() {
   const card = $("#yourDayCard");
   if (!card) return;
   let items = currentView === "today" && passwordReady ? yourDayItems() : [];
-  // Na tela Hoje em blocos, rotina e perfume estão nos blocos e o estudo no
-  // quadro à parte: aqui ficam contas e parcelas.
-  if (routineUsesLayout()) items = items.filter((i) => !["routine", "perfume", "reviews"].includes(i.kind));
+  // Na tela Hoje em blocos o estudo fica no quadro à parte: aqui ficam
+  // lembretes das listas, contas e parcelas.
+  if (routineUsesLayout()) items = items.filter((i) => i.kind !== "reviews");
   card.classList.toggle("hidden", !items.length);
   if (!items.length) { card.innerHTML = ""; return; }
   const pending = items.filter((i) => !i.done).length;
@@ -109,24 +86,12 @@ function initYourDay() {
     const id = btn.dataset.id || "";
     const iso = today();
     switch (btn.dataset.yd) {
-      case "routine": {
-        const done = new Set(beautyDoneIds(iso));
-        beautyStepsFor(id, new Date()).forEach((s) => done.add(s.id));
-        beautyState.routineLog[iso] = [...done];
-        saveBeauty();
-        updateBeautyNavCount();
-        showToast("Rotina completa ✨");
-        break;
+      case "list": {
+        listsToggle(id, true);
+        showToast("Marcado na lista ✓");
+        render();
+        return;
       }
-      case "perfume": {
-        const p = beautyState.perfumes.find((x) => x.id === id);
-        if (!p) return;
-        if (!p.wears.includes(iso)) p.wears = [...p.wears, iso].sort();
-        saveBeauty();
-        showToast(`Marcado: ${p.name} hoje`);
-        break;
-      }
-
       case "reviews":
         currentView = "studies";
         studiesTab = "bhoje";

@@ -11,9 +11,9 @@
 // A tarefa guarda o bloco em `slot`: "" = automático (pelo horário),
 // "livre" = Para encaixar, ou o id do bloco escolhido.
 const ROUTINE_DEFAULT_BLOCKS = [
-  { id: "manha", name: "Começo do dia", short: "Começo", icon: "☀", start: "04:00", end: "09:00", beauty: "am" },
+  { id: "manha", name: "Começo do dia", short: "Começo", icon: "☀", start: "04:00", end: "09:00" },
   { id: "tarde", name: "Meio do dia", short: "Meio", icon: "◐", start: "09:00", end: "18:00" },
-  { id: "noite", name: "Fim do dia", short: "Fim", icon: "☾", start: "18:00", end: "22:30", beauty: "pm" }
+  { id: "noite", name: "Fim do dia", short: "Fim", icon: "☾", start: "18:00", end: "22:30" }
 ];
 // Fim de semana não tem horário definido: as faixas só servem para sugerir o
 // bloco pelo horário da tarefa e não aparecem na tela.
@@ -135,7 +135,6 @@ function renderRoutineToday(container) {
   const dayTasks = tasks.filter((t) => isTodayTask(t) || routineDoneToday(t));
   const bySlot = new Map([["livre", []]].concat(blocks.map((b) => [b.id, []])));
   dayTasks.forEach((t) => bySlot.get(resolveTaskSlot(t, iso)).push(t));
-  const beautyDone = beautyDoneIds(iso);
 
   const grid = document.createElement("div");
   grid.className = "rt-grid";
@@ -147,9 +146,8 @@ function renderRoutineToday(container) {
 
   blocks.forEach((block) => {
     const blockTasks = bySlot.get(block.id).sort(routineTaskSort);
-    const steps = block.beauty ? beautyStepsFor(block.beauty, new Date()) : [];
-    const total = blockTasks.length + steps.length;
-    const done = blockTasks.filter((t) => t.done).length + steps.filter((s) => beautyDone.includes(s.id)).length;
+    const total = blockTasks.length;
+    const done = blockTasks.filter((t) => t.done).length;
     const isNow = current && current.id === block.id;
     const past = !block.untimed && nowMin >= routineMinutes(block.end);
 
@@ -170,14 +168,6 @@ function renderRoutineToday(container) {
       </div>`;
     const body = el.querySelector(".rt-body");
 
-    if (block.beauty) {
-      const perfume = routinePerfumeHtml(iso);
-      if (perfume) body.insertAdjacentHTML("beforeend", perfume);
-      if (steps.length) {
-        body.insertAdjacentHTML("beforeend", `<ul class="rt-steps">${steps.map((s) => `
-          <li draggable="true" data-rt-steprow="${escapeHtml(s.id)}"><label class="${beautyDone.includes(s.id) ? "done" : ""}"><input type="checkbox" data-rt-step="${escapeHtml(s.id)}" ${beautyDone.includes(s.id) ? "checked" : ""}> <span>${escapeHtml(s.name)}</span></label></li>`).join("")}</ul>`);
-      }
-    }
     // Tarefas marcadas neste bloco, na ordem combinada.
     blockTasks.map((task) => ({ task })).sort(routineMixedSort).forEach((e) => body.appendChild(buildTaskNode(e.task)));
     if (!total && !body.children.length) body.insertAdjacentHTML("beforeend", `<p class="rt-empty">Nada neste bloco hoje.</p>`);
@@ -243,16 +233,6 @@ function renumberRoutineEntries(iso, slot, ref, targetRef, after) {
   scope.forEach((e, i) => { e.task.routineOrder = i + 1; });
 }
 
-function routinePerfumeHtml(iso) {
-  if (!beautyState.perfumes.length) return "";
-  const worn = beautyState.perfumes.find((p) => p.wears.includes(iso));
-  if (worn) return `<p class="rt-extra">🌸 Perfume de hoje: <b>${escapeHtml(worn.name)}</b></p>`;
-  const suggestion = perfumeSuggestions();
-  const pick = suggestion.list[0];
-  if (!pick) return "";
-  return `<p class="rt-extra">🌸 Perfume: <b>${escapeHtml(pick.name)}</b> · dia de ${escapeHtml(suggestion.band.label)}
-    <button type="button" class="rt-mini" data-rt-perfume="${escapeHtml(pick.id)}">Usei hoje</button></p>`;
-}
 
 function routineStudyPanel() {
   const panel = document.createElement("section");
@@ -315,19 +295,6 @@ function reorderRoutineTask(draggedId, targetId, after, toSlot) {
   }
 }
 
-// Passos de beleza: só mudam de ordem dentro do mesmo período (manhã/noite);
-// a ordem é a mesma da lista em Beleza.
-function reorderRoutineStep(draggedId, targetId, after) {
-  const dragged = beautyState.steps.find((s) => s.id === draggedId);
-  const target = beautyState.steps.find((s) => s.id === targetId);
-  if (!dragged || !target || dragged === target || dragged.period !== target.period) return;
-  const rest = beautyState.steps.filter((s) => s !== dragged);
-  rest.splice(rest.indexOf(target) + (after ? 1 : 0), 0, dragged);
-  beautyState.steps = rest;
-  saveBeauty();
-  render();
-}
-
 // Área de soltar (bloco ou Para encaixar) sob um elemento, para a tarefa.
 function routineDropZone(el) {
   const zone = el && el.closest && el.closest(".rt-block, .rt-loose");
@@ -336,37 +303,12 @@ function routineDropZone(el) {
 }
 function clearRoutineDropMarks() {
   $$(".rt-drop-zone").forEach((n) => n.classList.remove("rt-drop-zone"));
-  $$("[data-rt-steprow].drop-before, [data-rt-steprow].drop-after").forEach((n) => n.classList.remove("drop-before", "drop-after"));
 }
-function markRoutineStepDrop(row, clientY) {
-  clearRoutineDropMarks();
-  const rect = row.getBoundingClientRect();
-  const after = clientY - rect.top > rect.height / 2;
-  row.classList.add(after ? "drop-after" : "drop-before");
-  return after;
-}
-function routineStepRowUnder(el, draggedId) {
-  const row = el && el.closest && el.closest("[data-rt-steprow]");
-  if (!row || row.dataset.rtSteprow === draggedId) return null;
-  const from = beautyState.steps.find((s) => s.id === draggedId);
-  const to = beautyState.steps.find((s) => s.id === row.dataset.rtSteprow);
-  return from && to && from.period === to.period ? row : null;
-}
-
-let routineStepDragId = null;
-
 function initRoutineDrag(list) {
   // Tarefas: o soltar sobre outra tarefa é tratado em buildTaskNode; aqui só o
   // espaço vazio dos blocos.
   list.addEventListener("dragover", (event) => {
     if (!routineUsesLayout()) return;
-    if (routineStepDragId) {
-      const row = routineStepRowUnder(event.target, routineStepDragId);
-      if (!row) return;
-      event.preventDefault();
-      markRoutineStepDrop(row, event.clientY);
-      return;
-    }
     if (!listDragTaskId) return;
     if (event.target.closest(".task-item")) {
       $$(".rt-drop-zone").forEach((n) => n.classList.remove("rt-drop-zone"));
@@ -384,15 +326,6 @@ function initRoutineDrag(list) {
   });
   list.addEventListener("drop", (event) => {
     if (!routineUsesLayout()) return;
-    if (routineStepDragId) {
-      const row = routineStepRowUnder(event.target, routineStepDragId);
-      const after = row && row.classList.contains("drop-after");
-      clearRoutineDropMarks();
-      if (!row) return;
-      event.preventDefault();
-      reorderRoutineStep(routineStepDragId, row.dataset.rtSteprow, after);
-      return;
-    }
     if (event.target.closest(".task-item")) return;
     const zone = routineDropZone(event.target);
     clearRoutineDropMarks();
@@ -402,57 +335,6 @@ function initRoutineDrag(list) {
     reorderRoutineTask(id, null, false, zone.slot);
   });
 
-  // Passos de beleza: mouse (arrastar nativo) e toque.
-  list.addEventListener("dragstart", (event) => {
-    const row = event.target.closest && event.target.closest("[data-rt-steprow]");
-    if (!row) return;
-    routineStepDragId = row.dataset.rtSteprow;
-    row.classList.add("dragging");
-    event.dataTransfer.setData("application/x-ritmo-step", routineStepDragId);
-    event.dataTransfer.effectAllowed = "move";
-  });
-  list.addEventListener("dragend", (event) => {
-    const row = event.target.closest && event.target.closest("[data-rt-steprow]");
-    if (row) row.classList.remove("dragging");
-    routineStepDragId = null;
-    clearRoutineDropMarks();
-  });
-
-  let touch = null;
-  list.addEventListener("touchstart", (event) => {
-    const row = event.touches.length === 1 && event.target.closest("[data-rt-steprow]");
-    touch = row ? { row, id: row.dataset.rtSteprow, x: event.touches[0].clientX, y: event.touches[0].clientY, dragging: false, ghost: null, target: null } : null;
-  }, { passive: true });
-  list.addEventListener("touchmove", (event) => {
-    if (!touch || event.touches.length !== 1) return;
-    const p = event.touches[0];
-    if (!touch.dragging) {
-      if (Math.abs(p.clientX - touch.x) < 12 && Math.abs(p.clientY - touch.y) < 12) return;
-      touch.dragging = true;
-      touch.row.classList.add("dragging");
-      touch.ghost = document.createElement("div");
-      touch.ghost.className = "touch-drag-ghost";
-      touch.ghost.textContent = touch.row.textContent.trim();
-      document.body.appendChild(touch.ghost);
-    }
-    touch.ghost.style.left = p.clientX + "px";
-    touch.ghost.style.top = p.clientY + "px";
-    const row = routineStepRowUnder(document.elementFromPoint(p.clientX, p.clientY), touch.id);
-    touch.target = row ? { row, after: markRoutineStepDrop(row, p.clientY) } : null;
-    if (!row) clearRoutineDropMarks();
-  }, { passive: true });
-  const endTouch = (commit) => {
-    if (!touch) return;
-    const t = touch;
-    touch = null;
-    if (!t.dragging) return;
-    t.row.classList.remove("dragging");
-    t.ghost?.remove();
-    clearRoutineDropMarks();
-    if (commit && t.target) reorderRoutineStep(t.id, t.target.row.dataset.rtSteprow, t.target.after);
-  };
-  list.addEventListener("touchend", () => endTouch(true));
-  list.addEventListener("touchcancel", () => endTouch(false));
 }
 
 function initRoutineToday() {
@@ -468,20 +350,6 @@ function initRoutineToday() {
   if (!list) return;
   initRoutineDrag(list);
   initWeekPlan(list);
-  list.addEventListener("change", (event) => {
-    const el = event.target;
-    if (!el.dataset || !el.dataset.rtStep) return;
-    const iso = today();
-    const done = new Set(beautyDoneIds(iso));
-    if (el.checked) done.add(el.dataset.rtStep); else done.delete(el.dataset.rtStep);
-    beautyState.routineLog[iso] = [...done];
-    saveBeauty();
-    updateBeautyNavCount();
-    if (el.checked && ["am", "pm"].some((p) => beautyPeriodComplete(p, iso) && beautyStepsFor(p, new Date()).some((s) => s.id === el.dataset.rtStep))) {
-      showToast("Rotina completa ✨");
-    }
-    render();
-  });
   list.addEventListener("click", (event) => {
     const move = event.target.closest("[data-rt-move]");
     if (move) {
@@ -497,16 +365,6 @@ function initRoutineToday() {
     if (event.target.closest("[data-rt-config]")) { openRoutineBlocksDialog(); return; }
     const add = event.target.closest("[data-rt-add]");
     if (add) { openTaskModal(null, { slot: add.dataset.rtAdd }); return; }
-    const perfume = event.target.closest("[data-rt-perfume]");
-    if (perfume) {
-      const p = beautyState.perfumes.find((x) => x.id === perfume.dataset.rtPerfume);
-      if (!p) return;
-      if (!p.wears.includes(today())) p.wears = [...p.wears, today()].sort();
-      saveBeauty();
-      showToast(`Marcado: ${p.name} hoje`);
-      render();
-      return;
-    }
     if (event.target.closest("[data-rt-studies]")) {
       currentView = "studies";
       render();

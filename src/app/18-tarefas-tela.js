@@ -115,7 +115,7 @@ function updateLabels() {
     calendar: ["Seu calendário", "Tarefas de " + (calSelectedDate === today() ? "Hoje" : formatFullDate(calSelectedDate)), "Clique em um dia do calendário para ver ou planejar tarefas."],
     finance: ["Suas finanças", "Finanças", "Controle seus gastos e acompanhe seus aportes."],
     studies: ["Seus estudos", "Estudos", "Biblioteca, blocos da semana, registros e revisões."],
-    beauty: ["Seus cuidados", "Beleza", "Rotina de skin care, armário de produtos e perfumes."],
+    lists: ["Suas listas", "Listas", "Mercado, compras de consumo e coisas para resolver."],
     vault: ["Seu cofre", "Senhas", "Cifradas no seu aparelho: só a senha mestra abre."]
   };
 
@@ -123,7 +123,7 @@ function updateLabels() {
   $("#pageTitle").textContent = title;
   const art = $("#areaArt");
   if (art) {
-    const key = { today: "hoje", week: "proximos", calendar: "calendario", finance: "financas", studies: "estudos", beauty: "beleza", vault: "senhas" }[currentView] || "hoje";
+    const key = { today: "hoje", week: "proximos", calendar: "calendario", finance: "financas", studies: "estudos", lists: "listas", vault: "senhas" }[currentView] || "hoje";
     const src = "img/area-" + key + ".svg";
     if (art.getAttribute("src") !== src) art.setAttribute("src", src);
   }

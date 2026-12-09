@@ -24,7 +24,7 @@ const ASSETS_TO_CACHE = [
   '/img/area-calendario.svg',
   '/img/area-financas.svg',
   '/img/area-estudos.svg',
-  '/img/area-beleza.svg',
+  '/img/area-listas.svg',
   '/img/area-senhas.svg'
 ];
 
@@ -127,7 +127,7 @@ function deepLinkForTag(tag) {
   if (id.startsWith('exam-')) return 'provas';
   if (id.startsWith('studies-reviews-')) return 'revisoes';
   if (id.startsWith('fin-')) return 'financas';
-  if (id.startsWith('beauty-')) return 'beleza';
+  if (id.startsWith('lists-')) return 'listas';
   return '';
 }
 

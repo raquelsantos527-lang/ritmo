@@ -56,7 +56,7 @@
     {
       "name": "Lista de compras",
       "short_name": "Compras",
-      "description": "Abrir a lista de compras de Beleza",
+      "description": "Abrir a lista do mercado",
       "url": "/?abrir=compras",
       "icons": [
         {

@@ -17,12 +17,12 @@ const appSource = fs.readFileSync(path.join(PUBLIC, "app.js"), "utf8");
 
 // Variáveis internas expostas aos testes (getters, porque muitas são `let`).
 const EXPOSE = `
-  get tasks() { return tasks; }, set tasks(v) { tasks = v; }, get financeState() { return financeState; }, get beautyState() { return beautyState; },
+  get tasks() { return tasks; }, set tasks(v) { tasks = v; }, get financeState() { return financeState; }, get listsState() { return listsState; },
   get currentView() { return currentView; }, set currentView(v) { currentView = v; }, yourDayItems, renderYourDay,
-  get beautyTab() { return beautyTab; }, get stateHydrated() { return stateHydrated; },
+  get listsTab() { return listsTab; }, get stateHydrated() { return stateHydrated; },
   get financeUnlockedMonthKey() { return financeUnlockedMonthKey; }, set financeActiveMonthIndex(v) { financeActiveMonthIndex = v; }, renderStudies,
   financePerDay, renderFinanceSummary, parseMoney, moneyInputDisplay, buildMorningSummaryReminders, set userPreferences(v) { userPreferences = v; },
-  get userPreferences() { return userPreferences; }, exportAllData, beautyShoppingToggle, beautyPriceInfo, renderBeauty, save, saveFinance, saveBeauty,
+  get userPreferences() { return userPreferences; }, exportAllData, listsAddItem, listsToggle, listsToTask, listsRemindersDue, buildListsPushReminders, renderLists, save, saveFinance, saveLists, LISTS_ROW_ID,
   render, renderFinance, isMonthEditable, financeActiveMonth, latestFinanceMonthKey, fifthBusinessDay, financeCycleKeyOf, financeCycleBounds,
   financeDueDate, autoEntrada, financeSplitTotals, financeSplitOn, buildFinancePushReminders, investmentProjection, normalizeFinance, goalStatus,
   investmentsSummary, renderInvestments, openInvestContribModal, currentMonthKey, addMonthsToKey, mergeValue, itemIdentity, stableStringify,
@@ -30,7 +30,7 @@ const EXPOSE = `
   set calSelectedDate(v) { calSelectedDate = v; }, SYNCED_DOC_IDS, BACKUP_SECTIONS, get bibState() { return bibState; }, saveBib, bibImportText, bibFromSeed,
   bibGenerateWeek, bibCompleteBlock, bibReopenBlock, bibMetrics, bibSearch, bibNextTopic, bibDeleteTopic, bibUndo, bibSaveBlock, bibSaveLog,
   bibDeleteLog, bibDoReview, bibMergeIn, normalizeBib, BIB_ROW_ID, bibRoutineHtml, bibWeekStart, renderBibTab, STATE_ROW_ID, FINANCE_ROW_ID,
-  addDaysIso, normalizeSearchText, routineBlocksFor, resolveTaskSlot, reorderTaskInList, reorderRoutineTask, reorderRoutineStep, planTaskTo,
+  addDaysIso, normalizeSearchText, routineBlocksFor, resolveTaskSlot, reorderTaskInList, reorderRoutineTask, planTaskTo,
   placeInWeekPlan, suggestTaskSlot, openTaskModal, normalizeTask, today, toIsoDate, renderWeather
 `;
 

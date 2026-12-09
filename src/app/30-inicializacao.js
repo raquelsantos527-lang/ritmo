@@ -3,7 +3,7 @@ initYourDay();
 initRoutineToday();
 initTaskSlotPicker();
 initStudiesScreen();
-initBeautyEvents();
+initListsEvents();
 initDebts();
 initRepeatModal();
 initVault();

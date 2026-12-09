@@ -8,14 +8,14 @@
 //   3. quando a conexão volta, juntamos base + versão local + versão da nuvem
 //      (merge de três vias, item por item nas listas com id) e gravamos o
 //      resultado — as mudanças dos dois lados ficam.
-const SYNCED_DOC_IDS = [1, 2, 5, 7, 10];
+const SYNCED_DOC_IDS = [1, 2, 7, 10, 11];
 const reconcilingDocs = new Set();
 const syncErrors = new Map();
 const syncSuccessAt = new Map();
 const SYNC_DOC_LABELS = { 1: "Tarefas e listas", 2: "Finanças", 5: "Beleza", 7: "Senhas (cifradas)", 10: "Biblioteca de estudos" };
 
 function docHydrated(id) {
-  return ({ 1: stateHydrated, 2: financeHydrated, 5: beautyHydrated, 7: vaultHydrated, 10: bibHydrated })[Number(id)] === true;
+  return ({ 1: stateHydrated, 2: financeHydrated, 7: vaultHydrated, 10: bibHydrated, 11: listsHydrated })[Number(id)] === true;
 }
 
 // Usado pelo painel "Estado da sincronização" (dentro de Backups).
@@ -165,7 +165,7 @@ function localDocData(id) {
   const clone = (v) => JSON.parse(JSON.stringify(v));
   if (id === STATE_ROW_ID) return clone(stateDocData());
   if (id === FINANCE_ROW_ID) return clone(financeState);
-  if (id === BEAUTY_ROW_ID) return clone(beautyState);
+  if (id === LISTS_ROW_ID) return clone(listsState);
   if (id === BIB_ROW_ID) return clone(bibState);
   if (id === VAULT_ROW_ID) return vaultState ? clone(vaultState) : null;
   return null;
@@ -173,14 +173,14 @@ function localDocData(id) {
 function applyDocLocally(id, data, options) {
   if (id === STATE_ROW_ID) applyRemoteState(data);
   else if (id === FINANCE_ROW_ID) applyFinanceRemote(data, options);
-  else if (id === BEAUTY_ROW_ID) applyBeautyRemote(data);
+  else if (id === LISTS_ROW_ID) applyListsRemote(data);
   else if (id === BIB_ROW_ID) applyBibRemote(data);
   else if (id === VAULT_ROW_ID) applyVaultRemote(data);
 }
 function markDocHydrated(id) {
   if (id === STATE_ROW_ID) stateHydrated = true;
   else if (id === FINANCE_ROW_ID) financeHydrated = true;
-  else if (id === BEAUTY_ROW_ID) beautyHydrated = true;
+  else if (id === LISTS_ROW_ID) listsHydrated = true;
   else if (id === BIB_ROW_ID) bibHydrated = true;
   else if (id === VAULT_ROW_ID) vaultHydrated = true;
 }

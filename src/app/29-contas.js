@@ -78,7 +78,7 @@ async function completeUnlock(user) {
 // ter contas). Senhas já guarda por conta e não entra aqui.
 function sharedLocalSectionKeys() {
   return [STORAGE_KEY, BUCKETS_STORAGE_KEY, PREFERENCES_STORAGE_KEY, FINANCE_STORAGE_KEY,
-    BIB_STORAGE_KEY, BEAUTY_STORAGE_KEY];
+    BIB_STORAGE_KEY, LISTS_STORAGE_KEY, "ritmo-beauty-v1"];
 }
 // Tira deste navegador os dados das seções (na memória e no localStorage) e
 // esquece a sincronização da conta `uid`: a "base" (última versão sincronizada),
@@ -92,7 +92,7 @@ function clearLocalSectionData(uid) {
   userPreferences = normalizePreferences(null);
 
   financeState = defaultFinanceState();
-  beautyState = defaultBeautyState();
+  listsState = listsEmpty();
   bibState = bibEmpty();
   if (!uid) return;
   try {
@@ -114,7 +114,7 @@ function prepareLocalStateForUser(uid) {
     tasks = [];
     userBuckets = sanitizeBuckets(structuredClone(DEFAULT_BUCKETS));
     financeState = defaultFinanceState();
-    beautyState = defaultBeautyState();
+    listsState = listsEmpty();
     bibState = bibEmpty();
     localStorage.removeItem(BIB_STORAGE_KEY);
     userPreferences = normalizePreferences(null);
@@ -122,7 +122,7 @@ function prepareLocalStateForUser(uid) {
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(BUCKETS_STORAGE_KEY);
     localStorage.removeItem(FINANCE_STORAGE_KEY);
-    localStorage.removeItem(BEAUTY_STORAGE_KEY);
+    localStorage.removeItem(LISTS_STORAGE_KEY);
     localStorage.setItem(userReadyKey, "true");
   }
   localStorage.setItem(AUTH_LOCAL_UID_KEY, uid);
@@ -159,7 +159,7 @@ function seedFirestoreFromLocal() {
   const seeds = [
     { id: STATE_ROW_ID, data: stateDocData() },
     { id: FINANCE_ROW_ID, data: financeState },
-    { id: BEAUTY_ROW_ID, data: beautyState },
+    { id: LISTS_ROW_ID, data: listsState },
     { id: BIB_ROW_ID, data: bibState }
   ];
   seeds.forEach((s) => {

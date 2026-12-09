@@ -37,7 +37,7 @@
             <button class="nav-item" data-view="calendar"><span>📅</span> <span class="nav-label">Calendário</span> <b class="count-badge" id="calendarCount">0</b></button>
             <button class="nav-item finance-nav" data-view="finance"><span class="finance-r">R</span> <span class="nav-label">Finanças</span> <b class="count-badge" id="financeCount">0</b></button>
             <button class="nav-item studies-nav" data-view="studies"><span class="studies-r">r</span> <span class="nav-label">Estudos</span> <b class="count-badge" id="studiesCount">0</b></button>
-            <button class="nav-item beauty-nav" data-view="beauty"><span class="beauty-r">r</span> <span class="nav-label">Beleza</span> <b class="count-badge" id="beautyCount">0</b></button>
+            <button class="nav-item lists-nav" data-view="lists"><span>☰</span> <span class="nav-label">Listas</span> <b class="count-badge" id="listsCount">0</b></button>
 
             <button class="nav-item vault-nav" data-view="vault"><span>🔐</span> <span class="nav-label">Senhas</span></button>
           </div>
@@ -351,18 +351,7 @@
 
         <section class="vault-section hidden" id="vaultSection" aria-label="Senhas"></section>
 
-        <section class="beauty-section hidden" id="beautySection" aria-label="Beleza">
-          <div class="beauty-tabs" id="beautyTabs" role="tablist">
-            <button type="button" class="beauty-tab active" data-beauty-tab="routine" role="tab" aria-selected="true">Rotina</button>
-            <button type="button" class="beauty-tab" data-beauty-tab="hair" role="tab" aria-selected="false">Cabelo &amp; corpo</button>
-            <button type="button" class="beauty-tab" data-beauty-tab="closet" role="tab" aria-selected="false">Armário</button>
-            <button type="button" class="beauty-tab" data-beauty-tab="shopping" role="tab" aria-selected="false">Compras</button>
-            <button type="button" class="beauty-tab" data-beauty-tab="trials" role="tab" aria-selected="false">Teste de produto</button>
-            <button type="button" class="beauty-tab" data-beauty-tab="perfumes" role="tab" aria-selected="false">Perfumes</button>
-            <button type="button" class="beauty-tab" data-beauty-tab="wishlist" role="tab" aria-selected="false">Desejos e amostras</button>
-          </div>
-          <div class="beauty-panel" id="beautyPanel"></div>
-        </section>
+        <section class="lists-section hidden" id="listsSection" aria-label="Listas"></section>
       </main>
     </div>
 
@@ -426,120 +415,6 @@
         <div class="weekly-footer">
           <button type="button" class="primary-button" id="weeklyReviewFinish">Concluir revisão</button>
         </div>
-      </section>
-    </div>
-
-    <!-- Beleza: produto de skin care -->
-    <div class="modal-backdrop hidden" id="beautyProductBackdrop">
-      <section class="task-modal beauty-modal" role="dialog" aria-modal="true" aria-labelledby="beautyProductTitle">
-        <div class="modal-header">
-          <h2 id="beautyProductTitle">Novo produto</h2>
-          <button class="icon-button" type="button" id="beautyProductClose" aria-label="Fechar">×</button>
-        </div>
-        <form id="beautyProductForm">
-          <label>Produto
-            <input name="name" maxlength="120" required placeholder="Ex.: Sérum de vitamina C" />
-          </label>
-          <div class="form-grid">
-            <label>Marca
-              <input name="brand" maxlength="80" placeholder="Ex.: La Roche-Posay" />
-            </label>
-            <label>Categoria
-              <select name="category">
-                <option>Limpeza</option><option>Tônico</option><option>Sérum</option><option>Hidratante</option><option>Protetor solar</option>
-                <option>Esfoliante</option><option>Máscara</option><option>Área dos olhos</option><option>Demaquilante</option><option>Cabelo</option><option>Outro</option>
-              </select>
-            </label>
-          </div>
-          <label>Ativo principal
-            <input name="active" maxlength="120" placeholder="Ex.: retinol 0,3%, niacinamida, ácido salicílico" />
-          </label>
-          <div class="form-grid">
-            <label>Aberto em
-              <input name="openedAt" type="date" />
-            </label>
-            <label>Validade depois de aberto
-              <select name="paoMonths">
-                <option value="">Não sei</option>
-                <option value="3">3 meses (3M)</option><option value="6">6 meses (6M)</option><option value="9">9 meses (9M)</option>
-                <option value="12">12 meses (12M)</option><option value="18">18 meses (18M)</option><option value="24">24 meses (24M)</option><option value="36">36 meses (36M)</option>
-              </select>
-            </label>
-          </div>
-          <div class="form-grid">
-            <label>Preço (R$)
-              <input name="price" inputmode="decimal" maxlength="12" placeholder="Ex.: 89,90" />
-            </label>
-            <label>Onde comprar
-              <input name="store" maxlength="120" placeholder="Ex.: Drogasil, Sephora" />
-            </label>
-          </div>
-          <p class="beauty-form-hint">A validade depois de aberto é o desenho de um potinho com "6M", "12M"… no rótulo.</p>
-          <div class="modal-actions">
-            <button class="delete-button hidden" type="button" id="beautyProductDelete">Excluir</button>
-            <span></span>
-            <button class="secondary-button" type="button" id="beautyProductCancel">Cancelar</button>
-            <button class="primary-button beauty-primary" type="submit">Salvar</button>
-          </div>
-        </form>
-      </section>
-    </div>
-
-    <!-- Beleza: perfume -->
-    <div class="modal-backdrop hidden" id="beautyPerfumeBackdrop">
-      <section class="task-modal beauty-modal" role="dialog" aria-modal="true" aria-labelledby="beautyPerfumeTitle">
-        <div class="modal-header">
-          <h2 id="beautyPerfumeTitle">Novo perfume</h2>
-          <button class="icon-button" type="button" id="beautyPerfumeClose" aria-label="Fechar">×</button>
-        </div>
-        <form id="beautyPerfumeForm">
-          <label>Perfume
-            <input name="name" maxlength="120" required placeholder="Ex.: Light Blue" />
-          </label>
-          <div class="form-grid">
-            <label>Marca
-              <input name="brand" maxlength="80" placeholder="Ex.: Dolce &amp; Gabbana" />
-            </label>
-            <label>Concentração
-              <select name="concentration">
-                <option value="">Não sei</option><option>Body splash</option><option>Colônia</option><option>EDT</option><option>EDP</option><option>Parfum</option><option>Extrait</option>
-              </select>
-            </label>
-          </div>
-          <div class="form-grid">
-            <label>Família olfativa
-              <select name="family">
-                <option value="">Não sei</option><option>Cítrico</option><option>Aquático</option><option>Verde</option><option>Floral</option><option>Frutado</option><option>Fougère</option>
-                <option>Chipre</option><option>Amadeirado</option><option>Oriental / Âmbar</option><option>Gourmand</option><option>Couro</option><option>Especiado</option>
-              </select>
-            </label>
-            <label>Formato
-              <select name="format">
-                <option value="frasco">Frasco</option><option value="decant">Decant</option><option value="amostra">Amostra</option>
-              </select>
-            </label>
-          </div>
-          <label>Notas de saída
-            <input name="notesTop" maxlength="200" placeholder="Ex.: bergamota, limão siciliano" />
-          </label>
-          <label>Notas de coração
-            <input name="notesHeart" maxlength="200" placeholder="Ex.: jasmim, rosa" />
-          </label>
-          <div class="form-grid">
-            <label>Notas de fundo
-              <input name="notesBase" maxlength="200" placeholder="Ex.: âmbar, almíscar" />
-            </label>
-            <label>Preço pago (R$)
-              <input name="price" inputmode="decimal" maxlength="12" placeholder="Para o custo por uso" />
-            </label>
-          </div>
-          <div class="modal-actions">
-            <button class="delete-button hidden" type="button" id="beautyPerfumeDelete">Excluir</button>
-            <span></span>
-            <button class="secondary-button" type="button" id="beautyPerfumeCancel">Cancelar</button>
-            <button class="primary-button beauty-primary" type="submit">Salvar</button>
-          </div>
-        </form>
       </section>
     </div>
 

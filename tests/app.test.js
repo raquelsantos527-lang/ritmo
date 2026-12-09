@@ -52,8 +52,7 @@ test("dados salvos continuam lá ao abrir o app de novo (ordem de carregamento)"
     s.financeState.months[0].fixed.push({ id: "conta-luz", name: "Conta de luz", value: 150, paid: false });
     s.saveFinance();
     s.bibImportText(JSON.stringify({ disciplinas: [{ id: "d-penal", nome: "Direito Penal" }] }));
-    s.beautyState.shopping = [{ id: "shp-1", name: "Protetor solar", done: false }];
-    s.saveBeauty();
+    s.listsAddItem("mercado", "Café");
     s.tasks = [...s.tasks, { id: "t-1", title: "Tarefa guardada", done: false, bucket: "today" }];
     s.save();
     await wait(100);
@@ -67,7 +66,7 @@ test("dados salvos continuam lá ao abrir o app de novo (ordem de carregamento)"
     const s = second.state;
     assert.ok(s.financeState.months[0].fixed.some((e) => e.name === "Conta de luz"), "finanças");
     assert.ok(s.bibState.disciplines.some((d) => d.name === "Direito Penal"), "estudos");
-    assert.ok(s.beautyState.shopping.some((i) => i.name === "Protetor solar"), "beleza");
+    assert.ok(s.listsState.items.some((i) => i.name === "Café"), "listas");
     assert.ok(titles(s.tasks).includes("Tarefa guardada"), "tarefas");
   } finally {
     second.close();
@@ -168,7 +167,7 @@ test("atalhos do ícone do app abrem a tela certa", async () => {
   const cases = [
     ["nova-tarefa", (app) => !app.document.querySelector("#modalBackdrop").classList.contains("hidden")],
     ["novo-gasto", (app) => app.state.currentView === "finance" && app.state.financeActiveMonth().variable.length === 1],
-    ["compras", (app) => app.state.currentView === "beauty" && app.state.beautyTab === "shopping"],
+    ["compras", (app) => app.state.currentView === "lists" && app.state.listsTab === "mercado"],
     ["senhas", (app) => app.state.currentView === "vault"]
   ];
   for (const [target, ok] of cases) {
@@ -202,7 +201,7 @@ test("Baixar meus dados: um arquivo com todas as seções, inclusive as arquivad
     assert.equal(file.sections["8"].data.plans[0].name, "Treino A");
     assert.equal(file.sections["4"].data.tasks[0].title, "Assunto antigo", "Estudos antigos vêm da nuvem");
     assert.equal(file.sections["6"].data.jurisprudence[0].reference, "Tema 1");
-    for (const id of ["2", "5", "10"]) assert.ok(file.sections[id], "seção " + id);
+    for (const id of ["2", "10", "11"]) assert.ok(file.sections[id], "seção " + id);
     // O app não lê nem grava mais os Estudos antigos: o documento fica intacto.
     app.state.save();
     await wait(100);
@@ -213,31 +212,55 @@ test("Baixar meus dados: um arquivo com todas as seções, inclusive as arquivad
   }
 });
 
-test("Lista de compras: guarda o preço ao marcar comprado e mostra último e mais barato", async () => {
-  const app = await loadApp();
+test("Listas: mercado, consumo e resolver; marcar, trazer de volta, lembrete e virar tarefa", async () => {
+  const cloud = new Map([["users/A/ritmo_state/5", { data: { products: [{ id: "p1", name: "Sérum antigo" }], perfumes: [] } }]]);
+  const app = await loadApp({ cloud });
   try {
     await app.login("A");
     const s = app.state;
-    const item = (id, price, store) => ({ id, name: "Protetor Solar", brand: "Marca X", category: "Skin care", qty: 1, price, store, done: false, doneAt: "", launched: false, createdAt: Date.now() });
-    s.beautyState.shopping = [item("a", 49.9, "Farmácia A"), item("b", 0, "Loja B")];
-    s.beautyShoppingToggle("a", true);
-    app.window.__promptAnswer = "39,90"; // sem preço: o app pergunta
-    s.beautyShoppingToggle("b", true);
-    const info = s.beautyPriceInfo({ name: "protetor solar", brand: "marca x" });
-    assert.equal(info.count, 2);
-    assert.equal(info.cheapest.price, 39.9);
-    assert.equal(info.cheapest.store, "Loja B");
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="lists"]').click();
+    assert.equal(s.currentView, "lists");
+    const form = doc.querySelector("#listsAddForm");
+    form.elements.name.value = "Café";
+    form.requestSubmit();
+    s.listsAddItem("mercado", "café"); // mesmo nome não duplica
+    s.listsAddItem("consumo", "Lâmpada da sala");
+    s.listsAddItem("resolver", "Renovar a CNH", { remindOn: s.today(), remindAt: "10:00" });
+    assert.equal(s.listsState.items.filter((i) => i.list === "mercado").length, 1);
+    assert.equal(doc.querySelector("#listsCount").textContent, "3");
 
-    // Item novo do mesmo produto mostra a dica na lista.
-    s.beautyState.shopping.push(item("c", 0, ""));
-    app.document.querySelector('.nav-item[data-view="beauty"]').click();
-    app.document.querySelector("#beautyTabs [data-beauty-tab='shopping']").click();
-    const hint = app.document.querySelector(".shop-price-hint");
-    assert.ok(hint && hint.textContent.includes("39,90") && hint.textContent.includes("Loja B"), hint && hint.textContent);
+    // Comprou: vai para Comprados e não volta sozinho; ↺ traz de volta.
+    const cafe = s.listsState.items.find((i) => i.name === "Café");
+    s.listsToggle(cafe.id, true);
+    s.renderLists();
+    assert.match(doc.querySelector(".ls-done").textContent, /Café/);
+    s.listsAddItem("mercado", "Café");
+    assert.equal(s.listsState.items.filter((i) => i.name === "Café").length, 1, "volta o mesmo item, sem duplicar");
+    assert.equal(s.listsState.items.find((i) => i.name === "Café").done, false);
 
-    // Desmarcar tira a compra do histórico.
-    s.beautyShoppingToggle("b", false);
-    assert.equal(s.beautyPriceInfo({ name: "Protetor Solar", brand: "Marca X" }).count, 1);
+    // Lembrete: aparece em Seu dia e vira lembrete push.
+    const due = s.listsRemindersDue(s.today());
+    assert.deepEqual(Array.from(due, (i) => i.name), ["Renovar a CNH"]);
+    assert.ok(s.yourDayItems().some((i) => i.kind === "list" && i.text.includes("Renovar a CNH")));
+    const future = s.listsAddItem("consumo", "Presente da mãe", { remindOn: "2099-01-01" });
+    assert.ok(s.buildListsPushReminders(new Date()).some((r) => r.taskId === "lists-" + future.id));
+
+    // Levar para o Hoje: vira tarefa e sai da lista.
+    const cnh = s.listsState.items.find((i) => i.name === "Renovar a CNH");
+    const task = s.listsToTask(cnh.id, s.today());
+    assert.equal(task.title, "Renovar a CNH");
+    assert.equal(task.date, s.today());
+    assert.ok(!s.listsState.items.some((i) => i.id === cnh.id));
+    assert.ok(s.tasks.some((t) => t.id === task.id));
+
+    // Grava no documento 11; a Beleza (5) fica intacta na nuvem e nos backups.
+    await wait(100);
+    assert.ok(cloud.get("users/A/ritmo_state/11").data.items.length >= 3);
+    assert.deepEqual(cloud.get("users/A/ritmo_state/5").data.products[0].name, "Sérum antigo");
+    assert.ok(s.SYNCED_DOC_IDS.includes(11) && !s.SYNCED_DOC_IDS.includes(5));
+    assert.ok(s.BACKUP_SECTIONS.some((x) => x.id === 5) && s.BACKUP_SECTIONS.some((x) => x.id === 11));
+    assert.equal(doc.querySelector('.nav-item[data-view="beauty"]'), null);
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
@@ -270,19 +293,13 @@ test("Finanças: quanto posso gastar por dia desconta parcelas que ainda vão sa
   }
 });
 
-test("Hoje em blocos: arrastar muda a ordem das tarefas e dos passos, e leva a tarefa para outro bloco", async () => {
+test("Hoje em blocos: arrastar muda a ordem das tarefas e leva a tarefa para outro bloco", async () => {
   const app = await loadApp();
   try {
     await app.login("A");
     const s = app.state;
     const blocks = s.routineBlocksFor(s.today());
     const last = blocks[blocks.length - 1].id;
-    s.beautyState.steps = [
-      { id: "p1", name: "Limpeza", period: "pm", days: [] },
-      { id: "p2", name: "Sérum", period: "pm", days: [] },
-      { id: "p3", name: "Hidratante", period: "pm", days: [] },
-      { id: "a1", name: "Protetor", period: "am", days: [] }
-    ];
     s.tasks = [
       s.normalizeTask({ id: "a", title: "Arrumar a bolsa", bucket: "Hoje", slot: last, time: "20:00" }),
       s.normalizeTask({ id: "b", title: "Ler", bucket: "Hoje", slot: last, time: "21:00" }),
@@ -313,13 +330,6 @@ test("Hoje em blocos: arrastar muda a ordem das tarefas e dos passos, e leva a t
     // A ordem continua ao abrir de novo (normalizada).
     assert.equal(s.normalizeTask(JSON.parse(JSON.stringify(s.tasks.find((t) => t.id === "c")))).routineOrder, 1);
 
-    // Passos da noite: "Hidratante" para antes de "Limpeza"; não mistura com a manhã.
-    s.reorderRoutineStep("p3", "p1", false);
-    const steps = Array.from(doc.querySelectorAll(`.rt-block[data-block="noite"] [data-rt-steprow]`), (el) => el.dataset.rtSteprow);
-    assert.deepEqual(steps, ["p3", "p1", "p2"]);
-    s.reorderRoutineStep("a1", "p1", false);
-    assert.equal(s.beautyState.steps.find((x) => x.id === "a1").period, "am");
-    assert.deepEqual(Array.from(s.beautyState.steps, (x) => x.id).filter((id) => id.startsWith("p")), ["p3", "p1", "p2"]);
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
@@ -471,90 +481,6 @@ const isoOffset = (days) => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).toISOString().slice(0, 10);
 };
 
-test("Beleza: teste de produto de cabelo por lavagem, com antes, duração e veredito", async () => {
-  const cloud = new Map();
-  const app = await loadApp({ cloud });
-  let storage;
-  try {
-    await app.login("A");
-    const s = app.state;
-    const doc = app.document;
-    const now = new Date();
-    const iso = (o) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + o, 12).toISOString().slice(0, 10);
-    s.beautyState.products = [
-      { id: "p1", name: "Máscara Cachos", brand: "Marca", category: "Cabelo", active: "", openedAt: "", paoMonths: 0, level: "cheio", price: 0, store: "", createdAt: 1 },
-      { id: "p2", name: "Sérum C", brand: "", category: "Sérum", active: "", openedAt: "", paoMonths: 0, level: "cheio", price: 0, store: "", createdAt: 2 }
-    ];
-    s.saveBeauty();
-    doc.querySelector('.nav-item[data-view="beauty"]').click();
-    doc.querySelector('[data-beauty-tab="trials"]').click();
-    const panel = doc.querySelector("#beautyPanel");
-    panel.querySelector("#beautyTrialProduct").value = "p1";
-    panel.querySelector('[data-beauty-action="start-trial"]').click();
-    const t = s.beautyState.trials[0];
-    assert.equal(t.kind, "hair");
-
-    // Antes: brilho 2, frizz 4. Lavagem de hoje: brilho 4, frizz 2.
-    const press = (sel) => doc.querySelector("#beautyPanel " + sel).click();
-    press('[data-trial-baseline][data-metric="shine"][data-value="2"]');
-    press('[data-trial-baseline][data-metric="frizz"][data-value="4"]');
-    press('[data-trial][data-metric="shine"][data-value="4"]');
-    press('[data-trial][data-metric="frizz"][data-value="2"]');
-    assert.deepEqual({ ...t.baseline }, { shine: 2, frizz: 4 });
-    assert.equal(t.entries[iso(0)].shine, 4);
-    assert.ok(s.beautyState.hairLog[iso(0)].includes("Lavar cabelo"), "lavagem marca o cuidado do dia");
-    const card = doc.querySelector("#beautyPanel .hair-trial");
-    assert.ok(card.textContent.includes("Lavagem 1 de 8"));
-    assert.equal(card.querySelectorAll(".hair-trend.up").length, 2, "brilho subiu e frizz caiu: os dois melhoraram");
-
-    const note = card.querySelector("[data-trial-note]");
-    note.value = "com leave-in";
-    note.dispatchEvent(new app.window.Event("change", { bubbles: true }));
-    assert.equal(t.entries[iso(0)].note, "com leave-in");
-
-    // Lavagem de ontem: pergunta quantos dias durou.
-    t.entries[iso(-1)] = { shine: 3 };
-    s.saveBeauty();
-    doc.querySelector('[data-beauty-tab="trials"]').click();
-    press(`[data-trial-lasted][data-date="${iso(-1)}"][data-value="3"]`);
-    assert.equal(t.entries[iso(-1)].lasted, 3);
-
-    // Cabelo & corpo mostra o teste em andamento.
-    doc.querySelector('[data-beauty-tab="hair"]').click();
-    assert.ok(doc.querySelector("#beautyPanel .hair-trial-mini").textContent.includes("Máscara Cachos"));
-
-    // Produto de pele continua no teste diário de antes.
-    doc.querySelector('[data-beauty-tab="trials"]').click();
-    doc.querySelector("#beautyPanel #beautyTrialProduct").value = "p2";
-    doc.querySelector('#beautyPanel [data-beauty-action="start-trial"]').click();
-    assert.equal(s.beautyState.trials[1].kind, "skin");
-
-    const verdict = doc.querySelector(`#beautyPanel [data-trial-verdict="${t.id}"]`);
-    verdict.value = "ótimo no day-after";
-    verdict.dispatchEvent(new app.window.Event("change", { bubbles: true }));
-    doc.querySelector(`#beautyPanel [data-trial-decide="${t.id}"][data-decision="fica"]`).click();
-    assert.equal(t.decision, "fica");
-    assert.ok(doc.querySelector("#beautyPanel").textContent.includes("ótimo no day-after"));
-    assert.deepEqual(app.errors, []);
-    storage = app.storageSnapshot();
-  } finally {
-    app.close();
-  }
-  // Recarregar mantém tipo, antes, duração e anotação.
-  const again = await loadApp({ cloud, storage });
-  try {
-    await again.login("A");
-    const t = again.state.beautyState.trials.find((x) => x.kind === "hair");
-    assert.ok(t, "teste de cabelo continua lá");
-    assert.equal(t.baseline.frizz, 4);
-    assert.equal(Object.values(t.entries).find((e) => e.lasted).lasted, 3);
-    assert.ok(Object.values(t.entries).some((e) => e.note === "com leave-in"));
-    assert.equal(t.verdict, "ótimo no day-after");
-  } finally {
-    again.close();
-  }
-});
-
 test("Finanças: metas antigas (texto) viram metas com id estável e o resto do investimento é preservado", async () => {
   const app = await loadApp();
   try {
@@ -653,7 +579,7 @@ test("Finanças: projeção do investimento (ritmo atual, prazo e rendimento)", 
   }
 });
 
-test("Busca geral: acha tarefas, estudos (pelas fontes), gastos e Beleza, abre o item e não lê as senhas", async () => {
+test("Busca geral: acha tarefas, estudos (pelas fontes), gastos e Listas, abre o item e não lê as senhas", async () => {
   const app = await loadApp();
   try {
     await app.login("A");
@@ -666,8 +592,7 @@ test("Busca geral: acha tarefas, estudos (pelas fontes), gastos e Beleza, abre o
     ] }] }] }));
     s.financeActiveMonth().variable.push({ id: "g1", name: "Passagem de ônibus", value: 5, paid: false, category: "" });
     s.saveFinance();
-    s.beautyState.products.push({ id: "p1", name: "Protetor solar passa fácil", brand: "X", category: "Outro", active: "" });
-    s.saveBeauty();
+    s.listsAddItem("consumo", "Passadeira do corredor");
 
     doc.dispatchEvent(new app.window.KeyboardEvent("keydown", { key: "/", bubbles: true }));
     const backdrop = doc.querySelector("#globalSearchBackdrop");
@@ -676,7 +601,7 @@ test("Busca geral: acha tarefas, estudos (pelas fontes), gastos e Beleza, abre o
     input.value = "pass";
     input.dispatchEvent(new app.window.Event("input", { bubbles: true }));
     const groups = Array.from(doc.querySelectorAll(".gs-group h3"), (h) => h.textContent.replace(/\s*\d+$/, "").trim());
-    assert.deepEqual(groups, ["Tarefas", "Finanças", "Beleza"]);
+    assert.deepEqual(groups, ["Tarefas", "Finanças", "Listas"]);
 
     input.value = "nepotismo";
     input.dispatchEvent(new app.window.Event("input", { bubbles: true }));
@@ -1126,7 +1051,7 @@ test("todas as telas e abas de Estudos abrem sem erro (depois da saída dos Estu
   try {
     await app.login("A");
     const doc = app.document;
-    for (const view of ["today", "week", "calendar", "finance", "studies", "beauty", "vault"]) {
+    for (const view of ["today", "week", "calendar", "finance", "studies", "lists", "vault"]) {
       doc.querySelector(`.nav-item[data-view="${view}"]`).click();
       await wait(20);
     }

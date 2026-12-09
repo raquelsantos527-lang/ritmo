@@ -1,6 +1,6 @@
 // ===== Busca geral =====
 // Uma busca só para o app inteiro: tarefas, tópicos da Biblioteca de estudos
-// (pelas fontes também), gastos de todos os meses e Beleza (produtos, perfumes, compras). Abre pelo 🔍 do topo, por "/"
+// (pelas fontes também), gastos de todos os meses e as Listas (mercado, consumo, resolver). Abre pelo 🔍 do topo, por "/"
 // ou Ctrl+K. Senhas ficam de fora de propósito: o cofre é cifrado e nada dele
 // deve ser lido fora da tela de Senhas.
 const GLOBAL_SEARCH_PER_GROUP = 6;
@@ -56,18 +56,14 @@ function globalSearchResults(raw) {
   });
   add("Finanças", money.sort((a, b) => b.key.localeCompare(a.key)));
 
-  const openBeauty = (tab, then) => () => { currentView = "beauty"; beautyTab = tab; render(); if (then) then(); };
-  add("Beleza", [
-    ...beautyState.products.filter((p) => globalSearchMatches(query, [p.name, p.brand, p.category, p.active])).map((p) => ({
-      title: p.name, sub: ["Produto", p.brand, p.category].filter(Boolean).join(" · "), open: openBeauty("closet", () => openBeautyProductModal(p))
-    })),
-    ...beautyState.perfumes.filter((p) => globalSearchMatches(query, [p.name, p.brand, p.family])).map((p) => ({
-      title: p.name, sub: ["Perfume", p.brand, p.family].filter(Boolean).join(" · "), open: openBeauty("perfumes", () => openBeautyPerfumeModal(p))
-    })),
-    ...beautyState.shopping.filter((i) => globalSearchMatches(query, [i.name, i.brand, i.category])).map((i) => ({
-      title: i.name, sub: ["Lista de compras", i.brand, i.category].filter(Boolean).join(" · "), open: openBeauty("shopping")
-    }))
-  ]);
+  add("Listas", listsState.items.filter((i) => globalSearchMatches(query, [i.name, i.note, i.qty])).map((i) => {
+    const list = LISTS.find((l) => l.id === i.list);
+    return {
+      title: `${list.icon} ${i.name}`,
+      sub: [list.name, i.done ? (i.list === "resolver" ? "resolvida" : "comprado") : "pendente", i.note].filter(Boolean).join(" · "),
+      open: () => { currentView = "lists"; listsTab = i.list; render(); }
+    };
+  }));
   return groups;
 }
 
