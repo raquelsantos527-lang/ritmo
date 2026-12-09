@@ -12,7 +12,8 @@ const BACKUP_SECTIONS = [
   { id: FINANCE_ROW_ID, label: "Finanças" },
   { id: HEALTH_ROW_ID, label: "Saúde (arquivada)" },
   { id: STUDIES_ROW_ID, label: "Estudos antigos (arquivado)" },
-  { id: BEAUTY_ROW_ID, label: "Beleza" },
+  { id: LISTS_ROW_ID, label: "Listas" },
+  { id: BEAUTY_ROW_ID, label: "Beleza (arquivada)" },
   { id: STUDY_LIB_ROW_ID, label: "Jurisprudência e provas (arquivado)" },
   { id: BIB_ROW_ID, label: "Biblioteca de estudos" },
   { id: VAULT_ROW_ID, label: "Senhas (cifradas)" },
@@ -36,6 +37,7 @@ function backupSectionSummary(id, data) {
   if (id === BIB_ROW_ID) return (Array.isArray(data.topics) ? data.topics.length : 0) + " tópicos, " + (Array.isArray(data.blocks) ? data.blocks.length : 0) + " blocos, " + (Array.isArray(data.logs) ? data.logs.length : 0) + " registros";
   if (id === WORKOUT_ROW_ID) return (Array.isArray(data.plans) ? data.plans.length : 0) + " treinos no cronograma, " + (Array.isArray(data.logs) ? data.logs.length : 0) + " registros";
   if (id === VAULT_ROW_ID) return (Array.isArray(data.items) ? data.items.length : 0) + " senhas cifradas";
+  if (id === LISTS_ROW_ID) return (Array.isArray(data.items) ? data.items.length : 0) + " itens";
   if (id === BEAUTY_ROW_ID) return (Array.isArray(data.products) ? data.products.length : 0) + " produtos, " + (Array.isArray(data.perfumes) ? data.perfumes.length : 0) + " perfumes";
   return "salvo";
 }
@@ -180,7 +182,7 @@ async function restoreCloudBackup(manifest) {
     const appliers = {
       [STATE_ROW_ID]: applyRemoteState,
       [FINANCE_ROW_ID]: applyFinanceRemote,
-      [BEAUTY_ROW_ID]: applyBeautyRemote,
+      [LISTS_ROW_ID]: applyListsRemote,
       [BIB_ROW_ID]: applyBibRemote,
       [VAULT_ROW_ID]: applyVaultRemote
     };
@@ -314,8 +316,8 @@ function listenToFirestore() {
   }));
   const unFin = listenToFinance();
   if (unFin) unsubscribeFirestore.push(unFin);
-  const unBeauty = listenToBeauty();
-  if (unBeauty) unsubscribeFirestore.push(unBeauty);
+  const unLists = listenToLists();
+  if (unLists) unsubscribeFirestore.push(unLists);
   const unBib = listenToBib();
   if (unBib) unsubscribeFirestore.push(unBib);
   const unVault = listenToVault();

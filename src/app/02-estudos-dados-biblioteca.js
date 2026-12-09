@@ -33,7 +33,7 @@ const BIB_PALETTE = ["#2563EB", "#7C3AED", "#059669", "#BE185D", "#DC2626", "#D9
 const BIB_LIMITS = { topics: 4000, logs: 4000, blocks: 4000 };
 
 function bibEmpty() {
-  return { version: 1, concurso: null, disciplines: [], matters: [], topics: [], blocks: [], logs: [], template: [], trail: [] };
+  return { version: 1, concurso: null, disciplines: [], matters: [], topics: [], blocks: [], logs: [], template: [], trail: [], migrations: [] };
 }
 
 function normalizeBib(raw) {
@@ -154,7 +154,9 @@ function normalizeBib(raw) {
   return {
     version: 1,
     concurso: c ? { name: str(c.name, 200), organ: str(c.organ, 200), board: str(c.board, 80), style: str(c.style, 300), note: str(c.note, 1000), editalDate: iso(c.editalDate) } : null,
-    disciplines, matters, topics, blocks, logs, template, trail
+    disciplines, matters, topics, blocks, logs, template, trail,
+    // Ajustes únicos já feitos nesta biblioteca (ver bibMigrate).
+    migrations: [...new Set(list(r.migrations).map((x) => str(x, 80)).filter(Boolean))].slice(0, 50)
   };
 }
 
@@ -189,6 +191,8 @@ function applyBibRemote(data) {
   bibState = normalizeBib(data);
   try { localStorage.setItem(BIB_STORAGE_KEY, JSON.stringify(bibState)); } catch {}
   bibAfterChange();
+  // Ajustes únicos só depois de a nuvem chegar (nunca sobre dados velhos do aparelho).
+  setTimeout(() => { if (typeof bibMigrate === "function" && bibMigrate()) bibCommit(); }, 0);
 }
 function listenToBib() {
   if (!fsDb) return;

@@ -13,7 +13,7 @@ function normalizeTask(raw) {
     bucket: raw.bucket || raw.category || "Caixa de entrada",
     repeat: raw.repeat || "none",
     // Bloco da rotina na tela Hoje ("" = automático; ver 18-rotina-hoje.js).
-    slot: TASK_SLOTS.includes(raw.slot) ? raw.slot : "",
+    slot: raw.slot === "trabalho" ? "tarde" : TASK_SLOTS.includes(raw.slot) ? raw.slot : "",
     done: Boolean(raw.done),
     notes: raw.notes || "",
     steps: Array.isArray(raw.steps) ? raw.steps.filter(Boolean).map((step) => ({

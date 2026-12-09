@@ -4,6 +4,11 @@ function formatShortDate(dateStr) {
   if (isNaN(d)) return dateStr;
   return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(d).replace(".", "");
 }
+function formatDateWithYear(iso) {
+  const d = new Date(iso + "T12:00:00");
+  if (isNaN(d)) return iso;
+  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" }).format(d);
+}
 function formatMinutes(total) {
   const h = Math.floor(total / 60);
   const m = Math.round(total % 60);

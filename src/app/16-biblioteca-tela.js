@@ -90,7 +90,7 @@ function bibTodayHtml() {
   if (due.length) {
     html += `<section class="hj-card"><div class="hj-card-head"><h3>Revisões</h3><span>${due.length} para fazer</span></div><ul class="an-list">${due.slice(0, 12).map(({ topic, review }) => {
       const disc = bibDisciplineOfTopic(topic);
-      return `<li class="an-item"><div class="an-item-main"><b>${bibEsc(topic.name)}</b><small>${disc ? bibEsc(disc.name) + " · " : ""}revisão de ${review.days} dia${review.days > 1 ? "s" : ""} · venceu em ${bibEsc(bibDayLabel(review.due))}</small></div>
+      return `<li class="an-item"><div class="an-item-main"><b>${bibEsc(topic.name)}</b><small>${disc ? bibEsc(disc.name) + " · " : ""}${bibEsc(bibReviewLabel(review))} · venceu em ${bibEsc(bibDayLabel(review.due))}</small></div>
         <div class="an-actions">${bibBtn("topic-open", "Ver fontes", `data-id="${bibEsc(topic.id)}"`)}${bibBtn("review-done", "Revisei", `data-topic="${bibEsc(topic.id)}" data-id="${bibEsc(review.id)}"`, "primary")}</div></li>`;
     }).join("")}</ul></section>`;
   }
@@ -373,9 +373,29 @@ function bibOpenComplete(blockId) {
     (t ? appField("Status do tópico", `<select name="topicStatus">${appOptions(Object.entries(BIB_TOPIC_STATUS), suggested)}</select>`, "Ao concluir, as revisões (1, 7, 15, 30 e 60 dias) são agendadas no tópico.") : "") +
     appField("Anotações", `<textarea name="note" rows="3" maxlength="2000"></textarea>`),
     (form) => {
-      bibCompleteBlock(b.id, { minutes: bibNum(form, "minutes"), questions: bibNum(form, "questions"), correct: bibNum(form, "correct"), note: appVal(form, "note"), topicStatus: form.elements.topicStatus ? appVal(form, "topicStatus") : "" });
-      showToast("Bloco concluído e registro criado.");
+      const log = bibCompleteBlock(b.id, { minutes: bibNum(form, "minutes"), questions: bibNum(form, "questions"), correct: bibNum(form, "correct"), note: appVal(form, "note"), topicStatus: form.elements.topicStatus ? appVal(form, "topicStatus") : "" });
+      showToast(["Bloco concluído e registro criado.", bibAccuracyMessage(log && log.accuracy)].filter(Boolean).join(" "));
     }, { submit: "Concluir" });
+}
+
+// "Revisei": pergunta as questões feitas na revisão (opcional) para a regra dos 80%.
+function bibReviewLabel(review) {
+  if (/^f\d+$/.test(review.id)) return `reforço ${review.id.slice(1)} (abaixo de ${BIB_TARGET_PCT}%)`;
+  return `revisão de ${review.days} dia${review.days > 1 ? "s" : ""}`;
+}
+function bibReviewDialog(topicId, reviewId) {
+  const t = bibTopic(topicId);
+  const rv = t && t.reviews.find((x) => x.id === reviewId);
+  if (!rv) return;
+  const acc = bibTopicAccuracy(t.id);
+  bibOpenDialog("Revisei: " + t.name,
+    `<p class="an-hint">${bibEsc(bibReviewLabel(rv))}${acc ? ` · última vez: ${acc.pct}% de acerto (${acc.correct} de ${acc.questions})` : ""}. Abaixo de ${BIB_TARGET_PCT}%, o tópico volta para um reforço em ${BIB_REINFORCE_DAYS} dias.</p>
+     <div class="an-grid2">${appField("Questões feitas", `<input name="questions" type="number" min="0" value="0" />`)}${appField("Acertos", `<input name="correct" type="number" min="0" value="0" />`)}</div>
+     ${appField("Tempo (min)", `<input name="minutes" type="number" min="0" max="1440" value="0" />`, "Opcional. Sem questões, a revisão só fica marcada como feita.")}`,
+    (form) => {
+      const result = bibDoReview(t.id, rv.id, { questions: bibNum(form, "questions"), correct: bibNum(form, "correct"), minutes: bibNum(form, "minutes") });
+      showToast(bibAccuracyMessage(result) || "Revisão marcada.");
+    }, { submit: "Marcar revisão" });
 }
 
 function bibLogDialog(id) {
@@ -488,7 +508,7 @@ function onBibClick(e) {
     case "block-done": return bibOpenComplete(d.id);
     case "block-reopen": if (confirm("Desmarcar este bloco? O registro gerado por ele será apagado (dá para desfazer).")) bibReopenBlock(d.id); return;
     case "block-postpone": { bibPostponeBlock(d.id, addDaysIso(bibState.blocks.find((b) => b.id === d.id).date, 1)); showToast("Bloco adiado para amanhã."); return; }
-    case "review-done": return bibDoReview(d.topic, d.id);
+    case "review-done": return bibReviewDialog(d.topic, d.id);
     case "week-prev": bibWeek = addDaysIso(bibWeek || bibWeekStart(today()), -7); return renderStudies();
     case "week-next": bibWeek = addDaysIso(bibWeek || bibWeekStart(today()), 7); return renderStudies();
     case "week-now": bibWeek = bibWeekStart(today()); return renderStudies();

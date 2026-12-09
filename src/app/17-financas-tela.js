@@ -36,6 +36,7 @@ function ensureSplitCards() {
     <div class="fin-period p${n}" data-period="${n}">
       <div class="fin-period-top"><span class="fin-label" data-f="title"></span><span class="fin-period-pill" data-f="pill"></span></div>
       <input type="text" class="fin-money-input" id="finIncome${n}Input" inputmode="decimal" placeholder="0,00" aria-label="Valor da ${financePotName(n).toLowerCase()}" />
+      ${n === 1 ? `<label class="fin-income-date">A receita entrou em <input type="date" id="finIncomeDateInput" /></label>` : ""}
       <div class="fin-period-lines">
         <div><span data-f="fixedLabel"></span><span data-f="fixed"></span></div>
         <div class="fin-period-sub" data-f="fixedNote"></div>
@@ -58,6 +59,20 @@ function ensureSplitCards() {
       renderFinanceSummary();
     });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
+  });
+  // O mês financeiro começa no dia em que a receita entra: vazio = 5º dia útil.
+  document.getElementById("finIncomeDateInput")?.addEventListener("change", (event) => {
+    const m = financeActiveMonth();
+    const value = event.target.value;
+    if (value && !financeIncomeDateValid(m.key, value)) {
+      showToast("Essa data fica longe do mês. Use um dia entre o fim do mês anterior e o dia 25.");
+      event.target.value = m.incomeDate || "";
+      return;
+    }
+    if (value) m.incomeDate = value; else delete m.incomeDate;
+    saveFinance();
+    renderFinance();
+    showToast(value ? `${m.label} começa em ${financeShortDate(financeMonthStart(m.key))}.` : `${m.label} volta a começar no 5º dia útil.`);
   });
   return wrap;
 }
@@ -82,6 +97,11 @@ function renderFinanceSplit(m) {
     const end = n === 1 ? b.end1 : b.end2;
     card.classList.toggle("now", t.active === n);
     f("title").textContent = extra ? "Renda extra" : `${n}ª entrada · ${financeWeekdayDate(start)}`;
+    if (n === 1) {
+      const dateInput = document.getElementById("finIncomeDateInput");
+      if (dateInput && document.activeElement !== dateInput) dateInput.value = m.incomeDate || toIsoDate(start);
+      dateInput?.classList.toggle("is-default", !m.incomeDate);
+    }
     const pill = f("pill");
     const until = financeDayDiff(new Date(), start);
     pill.textContent = extra ? "" : t.active === n ? "Agora" : t.active === 2 && n === 1 ? "Encerrado" : t.active === 1 && n === 2 ? (until === 1 ? "amanhã" : `em ${until} dias`) : "";
@@ -1120,18 +1140,6 @@ function submitDebtPay(event) {
 }
 
 function initDebts() {
-  $("#financeMonthSubtitle")?.addEventListener("click", (event) => {
-    const btn = event.target.closest("button");
-    if (!btn) return;
-    const m = financeActiveMonth();
-    if (btn.dataset.finUnlock !== undefined) {
-      if (!confirm(`Destravar ${m.label} para corrigir lançamentos? Ele volta a travar quando você trocar de mês ou sair de Finanças.`)) return;
-      financeUnlockedMonthKey = m.key;
-    } else if (btn.dataset.finLock !== undefined) {
-      financeUnlockedMonthKey = null;
-    } else return;
-    renderFinance();
-  });
   $("#debtsCard")?.addEventListener("click", (event) => {
     const btn = event.target.closest("button");
     if (!btn) return;
@@ -1161,7 +1169,7 @@ function renderArchive() {
   const list = document.getElementById("archiveList");
   list.innerHTML = "";
   if (!archived.length) {
-    list.innerHTML = "<p class='archive-empty'>Ainda não há meses arquivados. Eles aparecem aqui quando você iniciar um novo mês.</p>";
+    list.innerHTML = "<p class='archive-empty'>Nenhum mês ainda.</p>";
     return;
   }
   const sorted = [...archived].sort((a, b) => b.key.localeCompare(a.key));
@@ -1173,8 +1181,9 @@ function renderArchive() {
     const main = document.createElement("button");
     main.type = "button";
     main.className = "archive-main";
+    if (m.key === financeActiveMonth().key) item.classList.add("is-open");
     main.innerHTML =
-      "<span class='archive-month'>" + escapeHtml(m.label) + "</span>" +
+      "<span class='archive-month'>" + escapeHtml(m.label) + (m.key === financeMonthKeyNow() ? " · atual" : "") + "</span>" +
       "<span class='archive-nums'>Fixos " + formatMoney(fixed) + " · Variáveis " + formatMoney(variable) + "</span>" +
       "<span class='archive-total'>" + formatMoney(fixed + variable) + "</span>";
     main.addEventListener("click", () => {

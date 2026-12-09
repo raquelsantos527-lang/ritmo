@@ -806,146 +806,12 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 /* Estudos · editais salvos */
 
 /* ===== BELEZA (lilás) ===== */
-.beauty-r {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px; border-radius: 8px; flex-shrink: 0;
-  background: linear-gradient(135deg, #9d5bd2, #c79be8);
-  color: #fff; font-weight: 800; font-size: 15px; line-height: 1;
-}
-.nav-item .beauty-r { width: 22px; height: 22px; font-size: 13px; border-radius: 6px; }
-.beauty-body { background: #faf6fc; }
-.beauty-body .main-content { background: transparent; }
-.beauty-body .sidebar { background: #33203d; }
-.beauty-body .nav-item.active { background: #a52e65; }
-.beauty-body .nav-item.active .count-badge { background: #fff; color: #a52e65; }
-.beauty-body .topbar h1 { color: #241a2c; }
-
-.beauty-section { display: flex; flex-direction: column; gap: 16px; padding: 6px 2px; --b-ink: #2a2033; --b-muted: #7e7289; --b-line: #eadff0; --b-accent: #a52e65; --b-accent-soft: #f8e3ec; }
-.beauty-tabs { display: flex; gap: 6px; flex-wrap: wrap; background: #fff; border: 1px solid var(--b-line); padding: 6px; border-radius: 14px; }
-.beauty-tab { flex: 1; min-width: 104px; border: 0; border-radius: 10px; padding: 9px 10px; font: 600 12.5px "Work Sans", sans-serif; color: var(--b-muted); background: transparent; transition: background .15s, color .15s; }
-.beauty-tab:hover { background: var(--b-accent-soft); color: var(--b-accent); }
-.beauty-tab.active { background: var(--b-accent); color: #fff; }
-.beauty-panel { display: flex; flex-direction: column; gap: 16px; }
-.beauty-panel-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
-.beauty-panel-head h2 { margin: 0; font: 700 22px/1.2 "Source Serif 4", Georgia, serif; color: var(--b-ink); }
-.beauty-panel-head p { margin: 3px 0 0; font-size: 12.5px; color: var(--b-muted); }
-.beauty-primary { background: var(--b-accent, #a52e65); box-shadow: 0 4px 10px rgba(125, 63, 158, .2); }
-.beauty-primary:hover { background: #662f84; }
-.beauty-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
-.beauty-card { background: #fff; border: 1px solid var(--b-line); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.beauty-card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.beauty-card-head h3 { margin: 0; font: 700 15px/1.3 "Work Sans", sans-serif; color: var(--b-ink); }
-.beauty-card h4 { margin: 6px 0 0; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--b-muted); }
-.beauty-progress { font: 700 12px "Work Sans", sans-serif; color: var(--b-accent); background: var(--b-accent-soft); padding: 2px 9px; border-radius: 999px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.beauty-muted { margin: 0; font-size: 12.5px; color: var(--b-muted); line-height: 1.45; }
-.beauty-link { border: 0; background: none; padding: 2px 0; color: var(--b-accent); font: 600 12.5px "Work Sans", sans-serif; text-align: left; }
-.beauty-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-.beauty-link.danger { color: #b23c32; }
 
 /* Rotina */
-.beauty-checklist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.beauty-check { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; cursor: pointer; transition: background .15s; }
-.beauty-check:hover { background: #faf6fc; }
-.beauty-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--b-accent); }
-.beauty-check span { font-size: 14px; color: var(--b-ink); }
-.beauty-check small { font-size: 11px; color: var(--b-muted); }
-.beauty-check.done span { color: var(--b-muted); text-decoration: line-through; text-decoration-color: #c9b6d6; }
-.beauty-streak { margin: 0; font-size: 12px; color: var(--b-muted); border-top: 1px dashed var(--b-line); padding-top: 9px; }
-.beauty-editor .beauty-card-head { flex-wrap: wrap; }
-.beauty-step-rows { display: flex; flex-direction: column; gap: 6px; }
-.beauty-step-row { display: grid; grid-template-columns: minmax(120px, 1fr) auto auto; gap: 8px; align-items: center; }
-.beauty-step-row input[type="text"] { width: 100%; border: 1px solid #ddd3e3; border-radius: 8px; padding: 8px 10px; font-size: 13px; color: var(--b-ink); background: #fff; }
-.beauty-weekdays { display: flex; gap: 3px; }
-.beauty-day { width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--b-line); background: #fff; color: var(--b-muted); font: 700 11px "Work Sans", sans-serif; padding: 0; }
-.beauty-day.on { background: var(--b-accent); border-color: var(--b-accent); color: #fff; }
-.beauty-step-tools { display: flex; gap: 3px; }
-.beauty-step-tools .icon-button { width: 26px; height: 26px; font-size: 14px; }
-.beauty-reminder-field { display: grid; gap: 6px; margin-top: 6px; padding-top: 12px; border-top: 1px dashed var(--b-line); font-size: 12px; font-weight: 600; color: #646174; }
-.beauty-reminder-field input { width: 140px; border: 1px solid #ddd3e3; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
-.beauty-reminder-field small { font-weight: 400; color: var(--b-muted); }
 
 /* Armário e perfumes */
-.beauty-group { display: flex; flex-direction: column; gap: 8px; }
-.beauty-group-title { margin: 4px 0 0; font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--b-muted); }
-.beauty-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
-.beauty-item-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.beauty-item-name { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.beauty-item-name strong { font-size: 14.5px; color: var(--b-ink); overflow-wrap: anywhere; }
-.beauty-item-name small { font-size: 12px; color: var(--b-muted); }
-.beauty-chips { display: flex; flex-wrap: wrap; gap: 5px; }
-.beauty-chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: #f4f0f6; color: #5f5469; font: 600 11px "Work Sans", sans-serif; }
-.beauty-chip.ok { background: #e6f6ee; color: #1f7a4d; }
-.beauty-chip.warn { background: #fdf0d9; color: #9a5b08; }
-.beauty-chip.danger { background: #fbe4e1; color: #b23c32; }
-.beauty-chip.pao { background: #fff; border: 1px solid #d9cce2; color: #5f5469; }
-.beauty-chip.family { background: var(--b-accent-soft); color: var(--b-accent); }
-.beauty-item-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; }
-.beauty-seg { display: inline-flex; border: 1px solid var(--b-line); border-radius: 9px; padding: 2px; background: #faf6fc; }
-.beauty-seg button { border: 0; background: transparent; border-radius: 7px; padding: 5px 9px; font: 600 11.5px "Work Sans", sans-serif; color: var(--b-muted); }
-.beauty-seg button[aria-pressed="true"] { background: #fff; color: var(--b-accent); box-shadow: 0 1px 3px rgba(60, 30, 80, .12); }
-.beauty-seg button[data-beauty-level="fim"][aria-pressed="true"],
-.beauty-seg button[data-perfume-level="fim"][aria-pressed="true"] { color: #b23c32; }
-.beauty-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.beauty-list-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid #f3ecf6; }
-.beauty-list-row:last-child { border-bottom: 0; }
-.beauty-list-row > div:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.beauty-list-row strong { font-size: 13.5px; color: var(--b-ink); overflow-wrap: anywhere; }
-.beauty-list-row small { font-size: 11.5px; color: var(--b-muted); }
-.beauty-list-row .secondary-button { padding: 7px 11px; font-size: 12px; white-space: nowrap; }
-.beauty-restock { border-color: #f0d9b0; background: #fffbf3; }
-.beauty-empty { border: 1px dashed #d9c6e4; border-radius: 14px; padding: 28px 20px; text-align: center; color: var(--b-muted); }
-.beauty-empty strong { display: block; color: var(--b-ink); font-size: 14px; margin-bottom: 4px; }
-.beauty-empty p { margin: 0 auto; max-width: 52ch; font-size: 12.5px; line-height: 1.5; }
-.beauty-wear { border: 1px solid #d9cce2; background: #fff; color: var(--b-accent); border-radius: 999px; padding: 5px 11px; font: 600 12px "Work Sans", sans-serif; white-space: nowrap; }
-.beauty-wear.on { background: var(--b-accent); border-color: var(--b-accent); color: #fff; }
-.perfume-notes { margin: 0; display: grid; gap: 3px; }
-.perfume-notes div { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 6px; font-size: 12px; }
-.perfume-notes dt { color: var(--b-muted); font-weight: 600; }
-.perfume-notes dd { margin: 0; color: var(--b-ink); }
-.perfume-usage { font-size: 11.5px; }
-.beauty-suggest { background: linear-gradient(160deg, #fff, #f7f0fb); }
 
 /* Teste de produto e desejos */
-.beauty-inline-form { flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
-.beauty-inline-form label { display: grid; gap: 5px; font-size: 12px; font-weight: 600; color: #646174; flex: 1 1 160px; }
-.beauty-inline-form input, .beauty-inline-form select { width: 100%; border: 1px solid #ddd3e3; border-radius: 8px; padding: 9px 10px; font-size: 13px; background: #fff; color: var(--b-ink); }
-.beauty-inline-form .primary-button { flex: 0 0 auto; }
-.beauty-trial-today { display: flex; flex-direction: column; gap: 7px; }
-.beauty-scale-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-.beauty-scale-row > span { font-size: 13px; color: var(--b-ink); font-weight: 600; }
-.beauty-scale { display: flex; gap: 4px; }
-.beauty-scale button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--b-line); background: #fff; color: var(--b-muted); font: 700 13px "Work Sans", sans-serif; padding: 0; }
-.beauty-scale button[aria-pressed="true"] { background: var(--b-accent); border-color: var(--b-accent); color: #fff; }
-.beauty-table-wrap { overflow-x: auto; }
-.beauty-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.beauty-table th, .beauty-table td { padding: 6px 8px; text-align: center; border-bottom: 1px solid #f3ecf6; }
-.beauty-table th[scope="row"], .beauty-table thead th:first-child { text-align: left; color: var(--b-muted); font-weight: 600; }
-.beauty-table thead th { color: var(--b-muted); font-weight: 600; font-size: 11.5px; }
-.beauty-trial-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.beauty-trial-actions .beauty-muted { flex-basis: 100%; }
-.beauty-trial-actions .secondary-button { padding: 8px 12px; font-size: 12.5px; }
-.beauty-stars { display: flex; gap: 1px; margin-top: 2px; }
-.beauty-stars button { border: 0; background: none; padding: 0 1px; font-size: 16px; line-height: 1; color: #ddd0e5; }
-.beauty-stars button[aria-pressed="true"] { color: #d99a1e; }
-.beauty-wish-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.beauty-form-hint { margin: -4px 0 0; font-size: 11.5px; color: #7e7289; }
-.beauty-inline-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.beauty-inline-fields label, .beauty-depilation > label { display: grid; gap: 5px; color: #646174; font-size: 12px; font-weight: 600; }
-.beauty-depilation input, .beauty-depilation select, .beauty-depilation textarea { width: 100%; border: 1px solid #ddd3e3; border-radius: 8px; padding: 8px 10px; background: #fff; color: var(--b-ink); font-size: 13px; font-family: "Work Sans", sans-serif; }
-.beauty-depilation textarea { min-height: 58px; resize: vertical; }
-.beauty-depilation input:focus, .beauty-depilation select:focus, .beauty-depilation textarea:focus { outline: 2px solid #ead7f2; border-color: var(--b-accent); }
-.beauty-hair-products { margin-top: 2px; }
-.beauty-hair-products .beauty-panel-head { align-items: center; }
-.beauty-hair-products .beauty-panel-head h3 { margin: 0; }
-
-@media (max-width: 760px) {
-  .beauty-grid-2 { grid-template-columns: 1fr; }
-  .beauty-inline-fields { grid-template-columns: 1fr; }
-  .beauty-step-row { grid-template-columns: 1fr auto; }
-  .beauty-step-row .beauty-weekdays { grid-column: 1 / -1; grid-row: 2; }
-  .beauty-list-row { flex-wrap: wrap; }
-  .beauty-tab { min-width: 0; flex: 1 1 30%; }
-}
 
 /* Finanças · vencimento, categoria e orçamento */
 .spreadsheet { overflow-x: auto; }
@@ -1123,20 +989,6 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .sync-diag-row.is-error .sync-diag-detail { color: #b23c32; }
 
 /* ===== Beleza · Lista de compras ===== */
-.beauty-tab-count { display: inline-block; min-width: 18px; margin-left: 4px; padding: 1px 6px; border-radius: 999px; font-size: 11px; line-height: 16px; background: var(--b-accent-soft); color: var(--b-accent); }
-.beauty-tab.active .beauty-tab-count { background: rgba(255, 255, 255, .25); color: #fff; }
-.shop-form .shop-name { flex: 2 1 220px; }
-.shop-form .shop-small { flex: 0 1 96px; }
-.shop-row { display: flex; align-items: center; gap: 6px; }
-.shop-row .beauty-check { flex: 1; min-width: 0; grid-template-columns: 20px minmax(0, 1fr); }
-.shop-row .beauty-check span { overflow-wrap: anywhere; }
-.shop-row .icon-button { flex: none; width: 28px; height: 28px; font-size: 16px; }
-.shop-meta { display: block; margin-top: 2px; }
-.beauty-check.done .shop-meta { text-decoration: none; }
-.shop-qty { font-weight: 700; color: var(--b-accent); }
-.shop-bought { background: #fbf9fc; }
-.shop-bought-tools { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding-top: 10px; border-top: 1px solid #f3ecf6; }
-@media (max-width: 520px) { .shop-form .shop-small { flex: 1 1 40%; } }
 
 /* ===== Finanças · Dívidas ===== */
 .debts-card { background: #fff; border: 1px solid var(--fin-line); border-radius: 14px; margin-bottom: 18px; box-shadow: 0 4px 14px rgba(6,95,70,.05); overflow: hidden; }
@@ -1266,11 +1118,6 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 }
 
 /* Histórico de preços na lista de compras */
-.shop-price-hint {
-  display: block;
-  font-size: 0.78rem;
-  color: var(--muted, #8a7f86);
-}
 
 /* Quanto posso gastar por dia */
 .fin-per-day {
@@ -1419,28 +1266,6 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 /* caderno de erros */
 
 /* ===== Beleza: teste de produto de cabelo ===== */
-.beauty-trial-kinds { flex-basis: 100%; margin: 0; font-size: 12px; }
-.hair-trial .beauty-card-head h3 { overflow-wrap: anywhere; }
-.hair-baseline { background: var(--b-accent-soft); border-radius: 12px; padding: 10px 12px; }
-.hair-trial-field { display: grid; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--b-ink); flex: 1 1 220px; }
-.hair-trial-field input { border: 1px solid var(--b-line); border-radius: 10px; padding: 7px 10px; font: 500 13px "Work Sans", sans-serif; color: var(--b-ink); background: #fff; min-width: 0; }
-.hair-trial-field input:focus { outline: none; border-color: var(--b-accent); }
-.hair-lasted { border-top: 1px dashed var(--b-line); padding-top: 10px; }
-.hair-lasted > span { font-size: 12.5px; font-weight: 600; color: var(--b-ink); flex: 1 1 200px; }
-.hair-lasted .beauty-scale button { width: 30px; }
-.beauty-table th small { font-weight: 500; color: var(--b-muted); font-size: 10.5px; }
-.hair-trend { font-weight: 700; font-size: 11.5px; white-space: nowrap; }
-.hair-trend.up { color: #15803d; }
-.hair-trend.down { color: #b4493b; }
-.hair-trend.same { color: var(--b-muted); }
-.hair-trial-history summary { cursor: pointer; font-size: 12.5px; font-weight: 700; color: var(--b-accent); }
-.hair-trial-history ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
-.hair-trial-history li { font-size: 12.5px; color: var(--b-ink); background: #fcf9fe; border: 1px solid var(--b-line); border-radius: 10px; padding: 6px 10px; }
-.hair-trial-history li small { display: block; color: var(--b-muted); margin-top: 2px; }
-.beauty-trial-verdict { display: block; color: var(--b-accent); font-style: italic; }
-.hair-trial-mini { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-color: #e3cdf0; background: #fcf8ff; }
-.hair-trial-mini strong { display: block; font-size: 13.5px; color: var(--b-ink); }
-.hair-trial-mini small { font-size: 12px; color: var(--b-muted); }
 
 /* ===== Hoje em rotina (blocos manhã/trabalho/noite, estudo à parte) ===== */
 .rt-manha { --rt: #ad7229; }
@@ -1475,19 +1300,13 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .rt-body .task-meta, .rt-loose .task-meta { margin-top: 2px; font-size: 11.5px; }
 .rt-body .task-checklist, .rt-loose .task-checklist { margin-top: 4px; }
 .rt-body .more-button, .rt-loose .more-button { padding: 0 4px; line-height: 1; align-self: flex-start; }
-.rt-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.rt-steps label { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-radius: 10px; cursor: pointer; font-size: 14px; color: var(--ink); }
-.rt-steps label:hover { background: color-mix(in srgb, var(--rt) 7%, transparent); }
-.rt-steps label.done span { text-decoration: line-through; color: var(--muted); }
-.rt-steps input { width: 17px; height: 17px; accent-color: var(--rt); margin: 0; }
+
 /* Arrastar na rotina: passos e tarefas mudam de ordem; bloco vazio recebe a tarefa. */
-.rt-steps li[draggable="true"] { border-radius: 10px; cursor: grab; }
-.rt-steps li.dragging, .rt-body .task-item.dragging { opacity: .45; }
-.rt-steps li.drop-before { box-shadow: 0 -3px 0 0 var(--rt, var(--purple)); }
-.rt-steps li.drop-after { box-shadow: 0 3px 0 0 var(--rt, var(--purple)); }
+
+.rt-body .task-item.dragging { opacity: .45; }
+
 .rt-block.rt-drop-zone .rt-card, .rt-loose.rt-drop-zone { outline: 2px dashed var(--rt, var(--purple)); outline-offset: 2px; }
-.rt-extra { margin: 0; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.rt-extra b { color: var(--ink); }
+
 .rt-mini { font: 600 12px "Work Sans", sans-serif; border: 1px solid var(--line); background: #fff; color: var(--purple-dark); border-radius: 99px; padding: 3px 10px; cursor: pointer; }
 .rt-mini:hover { background: var(--lavender); }
 .rt-add { align-self: flex-start; font: 600 13px "Work Sans", sans-serif; color: var(--rt); background: none; border: 0; padding: 2px; cursor: pointer; }
@@ -1510,18 +1329,7 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 
 /* ===== Próximos dias: planejar a semana pela rotina ===== */
 .wp { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.wp-meter { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 10px; }
-.wp-meter-day { --load: #5a9e78; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 0; background: none; border-radius: 10px; padding: 4px 2px; cursor: pointer; font: inherit; color: var(--ink); min-width: 0; }
-.wp-meter-day:hover { background: var(--lavender); }
-.wp-meter-day:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
-.wp-meter-day.is-livre { --load: #b9b4c7; }
-.wp-meter-day.is-equilibrado { --load: #d99a1e; }
-.wp-meter-day.is-cheio { --load: #c2410c; }
-.wp-meter-name { font-size: 12px; font-weight: 700; text-transform: capitalize; color: var(--muted); }
-.wp-meter-bar { width: 14px; height: 54px; border-radius: 99px; background: color-mix(in srgb, var(--load) 16%, transparent); display: flex; align-items: flex-end; overflow: hidden; }
-.wp-meter-bar i { display: block; width: 100%; background: var(--load); border-radius: 99px; min-height: 3px; }
-.wp-meter-day b { font-size: 14px; font-variant-numeric: tabular-nums; }
-.wp-meter-day small { font-size: 10.5px; color: var(--muted); }
+
 .wp-tray { background: #fff; border: 1px dashed #e1c8d4; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
 .wp-tray h3 { margin: 0; font-family: "Source Serif 4", Georgia, serif; font-size: 16px; color: var(--ink); }
 .wp-tray header small { font-size: 12px; color: var(--muted); }
@@ -1599,7 +1407,7 @@ td .fin-money-input:focus { outline: 2px solid var(--fin-green-light); backgroun
 .wp-block.sp-drop { background: color-mix(in srgb, var(--rt, var(--purple)) 12%, #fff); }
 
 /* Janela "Quando fazer" */
-@media (max-width: 520px) { .wp-meter { gap: 2px; padding: 8px 4px; } .wp-meter-day small { display: none; } .wp-days { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) {   .wp-days { grid-template-columns: minmax(0, 1fr); } }
 
 /* "Onde entra no seu dia?" no modal de tarefa */
 .slot-picker { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px 12px; margin: 4px 0 12px; background: #fff; }
@@ -2031,7 +1839,7 @@ h2, h3 { letter-spacing: -.2px; }
 
 /* Blocos da rotina e cartões de estudo */
 .rt-manha { --rt: var(--period-morning); }
-.rt-trabalho { --rt: var(--period-work); }
+.rt-trabalho, .rt-tarde { --rt: var(--period-work); }
 .rt-noite { --rt: var(--period-night); }
 .rt-livre { --rt: var(--rose); }
 .rt-study { --rt: var(--teal); background: var(--card); border-radius: 18px; box-shadow: var(--shadow); }
@@ -2047,20 +1855,20 @@ h2, h3 { letter-spacing: -.2px; }
 .new-task-trigger, .topbar-search { white-space: nowrap; }
 
 /* Todas as áreas dividem o mesmo fundo creme e o menu ameixa; só o acento muda. */
-body.finance-body, body.studies-body, body.beauty-body { background: var(--paper); }
-body.finance-body .sidebar, body.studies-body .sidebar, body.beauty-body .sidebar { background: var(--plum); }
-body.finance-body .nav-item.active, body.studies-body .nav-item.active, body.beauty-body .nav-item.active { background: #713a60; color: #fff; }
-body.finance-body .nav-item.active .count-badge, body.studies-body .nav-item.active .count-badge, body.beauty-body .nav-item.active .count-badge { background: #fff; color: #713a60; }
-body.finance-body .topbar h1, body.studies-body .topbar h1, body.beauty-body .topbar h1 { color: var(--ink); }
+body.finance-body, body.studies-body, body.lists-body { background: var(--paper); }
+body.finance-body .sidebar, body.studies-body .sidebar, body.lists-body .sidebar { background: var(--plum); }
+body.finance-body .nav-item.active, body.studies-body .nav-item.active, body.lists-body .nav-item.active { background: #713a60; color: #fff; }
+body.finance-body .nav-item.active .count-badge, body.studies-body .nav-item.active .count-badge, body.lists-body .nav-item.active .count-badge { background: #fff; color: #713a60; }
+body.finance-body .topbar h1, body.studies-body .topbar h1 { color: var(--ink); }
 body.finance-body .topbar .eyebrow { color: #3f7d4e; }
 body.studies-body .topbar .eyebrow { color: #ad7229; }
-body.beauty-body .topbar .eyebrow { color: var(--rose); }
-.studies-brand h2, .finance-brand h2, .beauty-section h2, .vault-section h2 { font-family: var(--serif); }
-.finance-section, .studies-section, .beauty-section, .vault-section { --card: #fffdfb; }
-.finance-section [class$="-card"], .fin-card, .goal-card, .debt-card, .beauty-card, .vault-card { border-radius: 18px; border-color: var(--line); }
+
+.studies-brand h2, .finance-brand h2, .vault-section h2 { font-family: var(--serif); }
+.finance-section, .studies-section, .vault-section { --card: #fffdfb; }
+.finance-section [class$="-card"], .fin-card, .goal-card, .debt-card, .vault-card { border-radius: 18px; border-color: var(--line); }
 .nav-item .finance-r, .finance-brand .finance-r { background: #3f7d4e; color: #fff; }
 .studies-r { background: #ad7229 !important; color: #fff; }
-.beauty-r { background: #a52e65 !important; color: #fff; }
+
 /* Cronograma ANPD no Hoje: arrastar, horário livre e adiar para amanhã */
 .crt-block[data-an-drag] { cursor: grab; }
 .an-when { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
@@ -2132,3 +1940,102 @@ body.beauty-body .topbar .eyebrow { color: var(--rose); }
   .bib-block-act { grid-column: 1 / -1; justify-content: flex-start; }
   .bib-bars li { grid-template-columns: 1fr; gap: 4px; }
 }
+
+/* Blocos do dia configuráveis (dez/2026) */
+.rt-config { margin: 4px 0 0; text-align: right; }
+.rt-config-row { display: grid; grid-template-columns: 2fr 0.6fr 1fr 1fr; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px 10px; margin: 0 0 10px; }
+.rt-config-row legend { font: 700 11px "Work Sans", sans-serif; color: #6b6780; padding: 0 4px; }
+.an-hint { font-size: 12px; color: #6b6780; margin: 0 0 6px; }
+@media (max-width: 560px) { .rt-config-row { grid-template-columns: 1fr 1fr; } }
+
+/* Listas: mercado, consumo e resolver (dez/2026) */
+.lists-section { --card: #fffdfb; display: grid; gap: 14px; max-width: 760px; }
+.ls-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.ls-tab { font: 600 14px "Work Sans", sans-serif; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 99px; padding: 8px 16px; cursor: pointer; }
+.ls-tab b { display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 6px; border-radius: 99px; background: var(--lavender); font-size: 12px; }
+.ls-tab.active { background: var(--plum, #4a2a45); color: #fff; border-color: transparent; }
+.ls-tab.active b { background: #fff; color: var(--plum, #4a2a45); }
+.ls-card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); padding: 16px 18px; }
+.ls-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.ls-head h2 { font-family: var(--serif); margin: 0; font-size: 22px; }
+.ls-head h3 { margin: 0; font-size: 15px; }
+.ls-head small { color: var(--muted); }
+.ls-add { display: flex; gap: 8px; margin-bottom: 12px; }
+.ls-add input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font: 500 15px "Work Sans", sans-serif; background: #fff; }
+.ls-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.ls-row { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px dashed var(--line); }
+.ls-row:last-child { border-bottom: 0; }
+.ls-check { flex: 1; display: flex; align-items: flex-start; gap: 10px; cursor: pointer; min-width: 0; }
+.ls-check input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--plum, #4a2a45); }
+.ls-check span { display: grid; gap: 2px; min-width: 0; }
+.ls-check b { font-weight: 600; overflow-wrap: anywhere; }
+.ls-check small { color: var(--muted); font-size: 12px; }
+.ls-row.done b { text-decoration: line-through; color: var(--muted); font-weight: 500; }
+.ls-row.late small { color: #b4232c; }
+.ls-tools { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.ls-empty { color: var(--muted); margin: 6px 0 2px; }
+.ls-done { background: #faf8fb; box-shadow: none; }
+.ls-link { border: 0; background: none; color: var(--purple-dark); font: 600 13px "Work Sans", sans-serif; cursor: pointer; text-decoration: underline; }
+.ls-remind { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 560px) { .ls-tools .rt-mini[data-ls-edit] { padding: 3px 8px; } .ls-row { flex-wrap: wrap; } .ls-tools { margin-left: 28px; } }
+
+/* Estudo encaixado nos blocos do Hoje (dez/2026) */
+.rt-studies { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
+.rt-studies .bib-rt { background: color-mix(in srgb, #0f8f86 8%, #fff); border: 1px solid color-mix(in srgb, #0f8f86 25%, var(--line)); border-radius: 12px; padding: 6px 10px; }
+.bib-rt-tag { font: 700 11px "Work Sans", sans-serif; color: var(--bib, #0f8f86); text-transform: uppercase; letter-spacing: .03em; }
+.bib-weak-tag { font-style: normal; font-size: 11px; font-weight: 700; color: #c2410c; margin-left: 4px; }
+.bib-bars li.bib-weak span:first-child { color: #9a3412; }
+
+/* Finanças: abas, gasto rápido, contas e prestadores (dez/2026) */
+.fin-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.fin-tab { font: 600 14px "Work Sans", sans-serif; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 99px; padding: 8px 16px; cursor: pointer; }
+.fin-tab.active { background: #3f7d4e; color: #fff; border-color: transparent; }
+.finance-section.show-payees > :not(.fin-tabs):not(#finPayees) { display: none !important; }
+.fin-payees { display: grid; gap: 14px; }
+.payee-card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 16px 18px; box-shadow: var(--shadow); }
+.payee-head-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.payee-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; }
+.payee { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 2px; border-bottom: 1px dashed var(--line); flex-wrap: wrap; }
+.payee:last-child { border-bottom: 0; }
+.payee.paused { opacity: .6; }
+.payee-main { display: grid; gap: 2px; min-width: 0; }
+.payee-main small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.payee-actions { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.payee-actions a.rt-mini { text-decoration: none; }
+.payee-in { font: 700 11px "Work Sans", sans-serif; color: #3f7d4e; padding: 3px 8px; border-radius: 99px; background: #e6f2e8; }
+.fin-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 10px 12px; margin-bottom: 14px; }
+.fin-quick input[name="value"] { width: 110px; }
+.fin-quick input[name="name"] { flex: 1; min-width: 140px; }
+.fin-quick input[name="value"], .fin-quick input[name="name"] { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: 500 14px "Work Sans", sans-serif; }
+.fin-quick-cats { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; order: 3; }
+.fin-quick-cats input { position: absolute; opacity: 0; pointer-events: none; }
+.fin-quick-cats span { display: inline-block; font: 600 12px "Work Sans", sans-serif; border: 1px solid var(--line); border-radius: 99px; padding: 3px 10px; cursor: pointer; background: #fff; }
+.fin-quick-cats input:checked + span { background: #3f7d4e; color: #fff; border-color: transparent; }
+.fin-quick-cats input:focus-visible + span { outline: 2px solid #3f7d4e; outline-offset: 2px; }
+.fin-income-date { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin: 4px 0; }
+.fin-income-date input { border: 1px solid var(--line); border-radius: 8px; padding: 3px 6px; font: 500 12px "Work Sans", sans-serif; }
+.fin-income-date input.is-default { color: var(--muted); }
+.archive-item.is-open .archive-main { outline: 2px solid #3f7d4e; border-radius: 10px; }
+
+/* Próximos dias como quadro da semana (dez/2026) */
+.wp-days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(210px, 1fr); grid-template-columns: none; gap: 12px; align-items: stretch; overflow-x: auto; scroll-snap-type: x proximity; padding: 2px 2px 12px; }
+.wp-day { scroll-snap-align: start; border-top: 4px solid #b9b4c7; }
+.wp-day.is-leve { border-top-color: #5a9e78; }
+.wp-day.is-equilibrado { border-top-color: #d99a1e; }
+.wp-day.is-cheio { border-top-color: #c2410c; }
+.wp-day.is-weekend { background: #fbf8fd; }
+.wp-day-load { display: flex; align-items: center; gap: 8px; }
+.wp-day-bar { flex: 1; height: 6px; border-radius: 99px; background: #f1eef4; overflow: hidden; }
+.wp-day-bar i { display: block; height: 100%; border-radius: 99px; background: #5a9e78; }
+.wp-day.is-equilibrado .wp-day-bar i { background: #d99a1e; }
+.wp-day.is-cheio .wp-day-bar i { background: #c2410c; }
+.wp-flags { display: flex; flex-direction: column; gap: 4px; }
+.wp-flag { font: 600 11.5px "Work Sans", sans-serif; border-radius: 8px; padding: 4px 8px; overflow-wrap: anywhere; }
+.wp-flag.is-bill { background: #fdf0e6; color: #8a4b12; }
+.wp-flag.is-list { background: #f3ecf9; color: #5b3b7a; }
+.wp-study { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; border-radius: 9px; padding: 5px 8px; font: 600 12.5px "Work Sans", sans-serif; color: color-mix(in srgb, var(--bib) 75%, #1d1b26); background: color-mix(in srgb, var(--bib) 10%, #fff); border: 1px solid color-mix(in srgb, var(--bib) 30%, #fff); }
+.wp-study.is-done { opacity: .55; text-decoration: line-through; }
+.wp-study-name { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .wp-days { grid-auto-columns: 82%; } }
+.rt-studies .bib-rt b { flex: 1 1 160px; min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; max-width: none; font-size: 14px; }
+.rt-studies .bib-rt-tag { flex-basis: 100%; }

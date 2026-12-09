@@ -80,7 +80,9 @@ function normalizePreferences(raw) {
     morningSummary: time(p.morningSummary, "07:00"),
     weeklyReviewTime: time(p.weeklyReviewTime, "18:00"),
     weeklyReviewDay: Number.isInteger(day) && day >= 0 && day <= 6 ? day : 0,
-    lastWeeklyReview: /^\d{4}-\d{2}-\d{2}$/.test(String(p.lastWeeklyReview || "")) ? String(p.lastWeeklyReview) : ""
+    lastWeeklyReview: /^\d{4}-\d{2}-\d{2}$/.test(String(p.lastWeeklyReview || "")) ? String(p.lastWeeklyReview) : "",
+    // Nome, ícone e horário dos blocos do Hoje (ver 18-rotina-hoje.js).
+    routineBlocks: p.routineBlocks && typeof p.routineBlocks === "object" ? p.routineBlocks : {}
   };
 }
 let userPreferences = (() => {
@@ -105,7 +107,7 @@ let passwordReady = false;
 // completar — foi exatamente isso que apagou as tarefas de estudo.
 let stateHydrated = false;
 let financeHydrated = false;
-let beautyHydrated = false;
+let listsHydrated = false;
 let bibHydrated = false;
 let vaultHydrated = false;
 
@@ -137,7 +139,7 @@ function isTypingNow() {
 }
 
 // Qual documento da nuvem cada atualização adiada representa.
-const DEFERRED_APPLY_DOC = { finance: 2, studies: 4, beauty: 5, studyLib: 6, vault: 7, bib: 10 };
+const DEFERRED_APPLY_DOC = { finance: 2, studies: 4, studyLib: 6, vault: 7, bib: 10, lists: 11 };
 
 function retryRemoteApplyLater(key, apply) {
   // Enquanto a mudança do outro aparelho espera, a tela daqui ainda não a tem.
@@ -158,7 +160,7 @@ function retryRemoteApplyLater(key, apply) {
 function resetSyncGuards() {
   stateHydrated = false;
   financeHydrated = false;
-  beautyHydrated = false;
+  listsHydrated = false;
   bibHydrated = false;
   vaultHydrated = false;
   resetVaultForAccount();
@@ -258,7 +260,6 @@ const FINANCE_STORAGE_KEY = "ritmo-finance-v1";
 const FINANCE_ROW_ID = 2;
 let financeActiveMonthIndex = 0;
 // Mês antigo destravado de propósito para correção; volta a travar ao trocar de mês.
-let financeUnlockedMonthKey = null;
 let financeState = (() => {
   try {
     const stored = JSON.parse(localStorage.getItem(FINANCE_STORAGE_KEY) || "null");
