@@ -5,7 +5,9 @@
       "public": "public",
       "ignore": [
         "firebase.json",
-        "**/.*",
+        "**/.DS_Store",
+        "**/.git/**",
+        "**/.gitignore",
         "**/node_modules/**"
       ],
       "headers": [
@@ -80,7 +82,9 @@
       "public": "public",
       "ignore": [
         "firebase.json",
-        "**/.*",
+        "**/.DS_Store",
+        "**/.git/**",
+        "**/.gitignore",
         "**/node_modules/**"
       ],
       "headers": [

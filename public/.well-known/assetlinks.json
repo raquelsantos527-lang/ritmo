@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.web.meuritmo.twa",
+      "sha256_cert_fingerprints": [
+        "EB:EA:77:81:0B:02:81:0F:0F:63:8A:21:E0:B6:BD:2D:48:7D:D9:87:10:5B:6D:FA:55:57:34:AD:51:DA:DD:87"
+      ]
+    }
+  }
+]
