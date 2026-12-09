@@ -20,7 +20,6 @@ const ASSETS_TO_CACHE = [
   '/fonts/WorkSans.woff2',
   '/fonts/SourceSerif.woff2',
   '/img/area-hoje.svg',
-  '/img/area-painel.svg',
   '/img/area-proximos.svg',
   '/img/area-calendario.svg',
   '/img/area-financas.svg',

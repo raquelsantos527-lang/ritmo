@@ -2031,7 +2031,7 @@ h2, h3 { letter-spacing: -.2px; }
 
 /* Blocos da rotina e cartões de estudo */
 .rt-manha { --rt: var(--period-morning); }
-.rt-trabalho { --rt: var(--period-work); }
+.rt-trabalho, .rt-tarde { --rt: var(--period-work); }
 .rt-noite { --rt: var(--period-night); }
 .rt-livre { --rt: var(--rose); }
 .rt-study { --rt: var(--teal); background: var(--card); border-radius: 18px; box-shadow: var(--shadow); }
@@ -2132,3 +2132,10 @@ body.beauty-body .topbar .eyebrow { color: var(--rose); }
   .bib-block-act { grid-column: 1 / -1; justify-content: flex-start; }
   .bib-bars li { grid-template-columns: 1fr; gap: 4px; }
 }
+
+/* Blocos do dia configuráveis (dez/2026) */
+.rt-config { margin: 4px 0 0; text-align: right; }
+.rt-config-row { display: grid; grid-template-columns: 2fr 0.6fr 1fr 1fr; gap: 8px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px 10px; margin: 0 0 10px; }
+.rt-config-row legend { font: 700 11px "Work Sans", sans-serif; color: #6b6780; padding: 0 4px; }
+.an-hint { font-size: 12px; color: #6b6780; margin: 0 0 6px; }
+@media (max-width: 560px) { .rt-config-row { grid-template-columns: 1fr 1fr; } }

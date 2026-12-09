@@ -111,7 +111,6 @@ function viewTasks() {
 function updateLabels() {
   const labels = {
     today: ["Seu foco de hoje", "Hoje", "O que merece sua atenção agora."],
-    all: ["Seu painel completo", "Todas as tarefas", "Veja tudo o que está em andamento e já foi concluído."],
     week: ["Planejar os próximos dias", "Próximos 7 dias", "Veja como está a rotina de cada dia e arraste as tarefas para onde houver espaço."],
     calendar: ["Seu calendário", "Tarefas de " + (calSelectedDate === today() ? "Hoje" : formatFullDate(calSelectedDate)), "Clique em um dia do calendário para ver ou planejar tarefas."],
     finance: ["Suas finanças", "Finanças", "Controle seus gastos e acompanhe seus aportes."],
@@ -124,7 +123,7 @@ function updateLabels() {
   $("#pageTitle").textContent = title;
   const art = $("#areaArt");
   if (art) {
-    const key = { today: "hoje", week: "proximos", calendar: "calendario", finance: "financas", studies: "estudos", beauty: "beleza", vault: "senhas" }[currentView] || "painel";
+    const key = { today: "hoje", week: "proximos", calendar: "calendario", finance: "financas", studies: "estudos", beauty: "beleza", vault: "senhas" }[currentView] || "hoje";
     const src = "img/area-" + key + ".svg";
     if (art.getAttribute("src") !== src) art.setAttribute("src", src);
   }
@@ -179,7 +178,6 @@ if (currentView === "today") {
   $("#encouragement").textContent = encouragementText;
 
   if ($("#todayCount")) $("#todayCount").textContent = tasks.filter(isTodayTask).length;
-  if ($("#allCount")) $("#allCount").textContent = tasks.filter((t) => !t.done).length;
   if ($("#weekCount")) $("#weekCount").textContent = tasks.filter(isThisWeekTask).length;
   if ($("#calendarCount")) $("#calendarCount").textContent = tasks.filter((t) => !t.done && t.date).length;
 }

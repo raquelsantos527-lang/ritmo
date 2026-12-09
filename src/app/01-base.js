@@ -80,7 +80,9 @@ function normalizePreferences(raw) {
     morningSummary: time(p.morningSummary, "07:00"),
     weeklyReviewTime: time(p.weeklyReviewTime, "18:00"),
     weeklyReviewDay: Number.isInteger(day) && day >= 0 && day <= 6 ? day : 0,
-    lastWeeklyReview: /^\d{4}-\d{2}-\d{2}$/.test(String(p.lastWeeklyReview || "")) ? String(p.lastWeeklyReview) : ""
+    lastWeeklyReview: /^\d{4}-\d{2}-\d{2}$/.test(String(p.lastWeeklyReview || "")) ? String(p.lastWeeklyReview) : "",
+    // Nome, ícone e horário dos blocos do Hoje (ver 18-rotina-hoje.js).
+    routineBlocks: p.routineBlocks && typeof p.routineBlocks === "object" ? p.routineBlocks : {}
   };
 }
 let userPreferences = (() => {

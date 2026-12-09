@@ -20,7 +20,7 @@ test("abre sem erros e todas as telas do menu desenham", async () => {
   try {
     await app.login("A");
     const views = [...app.document.querySelectorAll(".nav-item[data-view]")];
-    assert.ok(views.length >= 8, "menu tem as telas principais");
+    assert.ok(views.length >= 7, "menu tem as telas principais");
     for (const button of views) {
       button.click();
       await wait(20);
@@ -391,25 +391,37 @@ test("Próximos dias: cada dia com os blocos da rotina, quanto está cheio, band
   }
 });
 
-test("Bloco da tarefa: automático pela lista Trabalho ou pelo horário; fim de semana sem Trabalho", async () => {
+test("Bloco da tarefa: automático pelo horário; sem bloco fixo de Trabalho; blocos ajustáveis", async () => {
   const app = await loadApp();
   try {
     await app.login("A");
     const s = app.state;
     const tue = "2026-09-29", sat = "2026-10-03";
     const slot = (raw, iso) => s.resolveTaskSlot(s.normalizeTask({ title: "x", ...raw }), iso);
+    assert.deepEqual(Array.from(s.routineBlocksFor(tue), (b) => b.id), ["manha", "tarde", "noite"]);
+    assert.ok(!Array.from(s.routineBlocksFor(tue), (b) => b.name).includes("Trabalho"));
     assert.equal(slot({ time: "05:00" }, tue), "manha");
-    assert.equal(slot({ time: "08:30" }, tue), "livre", "entre a manhã e o trabalho");
-    assert.equal(slot({ time: "10:00" }, tue), "trabalho");
+    assert.equal(slot({ time: "10:00" }, tue), "tarde");
     assert.equal(slot({ time: "18:30" }, tue), "noite");
-    assert.equal(slot({ bucket: "Trabalho" }, tue), "trabalho");
-    assert.equal(slot({ bucket: "Casa" }, tue), "livre");
-    assert.equal(slot({ bucket: "Trabalho" }, sat), "livre", "sábado não tem Trabalho");
+    assert.equal(slot({ time: "23:30" }, tue), "livre", "fora dos blocos");
+    assert.equal(slot({ bucket: "Trabalho" }, tue), "livre", "a lista Trabalho não manda mais em nada");
+    assert.equal(slot({ slot: "trabalho" }, tue), "tarde", "o antigo Trabalho vira o bloco do meio");
     assert.equal(slot({ time: "15:00" }, sat), "tarde");
-    assert.equal(slot({ slot: "trabalho" }, sat), "livre");
     assert.equal(slot({ slot: "noite", time: "10:00" }, tue), "noite", "a escolha vale mais que o horário");
-    assert.equal(slot({ slot: "livre", bucket: "Trabalho" }, tue), "livre");
+    assert.equal(slot({ slot: "livre" }, tue), "livre");
     assert.deepEqual(Array.from(s.routineBlocksFor(sat), (b) => b.id), ["manha", "tarde", "noite"]);
+    assert.ok(s.routineBlocksFor(sat).every((b) => b.untimed));
+
+    // Ajustar blocos: nome e horário mudam a tela e a sugestão.
+    s.userPreferences.routineBlocks = { tarde: { name: "Tarde de trabalho", start: "12:00", end: "17:00" }, manha: { end: "12:00" } };
+    const blocks = s.routineBlocksFor(tue);
+    assert.equal(blocks[1].name, "Tarde de trabalho");
+    assert.equal(blocks[1].short, "Tarde");
+    assert.equal(slot({ time: "11:00" }, tue), "manha");
+    assert.equal(slot({ time: "17:30" }, tue), "livre");
+    s.userPreferences.routineBlocks = { noite: { start: "22:00", end: "20:00" } };
+    assert.equal(s.routineBlocksFor(tue)[2].start, "18:00", "horário invertido volta ao padrão");
+    s.userPreferences.routineBlocks = {};
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
@@ -428,7 +440,7 @@ test("Modal de tarefa: sugere o bloco e grava a escolha (ou automático)", async
     doc.querySelector("#taskDate").value = "2026-09-29";
     doc.querySelector("#taskTime").value = "15:00";
     fire(doc.querySelector("#taskTime"), "input");
-    assert.equal(doc.querySelector('input[name="taskSlot"]:checked').value, "trabalho");
+    assert.equal(doc.querySelector('input[name="taskSlot"]:checked').value, "tarde");
     assert.match(doc.querySelector("#taskSlotHint").textContent, /Sugerido pelo horário 15:00/);
     doc.querySelector("#taskForm").requestSubmit();
     const auto = s.tasks.find((t) => t.title === "Ligar para Compras");
@@ -1114,7 +1126,7 @@ test("todas as telas e abas de Estudos abrem sem erro (depois da saída dos Estu
   try {
     await app.login("A");
     const doc = app.document;
-    for (const view of ["today", "all", "week", "calendar", "finance", "studies", "beauty", "vault"]) {
+    for (const view of ["today", "week", "calendar", "finance", "studies", "beauty", "vault"]) {
       doc.querySelector(`.nav-item[data-view="${view}"]`).click();
       await wait(20);
     }

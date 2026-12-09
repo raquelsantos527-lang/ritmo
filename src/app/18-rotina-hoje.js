@@ -1,31 +1,69 @@
 // ===== Hoje em rotina =====
-// A tela Hoje mostra o dia em blocos: rotina da manhã, trabalho e rotina da
-// noite (fim de semana: manhã, tarde e noite, sem horário). Cada tarefa do dia
-// entra num bloco; as livres ficam em "Para encaixar". O estudo fica num quadro
-// à parte, no formato de sempre (plano do dia e revisões).
+// A tela Hoje mostra o dia em três blocos (começo, meio e fim do dia). Nos
+// dias úteis cada bloco tem horário; no fim de semana os mesmos blocos
+// aparecem sem horário. Cada tarefa do dia entra num bloco; as livres ficam em
+// "Para encaixar". O estudo fica num quadro à parte.
 //
-// A tarefa guarda o bloco em `slot`: "" = automático (pela lista Trabalho ou
-// pelo horário), "livre" = Para encaixar, ou o id do bloco escolhido.
-const ROUTINE_WEEKDAY_BLOCKS = [
-  { id: "manha", name: "Rotina da manhã", short: "Manhã", icon: "☀", start: "04:00", end: "08:00", beauty: "am" },
-  { id: "trabalho", name: "Trabalho", short: "Trabalho", icon: "⚖", start: "09:00", end: "18:00" },
-  { id: "noite", name: "Rotina da noite", short: "Noite", icon: "☾", start: "18:30", end: "22:30", beauty: "pm" }
+// Nome, ícone e horário dos blocos são da pessoa (botão "Ajustar blocos",
+// guardado em userPreferences.routineBlocks). Não existe mais bloco fixo de
+// Trabalho: o antigo "trabalho" (dez/2026) conta como o bloco do meio.
+//
+// A tarefa guarda o bloco em `slot`: "" = automático (pelo horário),
+// "livre" = Para encaixar, ou o id do bloco escolhido.
+const ROUTINE_DEFAULT_BLOCKS = [
+  { id: "manha", name: "Começo do dia", short: "Começo", icon: "☀", start: "04:00", end: "09:00", beauty: "am" },
+  { id: "tarde", name: "Meio do dia", short: "Meio", icon: "◐", start: "09:00", end: "18:00" },
+  { id: "noite", name: "Fim do dia", short: "Fim", icon: "☾", start: "18:00", end: "22:30", beauty: "pm" }
 ];
 // Fim de semana não tem horário definido: as faixas só servem para sugerir o
 // bloco pelo horário da tarefa e não aparecem na tela.
-const ROUTINE_WEEKEND_BLOCKS = [
-  { id: "manha", name: "Manhã", short: "Manhã", icon: "☀", start: "00:00", end: "12:00", beauty: "am", untimed: true },
-  { id: "tarde", name: "Tarde", short: "Tarde", icon: "◐", start: "12:00", end: "18:00", untimed: true },
-  { id: "noite", name: "Noite", short: "Noite", icon: "☾", start: "18:00", end: "24:00", beauty: "pm", untimed: true }
-];
+const ROUTINE_WEEKEND_RANGES = { manha: ["00:00", "12:00"], tarde: ["12:00", "18:00"], noite: ["18:00", "24:00"] };
 const REPEAT_ROUTINE_TEXT = { daily: "todos os dias", weekly: "toda semana", monthly: "todo mês" };
+
+// O que a pessoa mudou em cada bloco (nome, ícone, início, fim), por id.
+function normalizeRoutineBlocks(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  const out = {};
+  const hhmm = (v) => (/^\d{2}:\d{2}$/.test(String(v || "")) ? String(v) : "");
+  ROUTINE_DEFAULT_BLOCKS.forEach((b) => {
+    const r = src[b.id] && typeof src[b.id] === "object" ? src[b.id] : null;
+    if (!r) return;
+    const item = {};
+    const name = String(r.name || "").trim().slice(0, 40);
+    const short = String(r.short || "").trim().slice(0, 14);
+    const icon = String(r.icon || "").trim().slice(0, 4);
+    if (name) item.name = name;
+    if (short) item.short = short;
+    if (icon) item.icon = icon;
+    if (hhmm(r.start)) item.start = hhmm(r.start);
+    if (hhmm(r.end)) item.end = hhmm(r.end);
+    if (Object.keys(item).length) out[b.id] = item;
+  });
+  return out;
+}
+function routineWeekdayBlocks() {
+  const custom = normalizeRoutineBlocks(userPreferences && userPreferences.routineBlocks);
+  return ROUTINE_DEFAULT_BLOCKS.map((b) => {
+    const c = custom[b.id] || {};
+    const block = { ...b, ...c };
+    if (c.name && !c.short) block.short = c.name.split(/\s+/)[0];
+    if (routineMinutes(block.end) <= routineMinutes(block.start)) { block.start = b.start; block.end = b.end; }
+    return block;
+  });
+}
 
 function routineIsWeekend(iso) {
   const day = dateOfIsoSafe(iso || today()).getDay();
   return day === 0 || day === 6;
 }
 function routineBlocksFor(iso) {
-  return routineIsWeekend(iso) ? ROUTINE_WEEKEND_BLOCKS : ROUTINE_WEEKDAY_BLOCKS;
+  const blocks = routineWeekdayBlocks();
+  if (!routineIsWeekend(iso)) return blocks;
+  return blocks.map((b) => ({ ...b, start: ROUTINE_WEEKEND_RANGES[b.id][0], end: ROUTINE_WEEKEND_RANGES[b.id][1], untimed: true }));
+}
+// O antigo bloco Trabalho virou o bloco do meio do dia.
+function routineSlotId(slot) {
+  return slot === "trabalho" ? "tarde" : slot;
 }
 function routineMinutes(hhmm) {
   const [h, m] = String(hhmm || "").split(":").map(Number);
@@ -35,14 +73,11 @@ function routineBlockRange(block) {
   return block.untimed ? "sem horário" : `${block.start}–${block.end}`;
 }
 
-// Sugestão automática: lista Trabalho → Trabalho (dias úteis); horário dentro
-// de um bloco → esse bloco; o resto fica livre.
-function suggestTaskSlot({ bucket, time, date } = {}) {
+// Sugestão automática: horário dentro de um bloco → esse bloco; o resto fica
+// livre.
+function suggestTaskSlot({ time, date } = {}) {
   const iso = date || today();
   const blocks = routineBlocksFor(iso);
-  if (normalizeSearchText(bucket || "") === "trabalho" && blocks.some((b) => b.id === "trabalho")) {
-    return { id: "trabalho", why: "pela lista Trabalho" };
-  }
   if (/^\d{2}:\d{2}$/.test(time || "")) {
     const t = routineMinutes(time);
     const block = blocks.find((b) => t >= routineMinutes(b.start) && t < routineMinutes(b.end));
@@ -51,13 +86,14 @@ function suggestTaskSlot({ bucket, time, date } = {}) {
   }
   return { id: "livre", why: "" };
 }
-// Bloco em que a tarefa aparece no dia `iso`. Um bloco que não existe nesse
-// dia (Trabalho no sábado, Tarde num dia útil) manda a tarefa para Para encaixar.
+// Bloco em que a tarefa aparece no dia `iso`. Um bloco desconhecido manda a
+// tarefa para Para encaixar.
 function resolveTaskSlot(task, iso) {
   const day = iso || task.date || today();
   if (task.slot === "livre") return "livre";
-  if (task.slot) return routineBlocksFor(day).some((b) => b.id === task.slot) ? task.slot : "livre";
-  return suggestTaskSlot({ bucket: task.bucket, time: task.time, date: day }).id;
+  const slot = routineSlotId(task.slot);
+  if (slot) return routineBlocksFor(day).some((b) => b.id === slot) ? slot : "livre";
+  return suggestTaskSlot({ time: task.time, date: day }).id;
 }
 
 function routineStartOfToday() {
@@ -148,9 +184,37 @@ function renderRoutineToday(container) {
     timeline.appendChild(el);
   });
 
+  timeline.insertAdjacentHTML("beforeend", `<p class="rt-config"><button type="button" class="rt-mini" data-rt-config>⚙ Ajustar blocos do dia</button></p>`);
   side.appendChild(routineStudyPanel());
   side.appendChild(routineLoosePanel(bySlot.get("livre").sort(routineTaskSort), blocks));
   container.appendChild(grid);
+}
+
+// ---- Ajustar blocos: nome, ícone e horário (dias úteis) ----
+function openRoutineBlocksDialog() {
+  const blocks = routineWeekdayBlocks();
+  const body = blocks.map((b, i) => `
+    <fieldset class="rt-config-row">
+      <legend>Bloco ${i + 1}</legend>
+      ${appField("Nome", `<input name="name_${b.id}" maxlength="40" required value="${escapeHtml(b.name)}">`)}
+      ${appField("Ícone", `<input name="icon_${b.id}" maxlength="4" value="${escapeHtml(b.icon)}">`)}
+      ${appField("Começa", `<input type="time" name="start_${b.id}" required value="${escapeHtml(b.start)}">`)}
+      ${appField("Termina", `<input type="time" name="end_${b.id}" required value="${escapeHtml(b.end)}">`)}
+    </fieldset>`).join("") +
+    `<p class="an-hint">Os horários valem para os dias úteis. No fim de semana os mesmos blocos aparecem sem horário.</p>`;
+  appOpenDialog("Blocos do dia", body, (form) => {
+    const next = {};
+    for (const b of ROUTINE_DEFAULT_BLOCKS) {
+      const start = appVal(form, "start_" + b.id), end = appVal(form, "end_" + b.id);
+      if (routineMinutes(end) <= routineMinutes(start)) { showToast(`O bloco "${appVal(form, "name_" + b.id)}" precisa terminar depois de começar.`); return false; }
+      next[b.id] = { name: appVal(form, "name_" + b.id), icon: appVal(form, "icon_" + b.id), start, end };
+    }
+    userPreferences.routineBlocks = normalizeRoutineBlocks(next);
+    savePreferences();
+    render();
+    showToast("Blocos do dia atualizados");
+    return true;
+  }, { extra: `<button type="button" class="secondary-button" data-rt-config-reset>Voltar ao padrão</button>` });
 }
 
 // ---- Ordem dentro do bloco (Hoje e Próximos dias) ----
@@ -392,6 +456,14 @@ function initRoutineDrag(list) {
 }
 
 function initRoutineToday() {
+  $("#anpdDialog")?.addEventListener("click", (event) => {
+    if (!event.target.closest("[data-rt-config-reset]")) return;
+    userPreferences.routineBlocks = {};
+    savePreferences();
+    appCloseDialog();
+    render();
+    showToast("Blocos do dia de volta ao padrão");
+  });
   const list = $("#taskList");
   if (!list) return;
   initRoutineDrag(list);
@@ -422,6 +494,7 @@ function initRoutineToday() {
       showToast(`"${task.title}" foi para ${block ? block.name : "o bloco"}`);
       return;
     }
+    if (event.target.closest("[data-rt-config]")) { openRoutineBlocksDialog(); return; }
     const add = event.target.closest("[data-rt-add]");
     if (add) { openTaskModal(null, { slot: add.dataset.rtAdd }); return; }
     const perfume = event.target.closest("[data-rt-perfume]");
@@ -450,7 +523,7 @@ function paintTaskSlotPicker() {
   if (!box) return;
   const date = $("#taskDate").value || today();
   const blocks = routineBlocksFor(date);
-  const suggestion = suggestTaskSlot({ bucket: $("#taskBucket").value, time: $("#taskTime").value, date });
+  const suggestion = suggestTaskSlot({ time: $("#taskTime").value, date });
   const options = blocks.map((b) => b.id).concat("livre");
   if (!taskSlotTouched || !options.includes(taskSlotChoice)) taskSlotChoice = suggestion.id;
   box.innerHTML = blocks.map((b) => ({ id: b.id, name: b.short, icon: b.icon, range: routineBlockRange(b) }))
@@ -470,7 +543,7 @@ function paintTaskSlotPicker() {
 }
 function resetTaskSlotPicker(task, preset) {
   taskSlotTouched = Boolean((task && task.slot) || (preset && preset.slot));
-  taskSlotChoice = (preset && preset.slot) || (task && task.slot) || "";
+  taskSlotChoice = routineSlotId((preset && preset.slot) || (task && task.slot) || "");
   paintTaskSlotPicker();
 }
 // Valor gravado na tarefa: automático enquanto a pessoa não escolher.
