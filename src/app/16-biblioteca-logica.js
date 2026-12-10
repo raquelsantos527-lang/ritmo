@@ -116,6 +116,21 @@ function bibMergeIn(incoming) {
   });
   addMissing("trail");
   addMissing("template");
+  // Cronograma pronto (ex.: feito com o Claude): o arquivo pode dizer que
+  // substitui os blocos de um período. Só saem os blocos ainda NÃO feitos
+  // daquele período (os feitos e seus registros ficam); dá para desfazer.
+  const rep = incoming && incoming.replaceBlocks;
+  const from = rep && /^\d{4}-\d{2}-\d{2}$/.test(rep.from) ? rep.from : "";
+  const to = rep && /^\d{4}-\d{2}-\d{2}$/.test(rep.to) ? rep.to : "";
+  added.blocks = 0; added.removedBlocks = 0;
+  if (from && to && from <= to) {
+    const before = bibState.blocks.length;
+    const incIds = new Set(inc.blocks.map((b) => b.id)); // importar de novo não mexe no que já veio
+    bibState.blocks = bibState.blocks.filter((b) => b.status === "feito" || incIds.has(b.id) || b.date < from || b.date > to);
+    added.removedBlocks = before - bibState.blocks.length;
+  }
+  const haveBlocks = new Set(bibState.blocks.map((b) => b.id));
+  inc.blocks.forEach((b) => { if (!haveBlocks.has(b.id)) { bibState.blocks.push(b); added.blocks++; } });
   if (!bibState.concurso && inc.concurso) bibState.concurso = inc.concurso;
   return added;
 }

@@ -458,7 +458,7 @@ function bibPickFile() {
         const res = bibImportText(await file.text());
         if (!res.ok) { showToast(res.error); return; }
         const a = res.added;
-        showToast(`Importado: ${a.disciplines} disciplinas, ${a.matters} matérias, ${a.topics} tópicos, ${a.sources} fontes novas.`);
+        showToast(`Importado: ${a.disciplines} disciplinas, ${a.matters} matérias, ${a.topics} tópicos, ${a.sources} fontes novas` + (a.blocks || a.removedBlocks ? `, ${a.blocks} blocos no cronograma` + (a.removedBlocks ? ` (${a.removedBlocks} pendentes substituídos)` : "") : "") + ".");
       } catch (e) { showToast("Não consegui ler o arquivo."); }
     });
     document.body.appendChild(input);

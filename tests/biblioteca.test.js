@@ -230,3 +230,23 @@ test("Biblioteca: as telas novas desenham sem erro e o Hoje lê os mesmos blocos
     assert.deepEqual(app.errors, []);
   });
 });
+
+test("Biblioteca: cronograma importado entra nos blocos e substitui só os pendentes do período", async () => {
+  await withApp((app, s) => {
+    s.bibImportText(SEED);
+    s.bibState.blocks.push(
+      { id: "old-feito", date: "2026-12-11", time: "19:00", duration: 60, disciplineId: "pd", topicId: "", freeText: "x", type: "teoria", status: "feito", note: "", logId: "", tplId: "" },
+      { id: "old-pend", date: "2026-12-12", time: "19:00", duration: 60, disciplineId: "pd", topicId: "", freeText: "y", type: "teoria", status: "pendente", note: "", logId: "", tplId: "t1" },
+      { id: "fora", date: "2026-12-20", time: "19:00", duration: 60, disciplineId: "pd", topicId: "", freeText: "z", type: "teoria", status: "pendente", note: "", logId: "", tplId: "" });
+    const file = { app: "Ritmo", tipo: "biblioteca", biblioteca: { disciplines: [], replaceBlocks: { from: "2026-12-11", to: "2026-12-18" },
+      blocks: [{ id: "cr-1", date: "2026-12-12", time: "19:00", duration: 45, disciplineId: "pd", topicId: "pd-lgpd-02", type: "questoes", note: "Q3, Q11" }] } };
+    const r = s.bibImportText(JSON.stringify(file));
+    assert.equal(r.ok, true);
+    assert.equal(r.added.blocks, 1);
+    assert.equal(r.added.removedBlocks, 1);
+    const ids = s.bibState.blocks.map((b) => b.id);
+    assert.ok(ids.includes("old-feito") && ids.includes("fora") && ids.includes("cr-1") && !ids.includes("old-pend"));
+    // Importar de novo não duplica.
+    assert.equal(s.bibImportText(JSON.stringify(file)).added.blocks, 0);
+  });
+});
