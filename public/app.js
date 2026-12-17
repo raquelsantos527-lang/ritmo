@@ -2456,6 +2456,19 @@ function bibExportObject() {
   return { app: "Ritmo", tipo: "biblioteca", versao: 1, exportedAt: new Date().toISOString(), biblioteca: JSON.parse(JSON.stringify(normalizeBib(bibState))) };
 }
 
+// ---- Zerar tudo (recomeçar do zero, ex.: quando sai o edital) ----
+// Apaga disciplinas, matérias, tópicos, fontes, blocos, registros, modelo
+// semanal, trilha e dados do concurso. Só os ajustes únicos já feitos
+// (migrations) ficam, para não rodarem de novo. Dá para desfazer por 2 minutos;
+// a tela baixa uma exportação antes de chamar isto.
+function bibResetAll() {
+  bibSnapshot("biblioteca zerada");
+  const migrations = bibState.migrations.slice();
+  bibState = bibEmpty();
+  bibState.migrations = migrations;
+  bibCommit();
+}
+
 // ---- Disciplinas, matérias, tópicos, fontes ----
 function bibSaveDiscipline(data) {
   const d = data.id && bibDiscipline(data.id);
@@ -3096,7 +3109,7 @@ function bibTopicRowHtml(t) {
 }
 function bibLibraryHtml() {
   let html = bibHead("Biblioteca de estudos", "Disciplina › matéria › tópico › fontes. Tudo editável.") + bibUndoBar();
-  html += `<div class="bib-row bib-toolbar">${bibBtn("disc-new", "+ Disciplina", "", "primary")}${bibBtn("import", "⬆ Importar JSON")}${bibBtn("export", "⬇ Exportar JSON")}
+  html += `<div class="bib-row bib-toolbar">${bibBtn("disc-new", "+ Disciplina", "", "primary")}${bibBtn("import", "⬆ Importar JSON")}${bibBtn("export", "⬇ Exportar JSON")}${bibState.disciplines.length || bibState.blocks.length || bibState.logs.length ? bibBtn("reset-all", "🗑 Zerar biblioteca", "", "bib-danger") : ""}
     <label class="bib-check"><input type="checkbox" data-bib-archived ${bibShowArchived ? "checked" : ""}/> mostrar arquivadas</label></div>
     <div class="bib-search"><input type="search" id="bibSearchInput" placeholder="Buscar lei, artigo, palavra…" autocomplete="off" aria-label="Buscar na biblioteca" /></div><div id="bibSearchResults"></div>`;
   if (!bibState.disciplines.length) return html + bibEmptyLibraryHtml();
@@ -3431,6 +3444,17 @@ function bibDownloadExport() {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+// Zerar: primeiro baixa uma cópia (exportação), depois pede confirmação.
+function bibConfirmResetAll() {
+  const n = { d: bibState.disciplines.length, t: bibState.topics.length, b: bibState.blocks.length, l: bibState.logs.length };
+  bibDownloadExport();
+  setTimeout(() => {
+    if (!confirm(`Zerar a biblioteca de estudos?\n\nSaem ${n.d} disciplinas, ${n.t} tópicos (com fontes e revisões), ${n.b} blocos do cronograma, ${n.l} registros de estudo, o modelo semanal e a trilha, neste e nos outros aparelhos.\n\nUma cópia acabou de ser baixada (ritmo-biblioteca-${today()}.json): ela volta tudo pelo "Importar JSON". Dá para desfazer nos próximos 2 minutos.`)) return;
+    bibResetAll();
+    showToast("Biblioteca zerada. A cópia baixada guarda tudo o que havia.");
+  }, 300);
+}
+
 // ---------------- Cliques ----------------
 function bibGoTopic(id) {
   const t = bibTopic(id);
@@ -3449,6 +3473,7 @@ function onBibClick(e) {
   switch (d.bibAct) {
     case "import": return bibPickFile();
     case "export": return bibDownloadExport();
+    case "reset-all": return bibConfirmResetAll();
     case "undo": if (!bibUndo()) showToast("O desfazer expirou."); return;
     case "disc-new": return bibDisciplineDialog(null);
     case "disc-edit": return bibDisciplineDialog(d.id);

@@ -154,6 +154,19 @@ function bibExportObject() {
   return { app: "Ritmo", tipo: "biblioteca", versao: 1, exportedAt: new Date().toISOString(), biblioteca: JSON.parse(JSON.stringify(normalizeBib(bibState))) };
 }
 
+// ---- Zerar tudo (recomeçar do zero, ex.: quando sai o edital) ----
+// Apaga disciplinas, matérias, tópicos, fontes, blocos, registros, modelo
+// semanal, trilha e dados do concurso. Só os ajustes únicos já feitos
+// (migrations) ficam, para não rodarem de novo. Dá para desfazer por 2 minutos;
+// a tela baixa uma exportação antes de chamar isto.
+function bibResetAll() {
+  bibSnapshot("biblioteca zerada");
+  const migrations = bibState.migrations.slice();
+  bibState = bibEmpty();
+  bibState.migrations = migrations;
+  bibCommit();
+}
+
 // ---- Disciplinas, matérias, tópicos, fontes ----
 function bibSaveDiscipline(data) {
   const d = data.id && bibDiscipline(data.id);

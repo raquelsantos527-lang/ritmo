@@ -250,3 +250,20 @@ test("Biblioteca: cronograma importado entra nos blocos e substitui só os pende
     assert.equal(s.bibImportText(JSON.stringify(file)).added.blocks, 0);
   });
 });
+
+test("Biblioteca: zerar apaga tudo, mantém os ajustes únicos e dá para desfazer", async () => {
+  await withApp((app, s) => {
+    s.bibImportText(SEED);
+    s.bibState.blocks.push({ id: "b1", date: "2026-11-23", time: "19:00", duration: 60, disciplineId: "pd", topicId: "pd-lgpd-02", freeText: "", type: "teoria", status: "pendente", note: "", logId: "", tplId: "" });
+    s.bibState.migrations.push("teste-migracao");
+    s.bibCommit();
+    const before = JSON.stringify(s.bibState);
+    s.bibResetAll();
+    for (const k of ["disciplines", "matters", "topics", "blocks", "logs", "template", "trail"]) assert.equal(s.bibState[k].length, 0, k);
+    assert.equal(s.bibState.concurso, null);
+    assert.ok(s.bibState.migrations.includes("teste-migracao"));
+    assert.equal(JSON.parse(app.window.localStorage.getItem("ritmo-biblioteca-v1")).topics.length, 0);
+    assert.equal(s.bibUndo(), true);
+    assert.equal(JSON.stringify(s.bibState), before);
+  });
+});
