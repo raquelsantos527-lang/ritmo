@@ -21,6 +21,29 @@ const EST_CONTEST_STATUS = { previsto: "Previsto", edital: "Edital publicado", i
 const EST_REVIEW_DAYS = [1, 7, 30];
 const EST_DEFAULT_SETTINGS = { minMinutes: 30, newMinutes: 120, reviewMinutes: 60, weekHours: 21, longMinutes: 240, longDays: [] };
 
+const EST_SEED = 1;
+const EST_START_DATE = "2026-12-22"; // o plano começa no dia seguinte ao aniversário dela
+// Datas do Anexo I que importam para quem concorre como pessoa preta ou parda.
+const EST_PPP_DATES = [
+  ["anpd-foto", "Conferir se a foto foi aceita (reenvio até 27/01)", "2027-01-26"],
+  ["anpd-rec", "Recursos das questões e do gabarito (até 23/04)", "2027-04-22"],
+  ["anpd-conv", "Convocação para a heteroidentificação", "2027-06-04"],
+  ["anpd-het", "Heteroidentificação presencial", "2027-06-13"],
+  ["anpd-hetres", "Resultado provisório da heteroidentificação", "2027-06-25"],
+  ["anpd-hetrec", "Recurso da heteroidentificação (até 29/06)", "2027-06-28"],
+  ["anpd-hetfim", "Resultado final da heteroidentificação", "2027-07-12"]
+];
+// O que fazer em cada data (pelo id). O texto fica no código, como o do edital.
+const EST_DATE_TIPS = {
+  "anpd-ini": "Na inscrição, marque que quer concorrer às vagas reservadas e autodeclare-se preta ou parda (item 5.2.2.1). Envie a sua foto: só cabeça descoberta e ombros, tirada nos 6 meses anteriores a 21/12/2026 (item 6.4.4). O edital não pede documento de raça na inscrição. Se for pedir isenção da taxa, o prazo é o mesmo da inscrição.",
+  "anpd-fim": "Até as 18h (Brasília). Confira se a opção pela vaga reservada está marcada: depois desse prazo não dá para incluir.",
+  "anpd-foto": "Na Área do Candidato. Se a foto for recusada, envie outra até 27/01 às 18h.",
+  "anpd-pag": "R$ 160 pela Área do Candidato (Pix, cartão ou carteira digital). Sem pagamento ou isenção, a inscrição não vale.",
+  "anpd-conv": "Só para quem passar nas objetivas. Leia o edital de convocação: horário e local.",
+  "anpd-het": "Presencial, sem segunda chamada. Leve o documento de identidade original e chegue antes do horário. A banca avalia só as características físicas na hora (documentos antigos não contam) e a sessão é filmada.",
+  "anpd-hetrec": "Se a autodeclaração não for confirmada, o recurso é nos dias 28 e 29/06, até as 18h."
+};
+
 function estDefaultContests() {
   const date = (id, label, d) => ({ id, label, date: d });
   const c = (id, name, status, link, dates, notes) => ({ id, name, status, link, dates: dates || [], notes: notes || "" });
@@ -31,8 +54,9 @@ function estDefaultContests() {
       date("anpd-pag", "Último dia para pagar a inscrição", "2027-02-19"),
       date("anpd-loc", "Edital com os locais de prova", "2027-04-02"),
       date("anpd-prova", "Provas objetivas e discursiva", EDITAL_EXAM_DATE),
-      date("anpd-res", "Resultado das objetivas", "2027-05-19")
-    ], "Cebraspe: um erro anula um acerto. Datas do Anexo I do edital nº 1/2026, sujeitas a alteração."),
+      date("anpd-res", "Resultado das objetivas", "2027-05-19"),
+      ...EST_PPP_DATES.map((x) => date(...x))
+    ].sort((a, b) => a.date.localeCompare(b.date)), "Cebraspe: um erro anula um acerto. Datas do Anexo I do edital nº 1/2026, sujeitas a alteração."),
     c("tcesp", "TCE-SP · Auditor de Controle Externo (Direito)", "previsto", ""),
     c("agu", "AGU", "previsto", ""),
     c("pira", "Piracicaba · Procurador Jurídico", "nomeacao", ""),
@@ -41,7 +65,7 @@ function estDefaultContests() {
 }
 
 function estEmpty() {
-  return { version: 1, migrated: "", examDate: EDITAL_EXAM_DATE, settings: { ...EST_DEFAULT_SETTINGS, longDays: [] }, weights: {}, subjects: [], sessions: [], errors: [], contests: estDefaultContests(), materials: [] };
+  return { version: 1, seed: EST_SEED, startDate: EST_START_DATE, migrated: "", examDate: EDITAL_EXAM_DATE, settings: { ...EST_DEFAULT_SETTINGS, longDays: [] }, weights: {}, subjects: [], sessions: [], errors: [], contests: estDefaultContests(), materials: [] };
 }
 
 function normalizeEst(raw) {
@@ -71,8 +95,26 @@ function normalizeEst(raw) {
     if (w) weights[disc.id] = w;
   });
 
+  const contests = Array.isArray(r.contests) ? uniq(r.contests.map((x) => ({
+      id: str(x && x.id, 60) || makeId(),
+      name: str(x && x.name, 160).trim(),
+      status: pick(x && x.status, EST_CONTEST_STATUS, "previsto"),
+      link: url(x && x.link),
+      notes: str(x && x.notes, 4000),
+      dates: uniq(list(x && x.dates).slice(0, 40).map((v) => ({ id: str(v && v.id, 60) || makeId(), label: str(v && v.label, 120), date: iso(v && v.date) })).filter((v) => v.date))
+    })).filter((x) => x.name)) : estDefaultContests();
+  // Quem já tinha os estudos salvos ganha as datas novas uma vez só: depois
+  // disso, uma data excluída não volta.
+  const seed = num(r.seed, 0, EST_SEED, 0);
+  const anpd = contests.find((c) => c.id === "anpd");
+  if (seed < 1 && anpd) {
+    EST_PPP_DATES.forEach(([id, label, date]) => { if (!anpd.dates.some((v) => v.id === id)) anpd.dates.push({ id, label, date }); });
+  }
+
   return {
     version: 1,
+    seed: EST_SEED,
+    startDate: seed < 1 ? EST_START_DATE : iso(r.startDate),
     migrated: str(r.migrated, 20),
     examDate: iso(r.examDate) || EDITAL_EXAM_DATE,
     settings,
@@ -111,14 +153,7 @@ function normalizeEst(raw) {
       due: iso(x && x.due),
       history: uniq(list(x && x.history).slice(-60).map((h) => ({ id: str(h && h.id, 60), date: iso(h && h.date), ok: Boolean(h && h.ok) })).filter((h) => h.id && h.date))
     })).filter((x) => x.statement || x.rule)),
-    contests: Array.isArray(r.contests) ? uniq(r.contests.map((x) => ({
-      id: str(x && x.id, 60) || makeId(),
-      name: str(x && x.name, 160).trim(),
-      status: pick(x && x.status, EST_CONTEST_STATUS, "previsto"),
-      link: url(x && x.link),
-      notes: str(x && x.notes, 4000),
-      dates: uniq(list(x && x.dates).slice(0, 40).map((v) => ({ id: str(v && v.id, 60) || makeId(), label: str(v && v.label, 120), date: iso(v && v.date) })).filter((v) => v.date))
-    })).filter((x) => x.name)) : estDefaultContests(),
+    contests,
     materials: uniq(list(r.materials).slice(-2000).map((x) => ({
       id: str(x && x.id, 140) || makeId(),
       subjectId: subjectId(x && x.subjectId),

@@ -396,6 +396,29 @@ const EST_CONTEST_STATUS = { previsto: "Previsto", edital: "Edital publicado", i
 const EST_REVIEW_DAYS = [1, 7, 30];
 const EST_DEFAULT_SETTINGS = { minMinutes: 30, newMinutes: 120, reviewMinutes: 60, weekHours: 21, longMinutes: 240, longDays: [] };
 
+const EST_SEED = 1;
+const EST_START_DATE = "2026-12-22"; // o plano começa no dia seguinte ao aniversário dela
+// Datas do Anexo I que importam para quem concorre como pessoa preta ou parda.
+const EST_PPP_DATES = [
+  ["anpd-foto", "Conferir se a foto foi aceita (reenvio até 27/01)", "2027-01-26"],
+  ["anpd-rec", "Recursos das questões e do gabarito (até 23/04)", "2027-04-22"],
+  ["anpd-conv", "Convocação para a heteroidentificação", "2027-06-04"],
+  ["anpd-het", "Heteroidentificação presencial", "2027-06-13"],
+  ["anpd-hetres", "Resultado provisório da heteroidentificação", "2027-06-25"],
+  ["anpd-hetrec", "Recurso da heteroidentificação (até 29/06)", "2027-06-28"],
+  ["anpd-hetfim", "Resultado final da heteroidentificação", "2027-07-12"]
+];
+// O que fazer em cada data (pelo id). O texto fica no código, como o do edital.
+const EST_DATE_TIPS = {
+  "anpd-ini": "Na inscrição, marque que quer concorrer às vagas reservadas e autodeclare-se preta ou parda (item 5.2.2.1). Envie a sua foto: só cabeça descoberta e ombros, tirada nos 6 meses anteriores a 21/12/2026 (item 6.4.4). O edital não pede documento de raça na inscrição. Se for pedir isenção da taxa, o prazo é o mesmo da inscrição.",
+  "anpd-fim": "Até as 18h (Brasília). Confira se a opção pela vaga reservada está marcada: depois desse prazo não dá para incluir.",
+  "anpd-foto": "Na Área do Candidato. Se a foto for recusada, envie outra até 27/01 às 18h.",
+  "anpd-pag": "R$ 160 pela Área do Candidato (Pix, cartão ou carteira digital). Sem pagamento ou isenção, a inscrição não vale.",
+  "anpd-conv": "Só para quem passar nas objetivas. Leia o edital de convocação: horário e local.",
+  "anpd-het": "Presencial, sem segunda chamada. Leve o documento de identidade original e chegue antes do horário. A banca avalia só as características físicas na hora (documentos antigos não contam) e a sessão é filmada.",
+  "anpd-hetrec": "Se a autodeclaração não for confirmada, o recurso é nos dias 28 e 29/06, até as 18h."
+};
+
 function estDefaultContests() {
   const date = (id, label, d) => ({ id, label, date: d });
   const c = (id, name, status, link, dates, notes) => ({ id, name, status, link, dates: dates || [], notes: notes || "" });
@@ -406,8 +429,9 @@ function estDefaultContests() {
       date("anpd-pag", "Último dia para pagar a inscrição", "2027-02-19"),
       date("anpd-loc", "Edital com os locais de prova", "2027-04-02"),
       date("anpd-prova", "Provas objetivas e discursiva", EDITAL_EXAM_DATE),
-      date("anpd-res", "Resultado das objetivas", "2027-05-19")
-    ], "Cebraspe: um erro anula um acerto. Datas do Anexo I do edital nº 1/2026, sujeitas a alteração."),
+      date("anpd-res", "Resultado das objetivas", "2027-05-19"),
+      ...EST_PPP_DATES.map((x) => date(...x))
+    ].sort((a, b) => a.date.localeCompare(b.date)), "Cebraspe: um erro anula um acerto. Datas do Anexo I do edital nº 1/2026, sujeitas a alteração."),
     c("tcesp", "TCE-SP · Auditor de Controle Externo (Direito)", "previsto", ""),
     c("agu", "AGU", "previsto", ""),
     c("pira", "Piracicaba · Procurador Jurídico", "nomeacao", ""),
@@ -416,7 +440,7 @@ function estDefaultContests() {
 }
 
 function estEmpty() {
-  return { version: 1, migrated: "", examDate: EDITAL_EXAM_DATE, settings: { ...EST_DEFAULT_SETTINGS, longDays: [] }, weights: {}, subjects: [], sessions: [], errors: [], contests: estDefaultContests(), materials: [] };
+  return { version: 1, seed: EST_SEED, startDate: EST_START_DATE, migrated: "", examDate: EDITAL_EXAM_DATE, settings: { ...EST_DEFAULT_SETTINGS, longDays: [] }, weights: {}, subjects: [], sessions: [], errors: [], contests: estDefaultContests(), materials: [] };
 }
 
 function normalizeEst(raw) {
@@ -446,8 +470,26 @@ function normalizeEst(raw) {
     if (w) weights[disc.id] = w;
   });
 
+  const contests = Array.isArray(r.contests) ? uniq(r.contests.map((x) => ({
+      id: str(x && x.id, 60) || makeId(),
+      name: str(x && x.name, 160).trim(),
+      status: pick(x && x.status, EST_CONTEST_STATUS, "previsto"),
+      link: url(x && x.link),
+      notes: str(x && x.notes, 4000),
+      dates: uniq(list(x && x.dates).slice(0, 40).map((v) => ({ id: str(v && v.id, 60) || makeId(), label: str(v && v.label, 120), date: iso(v && v.date) })).filter((v) => v.date))
+    })).filter((x) => x.name)) : estDefaultContests();
+  // Quem já tinha os estudos salvos ganha as datas novas uma vez só: depois
+  // disso, uma data excluída não volta.
+  const seed = num(r.seed, 0, EST_SEED, 0);
+  const anpd = contests.find((c) => c.id === "anpd");
+  if (seed < 1 && anpd) {
+    EST_PPP_DATES.forEach(([id, label, date]) => { if (!anpd.dates.some((v) => v.id === id)) anpd.dates.push({ id, label, date }); });
+  }
+
   return {
     version: 1,
+    seed: EST_SEED,
+    startDate: seed < 1 ? EST_START_DATE : iso(r.startDate),
     migrated: str(r.migrated, 20),
     examDate: iso(r.examDate) || EDITAL_EXAM_DATE,
     settings,
@@ -486,14 +528,7 @@ function normalizeEst(raw) {
       due: iso(x && x.due),
       history: uniq(list(x && x.history).slice(-60).map((h) => ({ id: str(h && h.id, 60), date: iso(h && h.date), ok: Boolean(h && h.ok) })).filter((h) => h.id && h.date))
     })).filter((x) => x.statement || x.rule)),
-    contests: Array.isArray(r.contests) ? uniq(r.contests.map((x) => ({
-      id: str(x && x.id, 60) || makeId(),
-      name: str(x && x.name, 160).trim(),
-      status: pick(x && x.status, EST_CONTEST_STATUS, "previsto"),
-      link: url(x && x.link),
-      notes: str(x && x.notes, 4000),
-      dates: uniq(list(x && x.dates).slice(0, 40).map((v) => ({ id: str(v && v.id, 60) || makeId(), label: str(v && v.label, 120), date: iso(v && v.date) })).filter((v) => v.date))
-    })).filter((x) => x.name)) : estDefaultContests(),
+    contests,
     materials: uniq(list(r.materials).slice(-2000).map((x) => ({
       id: str(x && x.id, 140) || makeId(),
       subjectId: subjectId(x && x.subjectId),
@@ -2463,7 +2498,20 @@ function estSuggestions(iso) {
 function estIsLongDay(iso) { return estState.settings.longDays.includes(dateOfIsoSafe(iso).getDay()); }
 function estDayGoal(iso) {
   const s = estState.settings;
+  if (estBeforeStart(iso)) return 0;
   return estIsLongDay(iso) ? s.longMinutes : s.newMinutes + s.reviewMinutes;
+}
+function estBeforeStart(iso) {
+  return Boolean(estState.startDate) && iso < estState.startDate;
+}
+// Alertas: datas com orientação nos próximos 14 dias e, enquanto as inscrições
+// estiverem abertas, o prazo final delas.
+function estAlerts(iso) {
+  const now = iso || today();
+  const anpd = estState.contests.find((c) => c.id === "anpd");
+  const opens = anpd && anpd.dates.find((d) => d.id === "anpd-ini");
+  return estUpcomingDates(now).filter((d) => d.contest.id === "anpd" && EST_DATE_TIPS[d.id]
+    && (d.days <= 14 || (d.id === "anpd-fim" && opens && now >= opens.date)));
 }
 function estMinutesByDay() {
   const map = new Map();
@@ -2723,6 +2771,13 @@ function estMaterialHtml(m, withActions) {
     ${withActions ? `<span class="es-row">${estBtn("mat-edit", "✎ Editar", `data-id="${estEsc(m.id)}"`)}${estBtn("mat-archive", m.archived ? "Restaurar" : "Arquivar", `data-id="${estEsc(m.id)}"`)}</span>` : ""}</li>`;
 }
 
+const estTip = (d) => (d.contest.id === "anpd" && EST_DATE_TIPS[d.id] ? `<small class="es-tip">${estEsc(EST_DATE_TIPS[d.id])}</small>` : "");
+const estDateItem = (d) => `<li><div><b>${estEsc(d.label)}</b><small>${estEsc(d.contest.name)} · ${estDate(d.date)}</small>${estTip(d)}</div><span class="es-pill">${estCountdown(d.days)}</span></li>`;
+function estAlertsHtml(iso) {
+  const alerts = estAlerts(iso);
+  return alerts.length ? estCard("⚠ Atenção às datas", "inscrição como PPP", `<ul class="es-list">${alerts.map(estDateItem).join("")}</ul>`, "es-alert") : "";
+}
+
 // ---------------- Meu dia ----------------
 function estGreeting() {
   const h = new Date().getHours();
@@ -2756,10 +2811,14 @@ function estDayHtml() {
   const split = long ? "Dia de bloco longo" : `${estMin(s.newMinutes)} de conteúdo novo (feito ${estMin(estMinutesOn(iso, "novo"))}) · ${estMin(s.reviewMinutes)} de revisão (feito ${estMin(estMinutesOn(iso, "revisao"))})`;
 
   let html = `<div class="es-hero"><div><h2>${estGreeting()}!</h2>
-      <p>${days >= 0 ? `Prova da ANPD ${estCountdown(days)}` : "A data da prova já passou"} · ${streak ? `🔥 ${plural(streak, "dia seguido", "dias seguidos")}` : "a sequência começa hoje"}</p></div>
+      <p>${days >= 0 ? `Prova da ANPD ${estCountdown(days)}` : "A data da prova já passou"} · ${estBeforeStart(iso) ? `seu plano começa em ${estDate(estState.startDate)}` : streak ? `🔥 ${plural(streak, "dia seguido", "dias seguidos")}` : "a sequência começa hoje"}</p></div>
     ${estBtn("settings", "⚙ Metas")}</div>`;
 
-  html += estCard("Meta de hoje", `${estMin(minutes)} de ${estMin(goal)}`,
+  html += estAlertsHtml(iso);
+  if (estBeforeStart(iso)) html += estCard("Hoje é sem meta", minutes ? `${estMin(minutes)} adiantados` : "",
+    `<p class="es-muted">Seu plano começa em ${estDate(estState.startDate)}. Aproveite o seu dia! 🎂 Se quiser adiantar mais tarde, os assuntos estão logo abaixo.</p>
+     <div class="es-row">${focus ? estBtn("focus-resume", "▶ Voltar ao foco", "", "primary") : ""}${estBtn("session-new", "+ Registrar sem cronômetro")}</div>`);
+  else html += estCard("Meta de hoje", `${estMin(minutes)} de ${estMin(goal)}`,
     `${estBar(goal ? (minutes / goal) * 100 : 0)}
      <p class="es-muted">${minutes >= s.minMinutes ? "✓ Mínimo do dia cumprido." : `Mínimo do dia: ${estMin(s.minMinutes)}. O que ficar para trás não acumula.`}<br>${split}</p>
      <div class="es-row">${focus ? estBtn("focus-resume", "▶ Voltar ao foco", "", "primary") : ""}${estBtn("session-new", "+ Registrar sem cronômetro")}</div>`);
@@ -2771,7 +2830,7 @@ function estDayHtml() {
       `<ul class="es-list">${errors.slice(0, 5).map((e) => `<li><div><b>${estEsc(e.statement || e.rule)}</b><small>${estEsc(estDisc(e.disciplineId).name)} · ${estDate(e.due)}</small></div>${estBtn("error-review", "Revisar", `data-id="${estEsc(e.id)}"`, "primary")}</li>`).join("")}</ul>
        ${errors.length > 5 ? `<div class="es-row">${estBtn("tab", "Ver todos no caderno", `data-tab="erros"`)}</div>` : ""}`);
   }
-  html += estCard("Para hoje", plural(suggestions.length, "assunto", "assuntos"),
+  html += estCard(estBeforeStart(iso) ? "Para adiantar, se quiser" : "Para hoje", plural(suggestions.length, "assunto", "assuntos"),
     suggestions.length ? `<ul class="es-sugs">${suggestions.map(estSuggestionHtml).join("")}</ul>` : `<p class="es-muted">Edital inteiro estudado e sem revisões vencidas.</p>`);
 
   const diff = week.minutes - week.lastMinutes;
@@ -2869,9 +2928,9 @@ function estErrorsHtml() {
 
 // ---------------- Radar ----------------
 function estRadarHtml() {
-  const next = estUpcomingDates().slice(0, 8);
+  const next = estUpcomingDates().slice(0, 14);
   return `<div class="es-hero"><div><h2>Radar de concursos</h2><p>Atualização manual.</p></div>${estBtn("contest-new", "+ Concurso")}</div>
-    ${estCard("Próximas datas", "", next.length ? `<ul class="es-list">${next.map((d) => `<li><div><b>${estEsc(d.label)}</b><small>${estEsc(d.contest.name)} · ${estDate(d.date)}</small></div><span class="es-pill">${estCountdown(d.days)}</span></li>`).join("")}</ul>` : `<p class="es-muted">Nenhuma data futura cadastrada.</p>`)}
+    ${estCard("Próximas datas", "", next.length ? `<ul class="es-list">${next.map(estDateItem).join("")}</ul>` : `<p class="es-muted">Nenhuma data futura cadastrada.</p>`)}
     ${estState.contests.map((c) => {
       const id = `data-id="${estEsc(c.id)}"`;
       return `<details class="es-card" data-es-open="c:${estEsc(c.id)}"${estOpen.has("c:" + c.id) ? " open" : ""}><summary><b>${estEsc(c.name)}</b><small class="es-pill">${EST_CONTEST_STATUS[c.status]}</small></summary>
@@ -3195,7 +3254,10 @@ function estTodayPanelHtml(iso) {
   const minutes = estMinutesOn(iso);
   const errors = estDueErrors(iso).length;
   const suggestions = estSuggestions(iso);
-  return `<p class="es-muted">${estMin(minutes)} de ${estMin(estDayGoal(iso))} hoje${errors ? ` · ${plural(errors, "erro para revisar", "erros para revisar")}` : ""}</p>${estBar((minutes / Math.max(1, estDayGoal(iso))) * 100)}
+  const alerts = estAlerts(iso).map((d) => `<p class="es-muted">⚠ ${estEsc(d.label)}: ${estCountdown(d.days)}</p>`).join("");
+  if (estBeforeStart(iso)) return `${alerts}<p class="es-muted">Seu plano começa em ${estDate(estState.startDate)}. Feliz aniversário! 🎂 Se quiser adiantar:</p>
+    <ul class="es-today">${suggestions.map((x) => `<li><small>${x.kind === "revisao" ? "Revisão" : "Novo"}</small> ${estEsc(x.subject.name)}</li>`).join("")}</ul>`;
+  return `${alerts}<p class="es-muted">${estMin(minutes)} de ${estMin(estDayGoal(iso))} hoje${errors ? ` · ${plural(errors, "erro para revisar", "erros para revisar")}` : ""}</p>${estBar((minutes / Math.max(1, estDayGoal(iso))) * 100)}
     <ul class="es-today">${suggestions.map((x) => `<li><small>${x.kind === "revisao" ? "Revisão" : "Novo"}</small> ${estEsc(x.subject.name)}</li>`).join("")}</ul>`;
 }
 // ---- Finanças · Contas e prestadores ----

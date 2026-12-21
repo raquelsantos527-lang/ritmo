@@ -93,7 +93,20 @@ function estSuggestions(iso) {
 function estIsLongDay(iso) { return estState.settings.longDays.includes(dateOfIsoSafe(iso).getDay()); }
 function estDayGoal(iso) {
   const s = estState.settings;
+  if (estBeforeStart(iso)) return 0;
   return estIsLongDay(iso) ? s.longMinutes : s.newMinutes + s.reviewMinutes;
+}
+function estBeforeStart(iso) {
+  return Boolean(estState.startDate) && iso < estState.startDate;
+}
+// Alertas: datas com orientação nos próximos 14 dias e, enquanto as inscrições
+// estiverem abertas, o prazo final delas.
+function estAlerts(iso) {
+  const now = iso || today();
+  const anpd = estState.contests.find((c) => c.id === "anpd");
+  const opens = anpd && anpd.dates.find((d) => d.id === "anpd-ini");
+  return estUpcomingDates(now).filter((d) => d.contest.id === "anpd" && EST_DATE_TIPS[d.id]
+    && (d.days <= 14 || (d.id === "anpd-fim" && opens && now >= opens.date)));
 }
 function estMinutesByDay() {
   const map = new Map();

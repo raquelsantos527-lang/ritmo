@@ -29,7 +29,7 @@ const EXPOSE = `
   loadSyncBase, pendingDocs, get studiesTab() { return studiesTab; }, setStudiesTab, get calSelectedDate() { return calSelectedDate; },
   set calSelectedDate(v) { calSelectedDate = v; }, SYNCED_DOC_IDS, BACKUP_SECTIONS, get estState() { return estState; }, set estState(v) { estState = v; },
   saveEst, applyEstRemote, normalizeEst, estEmpty, estSetStatus, estProgress, estSuggestions, estRegisterStudy, estSaveError, estAnswerError, estDueErrors,
-  estErrorStats, estStreak, estDayGoal, estWeekStats, estEditalStats, estSearch, estMigrate, estFocusStart, estFocusGet, estFocusSeconds, estSaveMaterial,
+  estErrorStats, estStreak, estDayGoal, estAlerts, estWeekStats, estEditalStats, estSearch, estMigrate, estFocusStart, estFocusGet, estFocusSeconds, estSaveMaterial,
   estDueSubjects, estToggleSub, EDITAL_SUBJECTS, EDITAL_DISCIPLINES, EST_ROW_ID, BIB_ROW_ID, STATE_ROW_ID, FINANCE_ROW_ID,
   addDaysIso, normalizeSearchText, routineBlocksFor, resolveTaskSlot, reorderTaskInList, reorderRoutineTask, planTaskTo,
   placeInWeekPlan, suggestTaskSlot, openTaskModal, normalizeTask, today, toIsoDate, renderWeather

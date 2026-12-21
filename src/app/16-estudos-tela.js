@@ -25,6 +25,13 @@ function estMaterialHtml(m, withActions) {
     ${withActions ? `<span class="es-row">${estBtn("mat-edit", "✎ Editar", `data-id="${estEsc(m.id)}"`)}${estBtn("mat-archive", m.archived ? "Restaurar" : "Arquivar", `data-id="${estEsc(m.id)}"`)}</span>` : ""}</li>`;
 }
 
+const estTip = (d) => (d.contest.id === "anpd" && EST_DATE_TIPS[d.id] ? `<small class="es-tip">${estEsc(EST_DATE_TIPS[d.id])}</small>` : "");
+const estDateItem = (d) => `<li><div><b>${estEsc(d.label)}</b><small>${estEsc(d.contest.name)} · ${estDate(d.date)}</small>${estTip(d)}</div><span class="es-pill">${estCountdown(d.days)}</span></li>`;
+function estAlertsHtml(iso) {
+  const alerts = estAlerts(iso);
+  return alerts.length ? estCard("⚠ Atenção às datas", "inscrição como PPP", `<ul class="es-list">${alerts.map(estDateItem).join("")}</ul>`, "es-alert") : "";
+}
+
 // ---------------- Meu dia ----------------
 function estGreeting() {
   const h = new Date().getHours();
@@ -58,10 +65,14 @@ function estDayHtml() {
   const split = long ? "Dia de bloco longo" : `${estMin(s.newMinutes)} de conteúdo novo (feito ${estMin(estMinutesOn(iso, "novo"))}) · ${estMin(s.reviewMinutes)} de revisão (feito ${estMin(estMinutesOn(iso, "revisao"))})`;
 
   let html = `<div class="es-hero"><div><h2>${estGreeting()}!</h2>
-      <p>${days >= 0 ? `Prova da ANPD ${estCountdown(days)}` : "A data da prova já passou"} · ${streak ? `🔥 ${plural(streak, "dia seguido", "dias seguidos")}` : "a sequência começa hoje"}</p></div>
+      <p>${days >= 0 ? `Prova da ANPD ${estCountdown(days)}` : "A data da prova já passou"} · ${estBeforeStart(iso) ? `seu plano começa em ${estDate(estState.startDate)}` : streak ? `🔥 ${plural(streak, "dia seguido", "dias seguidos")}` : "a sequência começa hoje"}</p></div>
     ${estBtn("settings", "⚙ Metas")}</div>`;
 
-  html += estCard("Meta de hoje", `${estMin(minutes)} de ${estMin(goal)}`,
+  html += estAlertsHtml(iso);
+  if (estBeforeStart(iso)) html += estCard("Hoje é sem meta", minutes ? `${estMin(minutes)} adiantados` : "",
+    `<p class="es-muted">Seu plano começa em ${estDate(estState.startDate)}. Aproveite o seu dia! 🎂 Se quiser adiantar mais tarde, os assuntos estão logo abaixo.</p>
+     <div class="es-row">${focus ? estBtn("focus-resume", "▶ Voltar ao foco", "", "primary") : ""}${estBtn("session-new", "+ Registrar sem cronômetro")}</div>`);
+  else html += estCard("Meta de hoje", `${estMin(minutes)} de ${estMin(goal)}`,
     `${estBar(goal ? (minutes / goal) * 100 : 0)}
      <p class="es-muted">${minutes >= s.minMinutes ? "✓ Mínimo do dia cumprido." : `Mínimo do dia: ${estMin(s.minMinutes)}. O que ficar para trás não acumula.`}<br>${split}</p>
      <div class="es-row">${focus ? estBtn("focus-resume", "▶ Voltar ao foco", "", "primary") : ""}${estBtn("session-new", "+ Registrar sem cronômetro")}</div>`);
@@ -73,7 +84,7 @@ function estDayHtml() {
       `<ul class="es-list">${errors.slice(0, 5).map((e) => `<li><div><b>${estEsc(e.statement || e.rule)}</b><small>${estEsc(estDisc(e.disciplineId).name)} · ${estDate(e.due)}</small></div>${estBtn("error-review", "Revisar", `data-id="${estEsc(e.id)}"`, "primary")}</li>`).join("")}</ul>
        ${errors.length > 5 ? `<div class="es-row">${estBtn("tab", "Ver todos no caderno", `data-tab="erros"`)}</div>` : ""}`);
   }
-  html += estCard("Para hoje", plural(suggestions.length, "assunto", "assuntos"),
+  html += estCard(estBeforeStart(iso) ? "Para adiantar, se quiser" : "Para hoje", plural(suggestions.length, "assunto", "assuntos"),
     suggestions.length ? `<ul class="es-sugs">${suggestions.map(estSuggestionHtml).join("")}</ul>` : `<p class="es-muted">Edital inteiro estudado e sem revisões vencidas.</p>`);
 
   const diff = week.minutes - week.lastMinutes;
@@ -171,9 +182,9 @@ function estErrorsHtml() {
 
 // ---------------- Radar ----------------
 function estRadarHtml() {
-  const next = estUpcomingDates().slice(0, 8);
+  const next = estUpcomingDates().slice(0, 14);
   return `<div class="es-hero"><div><h2>Radar de concursos</h2><p>Atualização manual.</p></div>${estBtn("contest-new", "+ Concurso")}</div>
-    ${estCard("Próximas datas", "", next.length ? `<ul class="es-list">${next.map((d) => `<li><div><b>${estEsc(d.label)}</b><small>${estEsc(d.contest.name)} · ${estDate(d.date)}</small></div><span class="es-pill">${estCountdown(d.days)}</span></li>`).join("")}</ul>` : `<p class="es-muted">Nenhuma data futura cadastrada.</p>`)}
+    ${estCard("Próximas datas", "", next.length ? `<ul class="es-list">${next.map(estDateItem).join("")}</ul>` : `<p class="es-muted">Nenhuma data futura cadastrada.</p>`)}
     ${estState.contests.map((c) => {
       const id = `data-id="${estEsc(c.id)}"`;
       return `<details class="es-card" data-es-open="c:${estEsc(c.id)}"${estOpen.has("c:" + c.id) ? " open" : ""}><summary><b>${estEsc(c.name)}</b><small class="es-pill">${EST_CONTEST_STATUS[c.status]}</small></summary>
@@ -497,6 +508,9 @@ function estTodayPanelHtml(iso) {
   const minutes = estMinutesOn(iso);
   const errors = estDueErrors(iso).length;
   const suggestions = estSuggestions(iso);
-  return `<p class="es-muted">${estMin(minutes)} de ${estMin(estDayGoal(iso))} hoje${errors ? ` · ${plural(errors, "erro para revisar", "erros para revisar")}` : ""}</p>${estBar((minutes / Math.max(1, estDayGoal(iso))) * 100)}
+  const alerts = estAlerts(iso).map((d) => `<p class="es-muted">⚠ ${estEsc(d.label)}: ${estCountdown(d.days)}</p>`).join("");
+  if (estBeforeStart(iso)) return `${alerts}<p class="es-muted">Seu plano começa em ${estDate(estState.startDate)}. Feliz aniversário! 🎂 Se quiser adiantar:</p>
+    <ul class="es-today">${suggestions.map((x) => `<li><small>${x.kind === "revisao" ? "Revisão" : "Novo"}</small> ${estEsc(x.subject.name)}</li>`).join("")}</ul>`;
+  return `${alerts}<p class="es-muted">${estMin(minutes)} de ${estMin(estDayGoal(iso))} hoje${errors ? ` · ${plural(errors, "erro para revisar", "erros para revisar")}` : ""}</p>${estBar((minutes / Math.max(1, estDayGoal(iso))) * 100)}
     <ul class="es-today">${suggestions.map((x) => `<li><small>${x.kind === "revisao" ? "Revisão" : "Novo"}</small> ${estEsc(x.subject.name)}</li>`).join("")}</ul>`;
 }

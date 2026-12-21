@@ -2286,6 +2286,8 @@ body.studies-body .topbar .eyebrow { color: var(--es-pink); }
 .es-subject > summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 0; font-size: 13.5px; font-weight: 600; color: var(--es-ink); }
 .es-subject > summary span { min-width: 0; overflow-wrap: anywhere; }
 .es-subject-body { padding: 0 0 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.es-card.es-alert { border-color: var(--es-pink); background: #fdf1f7; }
+.es-tip { display: block; margin-top: 4px; line-height: 1.45; }
 .es-pill { font-style: normal; font-size: 11px !important; font-weight: 700; border-radius: 99px; padding: 3px 9px; background: #f0e4f2; color: var(--es-lilac) !important; white-space: nowrap; }
 .es-pill.andamento { background: #fbe3ef; color: var(--es-pink) !important; }
 .es-pill.estudado { background: var(--es-pink); color: #fff !important; }

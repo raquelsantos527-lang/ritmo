@@ -147,3 +147,21 @@ test("Estudos: todas as telas e o Hoje desenham, e o backup inclui o doc 12", as
     assert.ok(s.BACKUP_SECTIONS.some((x) => x.id === 10) && s.BACKUP_SECTIONS.some((x) => x.id === 12));
   });
 });
+
+test("Estudos: plano começa em 22/12 e os alertas PPP aparecem", async () => {
+  await withApp((app, s) => {
+    assert.equal(s.estDayGoal("2026-12-21"), 0);
+    assert.equal(s.estDayGoal("2026-12-22"), 180);
+    assert.deepEqual(Array.from(s.estAlerts("2026-12-21"), (d) => d.id), ["anpd-ini"]);
+    assert.ok(Array.from(s.estAlerts("2027-01-02"), (d) => d.id).includes("anpd-fim"));
+    assert.ok(Array.from(s.estAlerts("2027-06-05"), (d) => d.id).includes("anpd-het"));
+    // Estado salvo pela v159 ganha as datas; data excluída depois não volta.
+    const old = JSON.parse(JSON.stringify(s.estState));
+    delete old.seed; delete old.startDate;
+    old.contests[0].dates = old.contests[0].dates.filter((d) => d.id !== "anpd-het");
+    assert.ok(s.normalizeEst(old).contests[0].dates.some((d) => d.id === "anpd-het"));
+    assert.equal(s.normalizeEst(old).startDate, "2026-12-22");
+    old.seed = 1;
+    assert.ok(!s.normalizeEst(old).contests[0].dates.some((d) => d.id === "anpd-het"));
+  });
+});
