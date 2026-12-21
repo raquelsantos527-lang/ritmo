@@ -1,0 +1,46 @@
+{
+  "packageId": "app.web.meuritmo.twa",
+  "host": "meuritmo.web.app",
+  "name": "Ritmo",
+  "launcherName": "Ritmo",
+  "display": "standalone",
+  "themeColor": "#F5EEE6",
+  "themeColorDark": "#2A2622",
+  "navigationColor": "#F5EEE6",
+  "navigationColorDark": "#2A2622",
+  "navigationDividerColor": "#E5D9CD",
+  "navigationDividerColorDark": "#2A2622",
+  "backgroundColor": "#F5EEE6",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "http://localhost:8099/icon-512.png",
+  "maskableIconUrl": "http://localhost:8099/maskable-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./ritmo-android.keystore",
+    "alias": "ritmo"
+  },
+  "appVersionCode": 1,
+  "appVersion": "1.0.0",
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "minSdkVersion": 24,
+  "orientation": "portrait",
+  "fingerprints": [
+    {
+      "name": "ritmo",
+      "value": "EB:EA:77:81:0B:02:81:0F:0F:63:8A:21:E0:B6:BD:2D:48:7D:D9:87:10:5B:6D:FA:55:57:34:AD:51:DA:DD:87"
+    }
+  ],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "displayOverride": []
+}
