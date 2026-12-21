@@ -19,7 +19,7 @@ function closeDayDoneToday() {
   const now = today();
   const isToday = (ms) => ms && toIsoDate(new Date(ms)) === now;
   const doneTasks = tasks.filter((t) => t.done && isToday(t.completedAt)).length;
-  return { doneTasks, reviews: bibReviewsDoneOn(now) };
+  return { doneTasks, reviews: estReviewsDoneOn(now) };
 }
 
 function updateCloseDayButton() {

@@ -27,9 +27,10 @@ const EXPOSE = `
   financeDueDate, autoEntrada, financeSplitTotals, financeSplitOn, buildFinancePushReminders, investmentProjection, normalizeFinance, goalStatus,
   investmentsSummary, renderInvestments, openInvestContribModal, currentMonthKey, addMonthsToKey, mergeValue, itemIdentity, stableStringify,
   loadSyncBase, pendingDocs, get studiesTab() { return studiesTab; }, setStudiesTab, get calSelectedDate() { return calSelectedDate; },
-  set calSelectedDate(v) { calSelectedDate = v; }, SYNCED_DOC_IDS, BACKUP_SECTIONS, get bibState() { return bibState; }, saveBib, bibImportText, bibFromSeed,
-  applyBibRemote, bibGenerateWeek, bibCompleteBlock, bibReopenBlock, bibMetrics, bibSearch, bibNextTopic, bibDeleteTopic, bibUndo, bibResetAll, bibCommit, bibSaveBlock, bibSaveLog,
-  bibDeleteLog, bibDoReview, bibMergeIn, normalizeBib, BIB_ROW_ID, bibRoutineHtml, bibWeekStart, renderBibTab, STATE_ROW_ID, FINANCE_ROW_ID,
+  set calSelectedDate(v) { calSelectedDate = v; }, SYNCED_DOC_IDS, BACKUP_SECTIONS, get estState() { return estState; }, set estState(v) { estState = v; },
+  saveEst, applyEstRemote, normalizeEst, estEmpty, estSetStatus, estProgress, estSuggestions, estRegisterStudy, estSaveError, estAnswerError, estDueErrors,
+  estErrorStats, estStreak, estDayGoal, estWeekStats, estEditalStats, estSearch, estMigrate, estFocusStart, estFocusGet, estFocusSeconds, estSaveMaterial,
+  estDueSubjects, estToggleSub, EDITAL_SUBJECTS, EDITAL_DISCIPLINES, EST_ROW_ID, BIB_ROW_ID, STATE_ROW_ID, FINANCE_ROW_ID,
   addDaysIso, normalizeSearchText, routineBlocksFor, resolveTaskSlot, reorderTaskInList, reorderRoutineTask, planTaskTo,
   placeInWeekPlan, suggestTaskSlot, openTaskModal, normalizeTask, today, toIsoDate, renderWeather
 `;

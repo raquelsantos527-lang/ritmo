@@ -220,7 +220,7 @@ function openDeepLink(target) {
   }
   if (views[target]) {
     currentView = views[target];
-    if (target === "revisoes") studiesTab = "bhoje";
+    if (target === "revisoes") studiesTab = "dia";
     if (target === "financas") financeJustEntered = true;
     render();
   }

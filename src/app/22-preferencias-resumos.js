@@ -27,7 +27,7 @@ function buildMorningSummaryReminders(now) {
     const iso = toIsoDate(at);
     const dayTasks = tasks.filter((t) => !t.done && (t.date ? t.date === iso : relativeBuckets[i] && t.bucket === relativeBuckets[i]))
       .sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
-    const reviews = bibReviewsDueOn(iso) + (i === 0 ? bibReviewsLateOn(iso) : 0);
+    const reviews = estReviewsDueOn(iso) + (i === 0 ? estReviewsLateOn(iso) : 0);
     const monthKey = iso.slice(0, 7);
     const month = financeState.months.find((m) => m.key === monthKey);
     const bills = month ? month.fixed.filter((e) => e.dueDay && !e.paid && toIsoDate(dueDateFor(monthKey, e.dueDay)) === iso) : [];

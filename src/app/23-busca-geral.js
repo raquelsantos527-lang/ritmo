@@ -26,15 +26,11 @@ function globalSearchResults(raw) {
       open: () => openTaskModal(t)
     })));
 
-  add("Estudos", bibSearch(query).map((t) => {
-    const m = bibMatter(t.matterId);
-    const d = m && bibDiscipline(m.disciplineId);
-    return {
-      title: "📚 " + t.name,
-      sub: [d && d.name, m && m.name, BIB_TOPIC_STATUS[t.status]].filter(Boolean).join(" · "),
-      open: () => { currentView = "studies"; render(); bibGoTopic(t.id); }
-    };
-  }));
+  add("Estudos", estSearch(query).map((s) => ({
+    title: "📚 " + s.name,
+    sub: [EDITAL_DISCIPLINE_BY_ID.get(s.disciplineId).name, EST_STATUS[estProgress(s.id).status]].join(" · "),
+    open: () => { currentView = "studies"; render(); estGoSubject(s.id); }
+  })));
 
   const money = [];
   financeState.months.forEach((m, monthIndex) => {

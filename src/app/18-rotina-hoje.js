@@ -135,15 +135,6 @@ function renderRoutineToday(container) {
   const dayTasks = tasks.filter((t) => isTodayTask(t) || routineDoneToday(t));
   const bySlot = new Map([["livre", []]].concat(blocks.map((b) => [b.id, []])));
   dayTasks.forEach((t) => bySlot.get(resolveTaskSlot(t, iso)).push(t));
-  // Blocos de estudo: entram no bloco do dia pelo horário; sem horário (ou
-  // fora dos blocos) ficam no quadro de estudo.
-  const studyBySlot = new Map(blocks.map((b) => [b.id, []]));
-  const studyLoose = [];
-  bibBlocksOn(iso).forEach((sb) => {
-    const slot = sb.time ? suggestTaskSlot({ time: sb.time, date: iso }).id : "livre";
-    if (studyBySlot.has(slot)) studyBySlot.get(slot).push(sb); else studyLoose.push(sb);
-  });
-
   const grid = document.createElement("div");
   grid.className = "rt-grid";
   const timeline = document.createElement("div");
@@ -154,9 +145,8 @@ function renderRoutineToday(container) {
 
   blocks.forEach((block) => {
     const blockTasks = bySlot.get(block.id).sort(routineTaskSort);
-    const studies = studyBySlot.get(block.id) || [];
-    const total = blockTasks.length + studies.length;
-    const done = blockTasks.filter((t) => t.done).length + studies.filter((sb) => sb.status === "feito").length;
+    const total = blockTasks.length;
+    const done = blockTasks.filter((t) => t.done).length;
     const isNow = current && current.id === block.id;
     const past = !block.untimed && nowMin >= routineMinutes(block.end);
 
@@ -177,7 +167,6 @@ function renderRoutineToday(container) {
       </div>`;
     const body = el.querySelector(".rt-body");
 
-    if (studies.length) body.insertAdjacentHTML("beforeend", `<ul class="rt-studies">${studies.map(bibStudyRowHtml).join("")}</ul>`);
     // Tarefas marcadas neste bloco, na ordem combinada.
     blockTasks.map((task) => ({ task })).sort(routineMixedSort).forEach((e) => body.appendChild(buildTaskNode(e.task)));
     if (!total && !body.children.length) body.insertAdjacentHTML("beforeend", `<p class="rt-empty">Nada neste bloco hoje.</p>`);
@@ -185,7 +174,7 @@ function renderRoutineToday(container) {
   });
 
   timeline.insertAdjacentHTML("beforeend", `<p class="rt-config"><button type="button" class="rt-mini" data-rt-config>⚙ Ajustar blocos do dia</button></p>`);
-  side.appendChild(routineStudyPanel(studyLoose, iso));
+  side.appendChild(routineStudyPanel(iso));
   side.appendChild(routineLoosePanel(bySlot.get("livre").sort(routineTaskSort), blocks));
   container.appendChild(grid);
 }
@@ -244,23 +233,17 @@ function renumberRoutineEntries(iso, slot, ref, targetRef, after) {
 }
 
 
-function routineStudyPanel(loose, iso) {
+function routineStudyPanel(iso) {
   const panel = document.createElement("section");
   panel.className = "rt-study";
   panel.setAttribute("aria-label", "Estudo de hoje");
   panel.innerHTML = `
     <header class="rt-head">
       <span class="rt-dot" aria-hidden="true">✎</span>
-      <div class="rt-title"><h3>Estudo de hoje</h3><small>Os blocos com horário já estão no seu dia; aqui ficam os sem horário e as revisões</small></div>
+      <div class="rt-title"><h3>Estudo de hoje</h3><small>Sugestões do edital</small></div>
     </header>
-    <div class="rt-study-body"></div>
-    <footer class="rt-study-foot"><span></span><button type="button" class="rt-mini" data-rt-studies>Abrir Estudos ›</button></footer>`;
-  const body = panel.querySelector(".rt-study-body");
-  if (loose.length) body.insertAdjacentHTML("beforeend", bibRoutineHtml(loose));
-  body.insertAdjacentHTML("beforeend", bibReviewsTodayHtml(iso));
-  if (!body.children.length) {
-    body.innerHTML = `<p class="rt-empty">${bibBlocksOn(iso).length ? "Os estudos de hoje já estão nos blocos do dia." : "Nada de estudo marcado para hoje."}</p>`;
-  }
+    <div class="rt-study-body">${estTodayPanelHtml(iso)}</div>
+    <footer class="rt-study-foot"><span></span><button type="button" class="rt-mini" data-rt-studies>Abrir Meu dia ›</button></footer>`;
   return panel;
 }
 
@@ -380,6 +363,7 @@ function initRoutineToday() {
     if (add) { openTaskModal(null, { slot: add.dataset.rtAdd }); return; }
     if (event.target.closest("[data-rt-studies]")) {
       currentView = "studies";
+      studiesTab = "dia";
       render();
     }
   });

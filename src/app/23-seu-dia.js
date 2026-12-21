@@ -17,8 +17,8 @@ function yourDayItems() {
     });
   });
 
-  const dueToday = bibReviewsDueOn(iso);
-  const overdue = bibReviewsLateOn(iso);
+  const dueToday = estReviewsDueOn(iso);
+  const overdue = estReviewsLateOn(iso);
   if (dueToday || overdue) {
     items.push({
       icon: "🔁",
@@ -94,7 +94,7 @@ function initYourDay() {
       }
       case "reviews":
         currentView = "studies";
-        studiesTab = "bhoje";
+        studiesTab = "dia";
         render();
         return;
       case "bill": {

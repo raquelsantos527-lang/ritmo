@@ -15,7 +15,8 @@ const BACKUP_SECTIONS = [
   { id: LISTS_ROW_ID, label: "Listas" },
   { id: BEAUTY_ROW_ID, label: "Beleza (arquivada)" },
   { id: STUDY_LIB_ROW_ID, label: "Jurisprudência e provas (arquivado)" },
-  { id: BIB_ROW_ID, label: "Biblioteca de estudos" },
+  { id: BIB_ROW_ID, label: "Biblioteca de estudos (arquivada)" },
+  { id: EST_ROW_ID, label: "Estudos" },
   { id: VAULT_ROW_ID, label: "Senhas (cifradas)" },
   { id: WORKOUT_ROW_ID, label: "Treinos (arquivado)" }
 ];
@@ -35,6 +36,7 @@ function backupSectionSummary(id, data) {
   if (id === STUDIES_ROW_ID) return (Array.isArray(data.tasks) ? data.tasks.length : 0) + " atividades de estudo";
   if (id === STUDY_LIB_ROW_ID) return (Array.isArray(data.jurisprudence) ? data.jurisprudence.length : 0) + " julgados, " + (Array.isArray(data.exams) ? data.exams.length : 0) + " provas";
   if (id === BIB_ROW_ID) return (Array.isArray(data.topics) ? data.topics.length : 0) + " tópicos, " + (Array.isArray(data.blocks) ? data.blocks.length : 0) + " blocos, " + (Array.isArray(data.logs) ? data.logs.length : 0) + " registros";
+  if (id === EST_ROW_ID) return (Array.isArray(data.sessions) ? data.sessions.length : 0) + " estudos, " + (Array.isArray(data.errors) ? data.errors.length : 0) + " erros, " + (Array.isArray(data.materials) ? data.materials.length : 0) + " materiais";
   if (id === WORKOUT_ROW_ID) return (Array.isArray(data.plans) ? data.plans.length : 0) + " treinos no cronograma, " + (Array.isArray(data.logs) ? data.logs.length : 0) + " registros";
   if (id === VAULT_ROW_ID) return (Array.isArray(data.items) ? data.items.length : 0) + " senhas cifradas";
   if (id === LISTS_ROW_ID) return (Array.isArray(data.items) ? data.items.length : 0) + " itens";
@@ -183,7 +185,7 @@ async function restoreCloudBackup(manifest) {
       [STATE_ROW_ID]: applyRemoteState,
       [FINANCE_ROW_ID]: applyFinanceRemote,
       [LISTS_ROW_ID]: applyListsRemote,
-      [BIB_ROW_ID]: applyBibRemote,
+      [EST_ROW_ID]: applyEstRemote,
       [VAULT_ROW_ID]: applyVaultRemote
     };
     for (const s of manifest.sections || []) {
@@ -318,8 +320,8 @@ function listenToFirestore() {
   if (unFin) unsubscribeFirestore.push(unFin);
   const unLists = listenToLists();
   if (unLists) unsubscribeFirestore.push(unLists);
-  const unBib = listenToBib();
-  if (unBib) unsubscribeFirestore.push(unBib);
+  const unEst = listenToEst();
+  if (unEst) unsubscribeFirestore.push(unEst);
   const unVault = listenToVault();
   if (unVault) unsubscribeFirestore.push(unVault);
 

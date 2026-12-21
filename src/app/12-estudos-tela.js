@@ -1,8 +1,7 @@
-// ==================== Estudos · Tela ====================
-// Estudos é a Biblioteca (16-biblioteca-*.js): Hoje · Semana · Biblioteca ·
-// Registros · Painel. O sistema anterior (assuntos com etapas, cronograma de
-// 3 h, preparação ANPD, Provas e Caderno) saiu em dez/2026: os documentos 4 e 6
-// continuam na nuvem, intactos, e seguem nos backups diários como arquivados.
+// ==================== Estudos · Entrada da tela ====================
+// Cinco módulos (16-estudos-*.js): Meu dia · Edital · Erros · Radar · Biblioteca.
+// Os documentos 4, 6 e 10 (estudos anteriores) continuam na nuvem, intactos, e
+// seguem nos backups diários como arquivados.
 const HEALTH_ROW_ID = 3;      // Saúde (arquivada)
 const STUDIES_ROW_ID = 4;     // Estudos antigos (arquivado)
 const STUDY_LIB_ROW_ID = 6;   // Jurisprudência e provas (arquivado)
@@ -10,11 +9,11 @@ const WORKOUT_ROW_ID = 8;     // Treinos (arquivado)
 // Cópias locais dos Estudos antigos: só a nuvem e os backups guardam esses dados agora.
 try { ["ritmo-studies-v1", "ritmo-study-lib-v1"].forEach((k) => localStorage.removeItem(k)); } catch {}
 
-let studiesTab = "bhoje";
+let studiesTab = "dia";
 
-// O contador do menu mostra os blocos de hoje que faltam.
+// O contador do menu mostra as revisões vencidas (assuntos e erros).
 function studiesCountBadge() {
-  return bibState.blocks.filter((b) => b.date === today() && b.status !== "feito").length;
+  return estReviewsDueOn(today()) + estReviewsLateOn(today());
 }
 
 function updateStudiesNavCount() {
@@ -25,18 +24,18 @@ function updateStudiesNavCount() {
 function renderStudies() {
   if (currentView !== "studies") return;
   updateStudiesNavCount();
-  $$("#studiesTabs .studies-tab").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === studiesTab));
-  renderBibTab();
+  $$("#studiesTabs [data-studies-tab]").forEach((t) => t.classList.toggle("active", t.dataset.studiesTab === studiesTab));
+  renderEstTab();
 }
 
 function setStudiesTab(tab) {
-  studiesTab = BIB_TABS.includes(tab) ? tab : "bhoje";
+  studiesTab = EST_TABS.includes(tab) ? tab : "dia";
   renderStudies();
 }
 
 function initStudiesScreen() {
   $("#studiesTabs")?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-studies-tab]");
-    if (btn) setStudiesTab(btn.dataset.studiesTab);
+    if (btn) { setStudiesTab(btn.dataset.studiesTab); window.scrollTo({ top: 0 }); }
   });
 }

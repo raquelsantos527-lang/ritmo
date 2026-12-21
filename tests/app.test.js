@@ -51,7 +51,7 @@ test("dados salvos continuam lá ao abrir o app de novo (ordem de carregamento)"
     const s = first.state;
     s.financeState.months[0].fixed.push({ id: "conta-luz", name: "Conta de luz", value: 150, paid: false });
     s.saveFinance();
-    s.bibImportText(JSON.stringify({ disciplinas: [{ id: "d-penal", nome: "Direito Penal" }] }));
+    s.estSaveMaterial({ title: "Direito Penal", url: "", subjectId: "", note: "" });
     s.listsAddItem("mercado", "Café");
     s.tasks = [...s.tasks, { id: "t-1", title: "Tarefa guardada", done: false, bucket: "today" }];
     s.save();
@@ -65,7 +65,7 @@ test("dados salvos continuam lá ao abrir o app de novo (ordem de carregamento)"
   try {
     const s = second.state;
     assert.ok(s.financeState.months[0].fixed.some((e) => e.name === "Conta de luz"), "finanças");
-    assert.ok(s.bibState.disciplines.some((d) => d.name === "Direito Penal"), "estudos");
+    assert.ok(s.estState.materials.some((m) => m.title === "Direito Penal"), "estudos");
     assert.ok(s.listsState.items.some((i) => i.name === "Café"), "listas");
     assert.ok(titles(s.tasks).includes("Tarefa guardada"), "tarefas");
   } finally {
@@ -262,7 +262,7 @@ test("Baixar meus dados: um arquivo com todas as seções, inclusive as arquivad
     assert.equal(file.sections["8"].data.plans[0].name, "Treino A");
     assert.equal(file.sections["4"].data.tasks[0].title, "Assunto antigo", "Estudos antigos vêm da nuvem");
     assert.equal(file.sections["6"].data.jurisprudence[0].reference, "Tema 1");
-    for (const id of ["2", "10", "11"]) assert.ok(file.sections[id], "seção " + id);
+    for (const id of ["2", "11"]) assert.ok(file.sections[id], "seção " + id);
     // O app não lê nem grava mais os Estudos antigos: o documento fica intacto.
     app.state.save();
     await wait(100);
@@ -649,9 +649,6 @@ test("Busca geral: acha tarefas, estudos (pelas fontes), gastos e Listas, abre o
     const doc = app.document;
     s.tasks = [s.normalizeTask({ id: "a", title: "Renovar passaporte", date: isoOffset(3), bucket: "Casa" })];
     s.save();
-    s.bibImportText(JSON.stringify({ disciplinas: [{ id: "adm", nome: "Direito Administrativo", materias: [{ id: "agentes", nome: "Agentes públicos", topicos: [
-      { id: "sv13", nome: "Súmula Vinculante 13", fontes: [{ tipo: "sumula", nome: "Vedação ao nepotismo" }] }
-    ] }] }] }));
     s.financeActiveMonth().variable.push({ id: "g1", name: "Passagem de ônibus", value: 5, paid: false, category: "" });
     s.saveFinance();
     s.listsAddItem("consumo", "Passadeira do corredor");
@@ -665,13 +662,13 @@ test("Busca geral: acha tarefas, estudos (pelas fontes), gastos e Listas, abre o
     const groups = Array.from(doc.querySelectorAll(".gs-group h3"), (h) => h.textContent.replace(/\s*\d+$/, "").trim());
     assert.deepEqual(groups, ["Tarefas", "Finanças", "Listas"]);
 
-    input.value = "nepotismo";
+    input.value = "anonimizados";
     input.dispatchEvent(new app.window.Event("input", { bubbles: true }));
-    assert.match(doc.querySelector("#globalSearchResults").textContent, /Súmula Vinculante 13/);
+    assert.match(doc.querySelector("#globalSearchResults").textContent, /Aspectos gerais da LGPD/);
     doc.querySelector("#globalSearchResults [data-gs]").click();
     assert.ok(backdrop.classList.contains("hidden"));
     assert.equal(s.currentView, "studies");
-    assert.equal(s.studiesTab, "bbib", "abre o tópico na Biblioteca");
+    assert.equal(s.studiesTab, "edital", "abre o assunto no edital");
 
     doc.querySelector("#globalSearchBtn").click();
     input.value = "passaporte";
@@ -1130,12 +1127,12 @@ test("todas as telas e abas de Estudos abrem sem erro (depois da saída dos Estu
     }
     doc.querySelector('.nav-item[data-view="studies"]').click();
     const tabs = Array.from(doc.querySelectorAll("#studiesTabs [data-studies-tab]"), (b) => b.dataset.studiesTab);
-    assert.deepEqual(tabs, ["bhoje", "bsemana", "bbib", "blog", "bpainel"]);
+    assert.deepEqual(tabs, ["dia", "edital", "erros", "radar", "bib"]);
     for (const tab of tabs) {
       doc.querySelector(`#studiesTabs [data-studies-tab="${tab}"]`).click();
       assert.ok(doc.querySelector(`#studiesTabs [data-studies-tab="${tab}"]`).classList.contains("active"));
-      assert.ok(!doc.querySelector("#studiesPanelBib").classList.contains("hidden"));
-      assert.ok(doc.querySelector("#studiesPanelBib").innerHTML.length > 0, "aba " + tab + " desenhada");
+      assert.ok(!doc.querySelector("#estPanel").classList.contains("hidden"));
+      assert.ok(doc.querySelector("#estPanel").innerHTML.length > 0, "aba " + tab + " desenhada");
     }
     assert.deepEqual(app.errors, []);
   } finally {

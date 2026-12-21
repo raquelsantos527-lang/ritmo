@@ -248,10 +248,6 @@ function createDayCell(dayNum, isoString, isOtherMonth) {
 
   const pendingTasksOnDay = tasks.filter((t) => !t.done && t.date === isoString);
   const doneTasksOnDay = tasks.filter((t) => t.done && t.date === isoString);
-  // Blocos da Biblioteca de estudos.
-  const studyBlocksOnDay = bibBlocksOn(isoString);
-  const pendingStudyOnDay = studyBlocksOnDay.filter((b) => b.status !== "feito").length;
-  const doneStudyOnDay = studyBlocksOnDay.length - pendingStudyOnDay;
 
   let tasksMarkup = "";
   const googleEventsOnDay = gcalEventsOn(isoString).length;
@@ -260,12 +256,7 @@ function createDayCell(dayNum, isoString, isOtherMonth) {
   } else if (doneTasksOnDay.length > 0) {
     tasksMarkup = `<span class="cal-tasks-dot" style="background: #5eb385;" title="Concluídas"></span>`;
   }
-  if (pendingStudyOnDay > 0) {
-    tasksMarkup += `<span class="cal-studies-count" title="Blocos de estudo pendentes">r ${pendingStudyOnDay}</span>`;
-  } else if (doneStudyOnDay > 0) {
-    tasksMarkup += `<span class="cal-studies-dot study" title="Estudos concluídos"></span>`;
-  }
-  const pendingReviewsOnDay = bibReviewsDueOn(isoString);
+  const pendingReviewsOnDay = estReviewsDueOn(isoString);
   if (pendingReviewsOnDay > 0) {
     tasksMarkup += `<span class="cal-reviews-count${isoString < today() ? " overdue" : ""}" title="Revisões pendentes">🔁 ${pendingReviewsOnDay}</span>`;
   }

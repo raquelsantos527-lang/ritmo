@@ -55,12 +55,8 @@ function weekPlanRepeats(days) {
 // O que mais acontece no dia, além das tarefas: estudos (por bloco do dia),
 // contas que vencem e lembretes das Listas.
 function weekPlanExtras(iso) {
-  const study = new Map();
-  (typeof bibBlocksOn === "function" ? bibBlocksOn(iso) : []).forEach((b) => {
-    const slot = b.time ? suggestTaskSlot({ time: b.time, date: iso }).id : "livre";
-    if (!study.has(slot)) study.set(slot, []);
-    study.get(slot).push(b);
-  });
+  // Datas do radar de concursos.
+  const contests = estUpcomingDates().filter((d) => d.date === iso);
   const bills = [];
   const keys = new Set([financeMonthKeyOfIso(iso), previousMonthKeyOf(financeMonthKeyOfIso(iso))]);
   financeState.months.filter((m) => keys.has(m.key)).forEach((m) => m.fixed.forEach((e) => {
@@ -68,14 +64,8 @@ function weekPlanExtras(iso) {
     if (toIsoDate(financeDueDate(m.key, e.dueDay)) === iso && !bills.some((x) => x.name === e.name)) bills.push(e);
   }));
   const reminders = listsState.items.filter((i) => !i.done && i.remindOn === iso);
-  return { study, bills, reminders };
+  return { contests, bills, reminders };
 }
-function weekPlanStudyHtml(b) {
-  const d = bibDiscipline(b.disciplineId);
-  return `<div class="wp-study${b.status === "feito" ? " is-done" : ""}" style="--bib:${escapeHtml(d ? d.color : "#0f8f86")}" title="Estudo${d ? " · " + escapeHtml(d.name) : ""}">
-    <span aria-hidden="true">✎</span>${b.time ? `<span class="sp-time">${escapeHtml(b.time)}</span>` : ""}<span class="wp-study-name">${escapeHtml(bibBlockTitle(b))}</span></div>`;
-}
-
 function weekPlanLoadLabel(n) {
   if (!n) return "livre";
   if (n <= 3) return "leve";
@@ -109,8 +99,7 @@ function weekPlanData() {
     day.bySlot.forEach((list) => list.sort(routineMixedSort));
     day.extras = weekPlanExtras(day.iso);
     day.load = [...day.bySlot.values()].reduce((n, l) => n + l.length, 0)
-      + [...day.repeats.values()].reduce((n, l) => n + l.length, 0)
-      + [...day.extras.study.values()].reduce((n, l) => n + l.length, 0);
+      + [...day.repeats.values()].reduce((n, l) => n + l.length, 0);
   });
   tray.sort((a, b) => Number(Boolean(b.date)) - Number(Boolean(a.date)) || (a.date || "").localeCompare(b.date || "") || (a.createdAt || 0) - (b.createdAt || 0));
   return { days, plan, tray };
@@ -169,10 +158,9 @@ function renderWeekPlan(container) {
     const day = plan.get(iso);
     const weekend = routineIsWeekend(iso);
     const label = weekPlanLoadLabel(day.load);
-    const { study, bills, reminders } = day.extras;
-    const studyHtml = (slot) => (study.get(slot) || []).map(weekPlanStudyHtml).join("");
+    const { contests, bills, reminders } = day.extras;
     const flags = bills.map((e) => `<span class="wp-flag is-bill" title="Conta que vence neste dia">💸 ${escapeHtml(e.name || "Conta")}${e.value ? " · " + escapeHtml(formatMoney(e.value)) : ""}</span>`)
-      .concat(reminders.map((i) => `<span class="wp-flag is-list" title="Lembrete das Listas">🔔 ${escapeHtml(i.name)}</span>`)).join("");
+      .concat(contests.map((d) => `<span class="wp-flag is-list" title="Radar de concursos">📚 ${escapeHtml(d.label)}</span>`)).concat(reminders.map((i) => `<span class="wp-flag is-list" title="Lembrete das Listas">🔔 ${escapeHtml(i.name)}</span>`)).join("");
     grid.insertAdjacentHTML("beforeend", `
       <section class="wp-day is-${label}${weekend ? " is-weekend" : ""}" id="wp-${iso}" data-wp-day="${iso}">
         <header class="wp-day-head">
@@ -181,8 +169,8 @@ function renderWeekPlan(container) {
         </header>
         <div class="wp-day-load" aria-label="${plural(day.load, "item", "itens")}, ${label}"><span class="wp-day-bar"><i style="width:${Math.max(day.load ? 8 : 0, Math.round((day.load / max) * 100))}%"></i></span><span class="wp-load">${day.load ? day.load + " · " : ""}${label}</span></div>
         ${flags ? `<div class="wp-flags">${flags}</div>` : ""}
-        ${day.blocks.map((b) => weekPlanBlockHtml(iso, b.id, b.icon, b.short, day.bySlot.get(b.id), day.repeats.get(b.id) || [], studyHtml(b.id))).join("")}
-        ${weekPlanBlockHtml(iso, "livre", "◌", "Qualquer hora", day.bySlot.get("livre"), day.repeats.get("livre") || [], studyHtml("livre"))}
+        ${day.blocks.map((b) => weekPlanBlockHtml(iso, b.id, b.icon, b.short, day.bySlot.get(b.id), day.repeats.get(b.id) || [])).join("")}
+        ${weekPlanBlockHtml(iso, "livre", "◌", "Qualquer hora", day.bySlot.get("livre"), day.repeats.get("livre") || [])}
       </section>`);
   });
   root.appendChild(grid);

@@ -340,15 +340,15 @@
 
         <!-- Aba Estudos (r amarelo) -->
         <section class="studies-section hidden" id="studiesSection" aria-label="Aba estudos">
-          <div class="studies-tabs" id="studiesTabs" role="tablist">
-            <button type="button" class="studies-tab active" data-studies-tab="bhoje" role="tab">☀ Hoje</button>
-            <button type="button" class="studies-tab" data-studies-tab="bsemana" role="tab">🗓 Semana</button>
-            <button type="button" class="studies-tab" data-studies-tab="bbib" role="tab">📚 Biblioteca</button>
-            <button type="button" class="studies-tab" data-studies-tab="blog" role="tab">📝 Registros</button>
-            <button type="button" class="studies-tab" data-studies-tab="bpainel" role="tab">📊 Painel</button>
-          </div>
+          <nav class="es-nav" id="studiesTabs" aria-label="Módulos de estudo">
+            <button type="button" class="es-nav-item active" data-studies-tab="dia"><span aria-hidden="true">☀</span>Meu dia</button>
+            <button type="button" class="es-nav-item" data-studies-tab="edital"><span aria-hidden="true">📋</span>Edital</button>
+            <button type="button" class="es-nav-item" data-studies-tab="erros"><span aria-hidden="true">✏️</span>Erros</button>
+            <button type="button" class="es-nav-item" data-studies-tab="radar"><span aria-hidden="true">📡</span>Radar</button>
+            <button type="button" class="es-nav-item" data-studies-tab="bib"><span aria-hidden="true">📚</span>Biblioteca</button>
+          </nav>
 
-          <div class="studies-panel" id="studiesPanelBib"></div>
+          <div class="es-panel" id="estPanel"></div>
 
         </section>
 
@@ -874,6 +874,7 @@
     </div>
 
     <!-- Janela dos formulários da Biblioteca de estudos -->
+    <div class="es-focus hidden" id="estFocus" role="dialog" aria-modal="true" aria-label="Modo foco"></div>
     <div class="modal-backdrop hidden" id="anpdDialogBackdrop">
       <section class="task-modal anpd-dialog" id="anpdDialog" role="dialog" aria-modal="true"></section>
     </div>

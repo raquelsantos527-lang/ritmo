@@ -213,13 +213,9 @@ const list = viewTasks();
     $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === currentFilter));
     return;
   }
-  // Blocos de estudo de hoje (Biblioteca) entram no fim da lista do Hoje.
-  const hasStudies = currentView === "today" && bibBlocksOn(today()).length > 0;
-  $("#emptyState").classList.toggle("hidden", list.length > 0 || hasStudies || hasOverdue);
+  $("#emptyState").classList.toggle("hidden", list.length > 0 || hasOverdue);
 
   list.forEach((task) => container.append(buildTaskNode(task)));
-
-  if (hasStudies) container.insertAdjacentHTML("beforeend", bibRoutineHtml());
 
   updateNavActive();
   $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === currentFilter));
