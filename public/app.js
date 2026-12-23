@@ -5863,15 +5863,13 @@ function initTaskSlotPicker() {
 // (os mesmos da tela Hoje) com as tarefas marcadas, as repetidas que ainda vão
 // nascer (só para ver) e os estudos daquele dia, encaixados pelo horário. No
 // topo de cada dia ficam as contas que vencem e os lembretes das Listas; no
-// cabeçalho, uma barra mostra quanto o dia está cheio. Em cima de tudo, a
-// bandeja "Para planejar" (tarefas sem data e atrasadas). Arrastar uma tarefa
-// para um bloco de um dia grava a data e o bloco; de volta para a bandeja,
-// tira a data. Soltar sobre outra tarefa do bloco muda a ordem.
+// cabeçalho, uma barra mostra quanto o dia está cheio. Arrastar uma tarefa
+// para um bloco de um dia grava a data e o bloco. Soltar sobre outra tarefa
+// do bloco muda a ordem.
 const WEEK_PLAN_DAYS = 7;
 // Listas que só dizem "quando": ao ganhar uma data viram "Esta Semana" (a data
 // passa a mandar); as listas da pessoa (Trabalho, Casa…) ficam como estão.
 const WEEK_PLAN_TIME_BUCKETS = ["Hoje", "Amanhã", "Depois de Amanhã"];
-let weekPlanTrayFilter = "";
 
 function weekPlanUsesLayout() {
   return currentView === "week" && currentFilter === "all";
@@ -5880,7 +5878,8 @@ function weekPlanDays() {
   return Array.from({ length: WEEK_PLAN_DAYS }, (_, i) => inDays(i + 1));
 }
 
-// Dia em que a tarefa aparece no plano ("" = bandeja, null = fora do plano).
+// Dia em que a tarefa aparece no plano ("" = sem dia ou atrasada, fica fora
+// do quadro; null = fora do plano).
 // "Amanhã"/"Depois de Amanhã" sem data contam como esses dias.
 function weekPlanTaskDay(task) {
   if (task.done) return null;
@@ -5942,11 +5941,9 @@ function weekPlanData() {
     bySlot: new Map([["livre", []]].concat(routineBlocksFor(iso).map((b) => [b.id, []]))),
     repeats: new Map()
   }]));
-  const tray = [];
   tasks.forEach((task) => {
     const day = weekPlanTaskDay(task);
-    if (day === "") tray.push(task);
-    else if (day && plan.has(day)) plan.get(day).bySlot.get(resolveTaskSlot(task, day)).push({ task });
+    if (day && plan.has(day)) plan.get(day).bySlot.get(resolveTaskSlot(task, day)).push({ task });
   });
   weekPlanRepeats(days).forEach(({ task, date }) => {
     const slot = resolveTaskSlot(task, date);
@@ -5960,8 +5957,7 @@ function weekPlanData() {
     day.load = [...day.bySlot.values()].reduce((n, l) => n + l.length, 0)
       + [...day.repeats.values()].reduce((n, l) => n + l.length, 0);
   });
-  tray.sort((a, b) => Number(Boolean(b.date)) - Number(Boolean(a.date)) || (a.date || "").localeCompare(b.date || "") || (a.createdAt || 0) - (b.createdAt || 0));
-  return { days, plan, tray };
+  return { days, plan };
 }
 
 function weekPlanDayName(iso) {
@@ -5994,21 +5990,10 @@ function weekPlanBlockHtml(iso, id, icon, name, entries, repeats, extra = "") {
 }
 
 function renderWeekPlan(container) {
-  const { days, plan, tray } = weekPlanData();
+  const { days, plan } = weekPlanData();
   const max = Math.max(7, ...days.map((iso) => plan.get(iso).load));
   const root = document.createElement("div");
   root.className = "wp";
-
-  // Bandeja: o que ainda não tem dia.
-  const lists = [...new Set(tray.map((t) => (t.date ? "Atrasadas" : t.bucket)))];
-  if (weekPlanTrayFilter && !lists.includes(weekPlanTrayFilter)) weekPlanTrayFilter = "";
-  const shown = tray.filter((t) => !weekPlanTrayFilter || (t.date ? "Atrasadas" : t.bucket) === weekPlanTrayFilter);
-  root.insertAdjacentHTML("beforeend", `
-    <section class="wp-tray" data-wp-zone="tray">
-      <header><h3>Para planejar <span class="wp-tray-count">${tray.length}</span></h3><small>Sem dia ainda. Arraste para um dia.</small></header>
-      ${lists.length > 1 ? `<div class="wp-filters">${["", ...lists].map((name) => `<button type="button" class="${name === weekPlanTrayFilter ? "active" : ""}" data-wp-filter="${escapeHtml(name)}">${escapeHtml(name || "Todas")}</button>`).join("")}</div>` : ""}
-      <div class="wp-tray-list">${shown.length ? shown.map((t) => weekPlanTaskHtml(t)).join("") : `<p class="rt-empty">Nada esperando um dia. 👌</p>`}</div>
-    </section>`);
 
   const grid = document.createElement("div");
   grid.className = "wp-days";
@@ -6036,20 +6021,8 @@ function renderWeekPlan(container) {
   container.appendChild(root);
 }
 
-// Soltar a tarefa: num bloco de um dia (data + bloco) ou na bandeja (sem data).
+// Soltar a tarefa num bloco de um dia (data + bloco).
 function planTaskTo(taskId, zone) {
-  if (zone === "tray") {
-    const task = tasks.find((t) => t.id === taskId);
-    if (!task || (!task.date && !WEEK_PLAN_TIME_BUCKETS.includes(task.bucket))) return;
-    task.date = "";
-    task.slot = "";
-    task.routineOrder = undefined;
-    if (WEEK_PLAN_TIME_BUCKETS.includes(task.bucket)) task.bucket = "Esta Semana";
-    save();
-    render();
-    showToast(`"${task.title}" voltou para Para planejar`);
-    return;
-  }
   placeInWeekPlan("t:" + taskId, zone);
 }
 
@@ -6090,14 +6063,12 @@ function initWeekPlan(list) {
     $$(".wp-drop").forEach((n) => n.classList.remove("wp-drop"));
     $$(".wp .drop-before, .wp .drop-after").forEach((n) => n.classList.remove("drop-before", "drop-after"));
   };
-  // Onde a entrada cairia: o bloco (ou a bandeja, só para tarefas) e, sobre
-  // outra entrada do bloco, antes ou depois dela (pela metade da linha).
+  // Onde a entrada cairia: o bloco e, sobre outra entrada do bloco, antes ou
+  // depois dela (pela metade da linha).
   const dropAt = (el, clientY, ref) => {
     const zone = zoneOf(el);
     if (!zone) return null;
-    const tray = zone.dataset.wpZone === "tray";
-    if (tray && !ref.startsWith("t:")) return null;
-    const row = !tray && el.closest(ROW);
+    const row = el.closest(ROW);
     if (!row || rowRef(row) === ref) return { zone, row: null, after: false };
     const rect = row.getBoundingClientRect();
     return { zone, row, after: clientY - rect.top > rect.height / 2 };
@@ -6110,9 +6081,7 @@ function initWeekPlan(list) {
   };
   const commit = (ref, d) => {
     if (!d) return;
-    const zone = d.zone.dataset.wpZone;
-    if (zone === "tray") planTaskTo(ref.slice(2), "tray");
-    else placeInWeekPlan(ref, zone, d.row ? rowRef(d.row) : null, d.after);
+    placeInWeekPlan(ref, d.zone.dataset.wpZone, d.row ? rowRef(d.row) : null, d.after);
   };
 
   list.addEventListener("click", (event) => {
@@ -6123,8 +6092,6 @@ function initWeekPlan(list) {
     if (open) { const task = tasks.find((t) => t.id === open.dataset.wpOpen); if (task) openTaskModal(task); return; }
     const add = event.target.closest("[data-wp-add]");
     if (add) { openTaskModal(null, { date: add.dataset.wpAdd }); return; }
-    const filter = event.target.closest("[data-wp-filter]");
-    if (filter) { weekPlanTrayFilter = filter.dataset.wpFilter; render(); return; }
   });
 
   list.addEventListener("dragstart", (event) => {
