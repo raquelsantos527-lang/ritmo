@@ -42,6 +42,7 @@ function ensureSplitCards() {
         <div class="fin-period-sub" data-f="fixedNote"></div>
         <div><span>Gastos variáveis</span><span data-f="variable"></span></div>
         <div data-f="debtsRow"><span>Parcelas a pagar</span><span data-f="debts"></span></div>
+        <div data-f="moveRow"><span data-f="moveLabel"></span><span data-f="move"></span></div>
       </div>
       <div class="fin-period-remain"><span class="fin-label" data-f="remainLabel"></span><strong data-f="remain"></strong><small data-f="perDay"></small></div>
     </div>`).join("");
@@ -115,6 +116,10 @@ function renderFinanceSplit(m) {
     f("variable").textContent = p.variable ? "− " + formatMoney(p.variable) : formatMoney(0);
     f("debtsRow").classList.toggle("hidden", !p.debts);
     f("debts").textContent = "− " + formatMoney(p.debts);
+    const moved = n === 1 ? p.moveOut : n === 2 ? p.moveIn : 0;
+    f("moveRow").classList.toggle("hidden", !moved);
+    f("moveLabel").textContent = n === 1 ? "Separado para a 2ª" : "Separado da 1ª";
+    f("move").textContent = (n === 1 ? "− " : "+ ") + formatMoney(moved || 0);
     const preview = n === 2 && t.active === 1;
     f("remainLabel").textContent = extra ? "Sobra da renda extra" : preview ? `Previsto para ${financeShortDate(start)} a ${financeShortDate(end)}` : `Sobra até ${financeShortDate(end)}`;
     const remain = f("remain");
@@ -306,16 +311,16 @@ function renderMonthChips() {
   const wrap = document.getElementById("monthChips");
   const chips = [...financeState.months].sort((a, b) => b.key.localeCompare(a.key));
   wrap.innerHTML = "";
-  const latest = latestFinanceMonthKey();
   chips.forEach((m) => {
     const chip = document.createElement("div");
-    chip.className = "month-chip" + (m.key === latest ? " active" : "");
+    const open = m.key === financeActiveMonth().key;
+    chip.className = "month-chip" + (open ? " active" : "");
     const label = document.createElement("button");
     label.type = "button";
     label.className = "month-chip-label";
     label.textContent = m.label;
     label.addEventListener("click", () => {
-      if (m.key === latest) return;
+      if (open) return;
       const idx = financeState.months.findIndex((x) => x.key === m.key);
       if (idx >= 0) {
         financeActiveMonthIndex = idx;
@@ -1188,7 +1193,7 @@ function renderArchive() {
       "<span class='archive-total'>" + formatMoney(fixed + variable) + "</span>";
     main.addEventListener("click", () => {
       const idx = financeState.months.findIndex((x) => x.key === m.key);
-      if (idx >= 0) { financeActiveMonthIndex = idx; renderFinance(); }
+      if (idx >= 0) { financeActiveMonthIndex = idx; financeTab = "plan"; renderFinance(); window.scrollTo({ top: 0 }); }
     });
     const del = document.createElement("button");
     del.type = "button";

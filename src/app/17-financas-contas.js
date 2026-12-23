@@ -6,7 +6,8 @@
 // Os prestadores (diarista, eletricista, manicure…) guardam telefone e PIX,
 // com atalhos para copiar o PIX, chamar no WhatsApp e lançar um pagamento.
 // Também fica aqui o "gasto rápido": valor, descrição e categoria num toque.
-let financeTab = "month";
+// Abas: now (Agora), plan (Planejar), payees (Contas fixas), save (Guardar), history (Histórico).
+let financeTab = "now";
 
 function normalizePayees(raw) {
   const str = (v, max) => String(v == null ? "" : v).slice(0, max).trim();
@@ -53,9 +54,10 @@ function payeeWhatsApp(phone) {
   if (digits.length <= 11) digits = "55" + digits;
   return "https://wa.me/" + digits;
 }
-// Gasto rápido: entra nos variáveis do mês aberto (na entrada de agora).
-function financeQuickExpense({ name, value, category }) {
-  const m = financeActiveMonth();
+// Gasto rápido: entra nos variáveis do mês indicado (na aba Agora, o mês de
+// agora; sem indicar, o mês aberto), na entrada de agora.
+function financeQuickExpense({ name, value, category }, month = null) {
+  const m = month || financeActiveMonth();
   const amount = Math.round((Number(value) || 0) * 100) / 100;
   if (!m || !(amount > 0)) return null;
   const entry = { id: makeId(), name: String(name || category || "Gasto").trim(), value: amount, paid: true, category: FINANCE_CATEGORIES.includes(category) ? category : "", seriesId: "" };
@@ -69,20 +71,18 @@ function financeQuickExpense({ name, value, category }) {
 function renderFinanceTabs() {
   const section = $("#financeSection");
   if (!section) return;
-  section.classList.toggle("show-payees", financeTab === "payees");
+  if (!["now", "plan", "payees", "save", "history"].includes(financeTab)) financeTab = "now";
+  section.dataset.finTab = financeTab;
   $$("#finTabs [data-fin-tab]").forEach((b) => {
     b.classList.toggle("active", b.dataset.finTab === financeTab);
     b.setAttribute("aria-selected", String(b.dataset.finTab === financeTab));
   });
-  $("#finPayees")?.classList.toggle("hidden", financeTab !== "payees");
-  ensureQuickExpense();
   if (financeTab === "payees") renderPayees();
 }
-function ensureQuickExpense() {
-  if ($("#finQuick")) return;
-  const anchor = $(".finance-summary");
-  if (!anchor) return;
-  anchor.insertAdjacentHTML("beforebegin", `
+// O gasto rápido fica na aba Agora e sempre vai para o mês de agora.
+function ensureQuickExpense(anchor = $("#finNow [data-now='quick']")) {
+  if ($("#finQuick") || !anchor) return;
+  anchor.insertAdjacentHTML("afterbegin", `
     <form class="fin-quick" id="finQuick" autocomplete="off">
       <span class="fin-label">Gasto rápido</span>
       <input name="value" inputmode="decimal" placeholder="R$ 0,00" aria-label="Valor" required />
@@ -94,12 +94,13 @@ function ensureQuickExpense() {
   $("#finQuick").addEventListener("submit", (event) => {
     event.preventDefault();
     const f = event.target;
-    const entry = financeQuickExpense({ name: f.elements.name.value, value: parseMoney(f.elements.value.value), category: f.elements.category.value });
+    const month = financeCurrentMonth();
+    const entry = financeQuickExpense({ name: f.elements.name.value, value: parseMoney(f.elements.value.value), category: f.elements.category.value }, month);
     if (!entry) { showToast("Informe o valor do gasto."); return; }
     f.elements.value.value = "";
     f.elements.name.value = "";
     renderFinance();
-    showToast(`${formatMoney(entry.value)} em ${entry.category || "variáveis"} lançado em ${financeActiveMonth().label}.`);
+    showToast(`${formatMoney(entry.value)} em ${entry.category || "variáveis"} lançado${entry.entrada ? " na " + entry.entrada + "ª entrada" : " em " + month.label}.`);
   });
 }
 function payeeCardHtml(p, month) {
@@ -204,7 +205,7 @@ function initPayees() {
     const b = event.target.closest("[data-fin-tab]");
     if (!b) return;
     financeTab = b.dataset.finTab;
-    renderFinanceTabs();
+    renderFinance();
   });
   $("#finPayees")?.addEventListener("click", (event) => {
     const b = event.target.closest("button");

@@ -198,7 +198,8 @@ function openDeepLink(target) {
     currentView = "finance";
     financeJustEntered = true;
     render();
-    addFinanceEntry("variable");
+    // Abre na aba Agora com o cursor no valor do gasto rápido.
+    $("#finQuick input[name='value']")?.focus();
     return;
   }
   if (target === "compras") { currentView = "lists"; listsTab = "mercado"; render(); return; }

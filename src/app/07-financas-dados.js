@@ -207,8 +207,14 @@ function financeSplitTotals(m, now = new Date()) {
       .forEach((d) => { p[autoEntrada(m.key, d.dueDay)].debts += d.installment; });
   }
   const spent = (x) => x.fixed + x.variable + x.debts;
-  // Cada entrada tem a sua sobra: o que sobra de uma não passa sozinho para a outra.
+  // Cada entrada tem a sua sobra: o que sobra de uma não passa sozinho para a
+  // outra. Só o que a pessoa separou (move12) sai da 1ª e entra na 2ª.
   [1, 2, 3].forEach((n) => { p[n].remain = p[n].income - spent(p[n]); });
+  const move = Math.max(0, Number(m.move12) || 0);
+  p[1].remain -= move;
+  p[2].remain += move;
+  p[1].moveOut = move;
+  p[2].moveIn = move;
   const active = !isCurrent ? 0 : financeDayDiff(bounds.start2, now) < 0 ? 1 : 2;
   p[1].daysLeft = active === 1 ? financeDayDiff(now, bounds.end1) + 1 : 0;
   p[2].daysLeft = active === 2 ? financeDayDiff(now, bounds.end2) + 1 : financeDayDiff(bounds.start2, bounds.end2) + 1;
@@ -352,6 +358,11 @@ function normalizeFinance(raw) {
         ...(Number(m.income3) > 0 ? { income3: Number(m.income3) } : {}),
         // Dia em que a receita entrou (começo do mês financeiro); só gravado quando anotado.
         ...(financeIncomeDateValid(m.key, m.incomeDate) ? { incomeDate: String(m.incomeDate) } : {}),
+        // Aba Agora: valor separado da 1ª para a 2ª e "não guardar a sobra"
+        // da 1ª/2ª. Também só gravados quando têm valor.
+        ...(Number(m.move12) > 0 ? { move12: Math.round(Number(m.move12) * 100) / 100 } : {}),
+        ...(m.keep1 === true ? { keep1: true } : {}),
+        ...(m.keep2 === true ? { keep2: true } : {}),
         fixed: (Array.isArray(m.fixed) ? m.fixed : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), dueDay: normalizeDueDay(e.dueDay), seriesId: String(e.seriesId || ""), entrada: normalizeEntrada(e.entrada), ...(e.payeeId ? { payeeId: String(e.payeeId) } : {}) })),
         variable: (Array.isArray(m.variable) ? m.variable : []).map((e) => ({ id: e.id || makeId(), name: String(e.name || ""), value: Number(e.value) || 0, paid: Boolean(e.paid), category: FINANCE_CATEGORIES.includes(e.category) ? e.category : "", seriesId: String(e.seriesId || ""), entrada: normalizeEntrada(e.entrada) })),
         goals: (Array.isArray(m.goals) ? m.goals : []).filter(Boolean),
@@ -707,6 +718,7 @@ function renderFinance() {
 
   if (financeJustEntered) {
     financeJustEntered = false;
+    financeTab = "now";
     const nowKey = financeMonthKeyNow();
     financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === nowKey);
     if (financeActiveMonthIndex < 0) financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === latestFinanceMonthKey());
@@ -722,6 +734,7 @@ function renderFinance() {
     : m.key < nowKey ? "Mês anterior · dá para consultar e editar normalmente."
     : "Mês seguinte · planejamento.";
   renderFinanceTabs();
+  renderFinanceNow();
 
   renderMonthChips();
   renderFinanceSummary();

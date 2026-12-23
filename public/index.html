@@ -169,11 +169,15 @@
         <!-- Aba Financeira (Ritmo verde) -->
         <section class="finance-section hidden" id="financeSection" aria-label="Aba financeira">
           <div class="fin-tabs" id="finTabs" role="tablist">
-            <button type="button" class="fin-tab active" data-fin-tab="month" role="tab">📅 Mês</button>
-            <button type="button" class="fin-tab" data-fin-tab="payees" role="tab">📌 Contas e prestadores</button>
+            <button type="button" class="fin-tab active" data-fin-tab="now" role="tab">Agora</button>
+            <button type="button" class="fin-tab" data-fin-tab="plan" role="tab">Planejar</button>
+            <button type="button" class="fin-tab" data-fin-tab="payees" role="tab">Contas fixas</button>
+            <button type="button" class="fin-tab" data-fin-tab="save" role="tab">Guardar</button>
+            <button type="button" class="fin-tab" data-fin-tab="history" role="tab">Histórico</button>
           </div>
-          <div class="fin-payees hidden" id="finPayees"></div>
-          <div class="finance-top">
+          <div class="fin-now" id="finNow" data-fin-panel="now"></div>
+          <div class="fin-payees" id="finPayees" data-fin-panel="payees"></div>
+          <div class="finance-top" data-fin-panel="plan history">
             <div class="finance-brand">
               <span class="finance-r">R</span>
               <div>
@@ -190,9 +194,9 @@
             </div>
           </div>
 
-          <div class="fin-split hidden" id="finSplit"></div>
+          <div class="fin-split hidden" id="finSplit" data-fin-panel="plan"></div>
 
-          <div class="finance-summary">
+          <div class="finance-summary" data-fin-panel="plan">
             <div class="fin-card fin-income">
               <span class="fin-label">Renda do mês</span>
               <input type="text" class="fin-money-input" id="finIncomeInput" inputmode="decimal" />
@@ -217,7 +221,7 @@
             </div>
           </div>
 
-          <div class="finance-grid hidden" id="finQuinzenaGrid">
+          <div class="finance-grid hidden" id="finQuinzenaGrid" data-fin-panel="plan">
             <div class="spreadsheet quinzena q1" data-q="1">
               <div class="sheet-head">
                 <div class="quinzena-head"><h3>1ª entrada</h3><small data-q-total="1"></small></div>
@@ -265,7 +269,7 @@
             </div>
           </div>
 
-          <div class="finance-grid" id="finKindGrid">
+          <div class="finance-grid" id="finKindGrid" data-fin-panel="plan">
             <div class="spreadsheet">
               <div class="sheet-head">
                 <h3>Gastos fixos</h3>
@@ -292,7 +296,7 @@
             </div>
           </div>
 
-          <div class="finance-chart-wrap">
+          <div class="finance-chart-wrap" data-fin-panel="history">
             <div class="chart-card">
               <div class="chart-head">
                 <h3>Distribuição de gastos</h3>
@@ -309,7 +313,7 @@
             </div>
           </div>
 
-          <div class="budget-card">
+          <div class="budget-card" data-fin-panel="history">
             <div class="sheet-head">
               <h3>Orçamento por categoria</h3>
               <span class="budget-month" id="budgetMonthNote"></span>
@@ -318,9 +322,7 @@
             <div class="budget-rows" id="budgetRows"></div>
           </div>
 
-          <div class="debts-card" id="debtsCard"></div>
-
-          <div class="investments-card" id="investmentsCard">
+          <div class="investments-card" id="investmentsCard" data-fin-panel="save">
             <div class="sheet-head">
               <h3>Investimentos</h3>
               <button type="button" class="add-row-btn" data-inv-new>+ Investimento</button>
@@ -330,9 +332,11 @@
             <div class="invest-hidden" id="investHidden"></div>
           </div>
 
-          <div class="investments-card goals-card" id="goalsCard"></div>
+          <div class="investments-card goals-card" id="goalsCard" data-fin-panel="save"></div>
 
-          <div class="archive-card">
+          <div class="debts-card" id="debtsCard" data-fin-panel="save"></div>
+
+          <div class="archive-card" data-fin-panel="history">
             <div class="sheet-head"><h3>Todos os meses</h3><small>Toque para abrir; todos podem ser editados.</small></div>
             <div id="archiveList" class="archive-list"></div>
           </div>

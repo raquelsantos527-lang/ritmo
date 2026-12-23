@@ -165,7 +165,7 @@ test("Finanças: contas fixas cadastradas entram no mês, prestadores com PIX e 
 
     // Aba de contas e prestadores.
     doc.querySelector('[data-fin-tab="payees"]').click();
-    assert.ok(doc.querySelector("#financeSection").classList.contains("show-payees"));
+    assert.equal(doc.querySelector("#financeSection").dataset.finTab, "payees");
     s.financeState.payees = [
       { id: "luz", kind: "conta", name: "Conta de luz", value: 180, dueDay: 10, pix: "" },
       { id: "net", kind: "conta", name: "Internet", value: 120, dueDay: 15, active: false },
@@ -227,7 +227,7 @@ test("Saúde e Treinos ficam fora da sincronização, mas continuam nos backups"
 test("atalhos do ícone do app abrem a tela certa", async () => {
   const cases = [
     ["nova-tarefa", (app) => !app.document.querySelector("#modalBackdrop").classList.contains("hidden")],
-    ["novo-gasto", (app) => app.state.currentView === "finance" && app.state.financeActiveMonth().variable.length === 1],
+    ["novo-gasto", (app) => app.state.currentView === "finance" && app.state.financeTab === "now" && app.document.activeElement === app.document.querySelector("#finQuick input[name='value']")],
     ["compras", (app) => app.state.currentView === "lists" && app.state.listsTab === "mercado"],
     ["senhas", (app) => app.state.currentView === "vault"]
   ];
@@ -1124,5 +1124,110 @@ test("todas as telas e abas de Estudos abrem sem erro (depois da saída dos Estu
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
+  }
+});
+
+test("Finanças · Agora: abre na entrada de agora, guarda a sobra da 1ª e avisa quando a 2ª não cobre as contas", async () => {
+  // 23/12/2026: dezembro já está na 2ª entrada (do dia 20 até 07/01).
+  const app = await loadApp({ now: "2026-12-23T10:00" });
+  try {
+    await app.login("R", 300, "raquelsantos527@gmail.com");
+    const s = app.state;
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="finance"]').click();
+    await wait(50);
+    assert.equal(s.financeTab, "now", "Finanças abre na aba Agora");
+    assert.equal(doc.querySelector("#financeSection").dataset.finTab, "now");
+    const m = s.financeCurrentMonth();
+    assert.equal(m.key, "2026-12");
+    m.income = 3000;
+    m.income2 = 2000;
+    m.fixed = [
+      { id: "a", name: "Aluguel", value: 1200, paid: true, dueDay: 10, entrada: 1 },
+      { id: "c", name: "Cartão", value: 900, paid: false, dueDay: 26, entrada: 2 },
+      { id: "n", name: "Internet", value: 100, paid: true, dueDay: 28, entrada: 2 }
+    ];
+    m.variable = [{ id: "v", name: "Mercado", value: 800, paid: true, entrada: 1 }];
+    s.financeState.debts = [];
+    s.saveFinance();
+    s.renderFinance();
+    const now = doc.querySelector("#finNow");
+    // Só a 2ª entrada: 2000 − 1000 de contas = 1000.
+    assert.match(now.querySelector('[data-now="main"]').textContent, /2ª entrada · 20\/12 a 07\/01/);
+    assert.match(now.querySelector('[data-now="main"]').textContent, /Ainda pode gastar\s*R\$\s*1\.000,00/);
+    assert.match(now.querySelector('[data-now="next"]').textContent, /1ª entrada em 08\/01/);
+    // Marcar a conta como paga pela lista.
+    now.querySelector('[data-now-paid="c"]').click();
+    assert.equal(m.fixed.find((e) => e.id === "c").paid, true);
+
+    // A 2ª já caiu: a sobra da 1ª (3000 − 2000 = 1000) pede para ser guardada.
+    const save = now.querySelector('form[data-now-save="1"]');
+    assert.ok(save, "cartão para guardar a sobra da 1ª");
+    assert.equal(s.parseMoney(save.elements.value.value), 1000);
+    save.elements.value.value = "600";
+    save.elements.dest.value = "emergency";
+    save.requestSubmit();
+    const reserve = s.findInvestment("emergency");
+    assert.equal(reserve.saved, 600);
+    assert.equal(reserve.contributions.at(-1).kind, "in");
+    assert.ok(m.fixed.some((e) => e.name.startsWith("Guardado · ") && e.value === 600 && e.entrada === 1 && e.paid));
+    assert.equal(s.financeSplitTotals(m).p1.remain, 400);
+    // Ainda sobram 400: o cartão continua até guardar ou dispensar.
+    now.querySelector('[data-now-keep="1"]').click();
+    assert.equal(m.keep1, true);
+    assert.equal(now.querySelector('form[data-now-save="1"]'), null);
+
+    // Gasto rápido entra na 2ª entrada do mês de agora.
+    const quick = doc.querySelector("#finNow #finQuick");
+    quick.elements.value.value = "35";
+    quick.elements.name.value = "Padaria";
+    quick.requestSubmit();
+    assert.ok(m.variable.some((e) => e.name === "Padaria" && e.entrada === 2));
+
+    // Campos novos sobrevivem à normalização e somem quando vazios.
+    const again = s.normalizeFinance(JSON.parse(JSON.stringify(s.financeState))).months.find((x) => x.key === "2026-12");
+    assert.equal(again.keep1, true);
+    assert.equal(again.move12, undefined);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+
+  // 10/12/2026: ainda na 1ª entrada. As contas da 2ª passam do que ela trouxe
+  // no mês anterior: o aviso oferece separar a diferença da 1ª.
+  const early = await loadApp({ now: "2026-12-10T10:00" });
+  try {
+    await early.login("R", 300, "raquelsantos527@gmail.com");
+    const s = early.state;
+    const doc = early.document;
+    doc.querySelector('.nav-item[data-view="finance"]').click();
+    await wait(50);
+    const m = s.financeCurrentMonth();
+    s.financeState.months.push({ key: "2026-11", label: "Novembro 2026", income: 3000, income2: 1500, fixed: [], variable: [], goals: [], checklist: [], description: "" });
+    m.income = 3000;
+    m.income2 = 0;
+    m.fixed = [{ id: "c", name: "Cartão", value: 1700, paid: false, dueDay: 26, entrada: 2 }];
+    m.variable = [];
+    s.financeState.debts = [];
+    s.saveFinance();
+    s.renderFinance();
+    assert.equal(s.financeSecondShortfall(m), 200);
+    const now = doc.querySelector("#finNow");
+    assert.match(now.textContent, /passam R\$\s*200,00 do que ela traz/);
+    assert.match(now.textContent, /Próxima: 2ª entrada em 20\/12/);
+    now.querySelector("[data-now-move]").click();
+    assert.equal(m.move12, 200);
+    const t = s.financeSplitTotals(m);
+    assert.equal(t.p1.remain, 2800);
+    assert.equal(s.financeSecondShortfall(m), 0);
+    assert.equal(now.querySelector("[data-now-move]"), null);
+    now.querySelector("[data-now-unmove]").click();
+    assert.equal(m.move12, undefined);
+    // As outras abas escondem a Agora e mostram os blocos delas.
+    doc.querySelector('[data-fin-tab="save"]').click();
+    assert.equal(doc.querySelector("#financeSection").dataset.finTab, "save");
+    assert.deepEqual(early.errors, []);
+  } finally {
+    early.close();
   }
 });
