@@ -84,10 +84,47 @@ async function chaveConfere(recebida, certa) {
   for (let i = 0; i < a.length; i++) diferenca |= a[i] ^ b[i];
   return diferenca === 0;
 }
-function chaveDoPedido(req) {
+// A chave pode chegar de três jeitos, conforme a opção escolhida no cadastro
+// do conector: "Authorization: Bearer <chave>", "Authorization: <chave>"
+// (sem prefixo) ou "x-api-key: <chave>". Se a pessoa colou junto um texto a
+// mais (a linha de explicação do arquivo, aspas, espaço), vale a sequência de
+// 64 letras/números que a chave tem.
+function chavesDoPedido(req) {
+  const auth = (req.headers.get("authorization") || "").trim();
+  const xApi = (req.headers.get("x-api-key") || "").trim();
+  const brutas = [auth.replace(/^Bearer\s+/i, "").trim(), auth, xApi].filter(Boolean);
+  const achadas = brutas.flatMap((v) => v.match(/[0-9a-f]{64}/gi) || []);
+  return [...new Set([...brutas, ...achadas])];
+}
+async function algumaChaveConfere(req, certa) {
+  for (const k of chavesDoPedido(req)) if (await chaveConfere(k, certa)) return true;
+  return false;
+}
+
+// Dados técnicos de um pedido, para o registro de diagnóstico. Nunca guarda a
+// chave: só se ela veio, de que jeito e com quantos caracteres.
+async function resumoDoPedido(req) {
   const auth = req.headers.get("authorization") || "";
-  if (/^Bearer\s+/i.test(auth)) return auth.replace(/^Bearer\s+/i, "").trim();
-  return (req.headers.get("x-api-key") || "").trim();
+  const xApi = req.headers.get("x-api-key") || "";
+  let metodoMcp = "";
+  if (req.method === "POST") {
+    try {
+      const corpo = await req.clone().json();
+      metodoMcp = Array.isArray(corpo) ? corpo.map((m) => m && m.method).join(",") : String((corpo && corpo.method) || "");
+    } catch { metodoMcp = "(corpo inválido)"; }
+  }
+  return {
+    metodo: req.method,
+    caminho: new URL(req.url).pathname,
+    accept: req.headers.get("accept") || "",
+    versao: req.headers.get("mcp-protocol-version") || "",
+    agente: (req.headers.get("user-agent") || "").slice(0, 80),
+    authorization: auth ? (/^Bearer\s/i.test(auth) ? "Bearer" : auth.split(/\s/)[0].length < 20 ? "outro prefixo" : "sem prefixo") : "",
+    tamanhoAuthorization: auth.length,
+    xApiKey: Boolean(xApi),
+    tamanhoXApiKey: xApi.length,
+    metodoMcp: metodoMcp.slice(0, 80)
+  };
 }
 
 const erroJsonRpc = (status, mensagem, extras = {}) =>
@@ -98,21 +135,33 @@ const erroJsonRpc = (status, mensagem, extras = {}) =>
 // Recebe cada pedido (Request) e devolve a resposta (Response). Sem sessão:
 // cada pedido monta um servidor novo, responde e some (é o jeito indicado
 // para funções que "dormem" entre um uso e outro).
-function criarHandler({ sdk, chave, carregar, agora = () => R.relogioSP() }) {
+// registrar(info): opcional; recebe o resumo técnico de cada pedido.
+function criarHandler({ sdk, chave, carregar, agora = () => R.relogioSP(), registrar = /** @type {null | ((info: Record<string, unknown>) => Promise<unknown>)} */ (null) }) {
+  const anotar = async (req, status, extra = {}) => {
+    if (!registrar) return;
+    try { await registrar({ ...(await resumoDoPedido(req)), status, ...extra }); } catch {}
+  };
   return async (req) => {
-    if (!(await chaveConfere(chaveDoPedido(req), chave()))) {
-      return erroJsonRpc(401, "Não autorizado.", { "WWW-Authenticate": "Bearer" });
+    const chaveOk = await algumaChaveConfere(req, chave());
+    if (!chaveOk) {
+      // Sem "WWW-Authenticate": este conector não usa login do tipo OAuth, e
+      // esse cabeçalho faz alguns clientes irem procurar uma tela de login.
+      await anotar(req, 401);
+      return erroJsonRpc(401, "Não autorizado: confira a chave do conector.");
     }
-    if (req.method !== "POST") return erroJsonRpc(405, "Use POST.", { Allow: "POST" });
+    if (req.method !== "POST") { await anotar(req, 405); return erroJsonRpc(405, "Use POST.", { Allow: "POST" }); }
 
     const servidor = criarServidor(sdk, carregar, agora);
     const transporte = new sdk.WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     try {
       await servidor.connect(transporte);
-      return await transporte.handleRequest(req);
+      const resposta = await transporte.handleRequest(req.clone());
+      await anotar(req, resposta.status);
+      return resposta;
     } catch (erro) {
       // Só a mensagem do erro vai para o log, nunca os dados.
       console.error("Conector: falha ao responder:", erro && erro.message);
+      await anotar(req, 500, { erro: String((erro && erro.message) || erro).slice(0, 200) });
       return erroJsonRpc(500, "Erro interno.");
     } finally {
       servidor.close().catch(() => {});

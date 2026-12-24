@@ -90,6 +90,40 @@ test("conector: sem chave ou com chave errada, 401 e nada é lido", async () => 
   assert.equal(g.status, 405);
 });
 
+test("conector: aceita a chave sem prefixo ou colada com texto a mais", async () => {
+  const CHAVE64 = "ab".repeat(32);
+  const handler = criarHandler({ sdk, chave: () => CHAVE64, carregar: async () => ({}), agora: () => AGORA });
+  const pedir = (headers) => handler(new Request(URL_FALSA, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" })
+  }));
+  assert.equal((await pedir({ Authorization: CHAVE64 })).status, 200, "Authorization sem Bearer");
+  assert.equal((await pedir({ Authorization: "Bearer Chave do conector do Ritmo (cole em claude.ai): " + CHAVE64 })).status, 200, "texto do arquivo junto");
+  assert.equal((await pedir({ "x-api-key": ` "${CHAVE64}" ` })).status, 200, "aspas e espaços");
+  assert.equal((await pedir({ Authorization: "Bearer " + "cd".repeat(32) })).status, 401, "outra chave de 64 continua recusada");
+  const r = await pedir({});
+  assert.equal(r.status, 401);
+  assert.equal(r.headers.get("WWW-Authenticate"), null, "sem convite para login OAuth");
+});
+
+test("conector: o registro técnico nunca guarda a chave nem os dados", async () => {
+  const anotados = [];
+  const handler = criarHandler({ sdk, chave: () => CHAVE, carregar: async (q) => ({ listas: dadosDeExemplo().listas }), agora: () => AGORA, registrar: async (i) => anotados.push(i) });
+  const pedir = (headers, corpo) => handler(new Request(URL_FALSA, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...headers },
+    body: JSON.stringify(corpo)
+  }));
+  await pedir({ Authorization: "Bearer " + CHAVE }, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "listas", arguments: {} } });
+  await pedir({ Authorization: "Bearer errada" }, { jsonrpc: "2.0", id: 2, method: "tools/list" });
+  assert.equal(anotados.length, 2);
+  assert.deepEqual(anotados.map((a) => [a.status, a.metodoMcp, a.authorization]), [[200, "tools/call", "Bearer"], [401, "tools/list", "Bearer"]]);
+  const texto = JSON.stringify(anotados);
+  assert.ok(!texto.includes(CHAVE) && !texto.includes("errada"), "a chave não pode ir para o registro");
+  assert.ok(!texto.includes("café"), "os dados não podem ir para o registro");
+});
+
 test("conector: chave vazia no servidor recusa todo mundo", async () => {
   const handler = criarHandler({ sdk, chave: () => "", carregar: async () => ({}), agora: () => AGORA });
   const r = await handler(new Request(URL_FALSA, { method: "POST", headers: { Authorization: "Bearer " } }));
