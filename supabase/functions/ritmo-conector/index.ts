@@ -28,19 +28,11 @@ function lerContaDeServico() {
 
 const leitor = criarLeitor({ contaDeServico: lerContaDeServico(), uid: Deno.env.get("RITMO_UID") || "" });
 
-// Registro técnico de cada pedido (tabela conector_diagnostico, ver
-// supabase/sql/conector_diagnostico.sql): só método, código da resposta e se
-// a chave veio — nunca a chave nem os dados. Se falhar, o conector segue.
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
-const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+// Registro técnico de cada pedido no log da função (painel do Supabase ›
+// Edge Functions › ritmo-conector › Logs): só método, código da resposta e se
+// a chave veio e com quantos caracteres — nunca a chave nem os dados.
 async function registrar(info: Record<string, unknown>) {
-  if (!SUPABASE_URL || !SERVICE_ROLE) return;
-  await fetch(`${SUPABASE_URL}/rest/v1/conector_diagnostico`, {
-    method: "POST",
-    headers: { apikey: SERVICE_ROLE, Authorization: `Bearer ${SERVICE_ROLE}`, "Content-Type": "application/json", Prefer: "return=minimal" },
-    body: JSON.stringify({ info }),
-    signal: AbortSignal.timeout(1500),
-  });
+  console.log("conector-diag " + JSON.stringify(info));
 }
 
 Deno.serve(criarHandler({

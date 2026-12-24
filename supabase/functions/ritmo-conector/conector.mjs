@@ -135,7 +135,7 @@ const erroJsonRpc = (status, mensagem, extras = {}) =>
 // Recebe cada pedido (Request) e devolve a resposta (Response). Sem sessão:
 // cada pedido monta um servidor novo, responde e some (é o jeito indicado
 // para funções que "dormem" entre um uso e outro).
-// registrar(info): opcional; recebe o resumo técnico de cada pedido.
+// registrar(info): opcional; recebe o resumo técnico de cada pedido (vai para o log).
 function criarHandler({ sdk, chave, carregar, agora = () => R.relogioSP(), registrar = /** @type {null | ((info: Record<string, unknown>) => Promise<unknown>)} */ (null) }) {
   const anotar = async (req, status, extra = {}) => {
     if (!registrar) return;
