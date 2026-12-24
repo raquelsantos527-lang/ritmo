@@ -1114,7 +1114,7 @@ test("todas as telas e abas de Estudos abrem sem erro (depois da saída dos Estu
     }
     doc.querySelector('.nav-item[data-view="studies"]').click();
     const tabs = Array.from(doc.querySelectorAll("#studiesTabs [data-studies-tab]"), (b) => b.dataset.studiesTab);
-    assert.deepEqual(tabs, ["dia", "edital", "erros", "radar", "bib"]);
+    assert.deepEqual(tabs, ["dia", "plano", "edital", "erros", "radar", "bib"]);
     for (const tab of tabs) {
       doc.querySelector(`#studiesTabs [data-studies-tab="${tab}"]`).click();
       assert.ok(doc.querySelector(`#studiesTabs [data-studies-tab="${tab}"]`).classList.contains("active"));

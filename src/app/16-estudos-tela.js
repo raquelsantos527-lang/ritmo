@@ -1,8 +1,8 @@
 // ==================== Estudos · Telas ====================
-// Meu dia · Edital · Caderno de erros · Radar · Biblioteca. Aqui só se monta
+// Meu dia · Cronograma · Edital · Caderno de erros · Radar · Biblioteca. Aqui só se monta
 // HTML e se tratam cliques; as regras ficam em 16-estudos-logica.js. Os
 // formulários usam a janela genérica (appOpenDialog).
-const EST_TABS = ["dia", "edital", "erros", "radar", "bib"];
+const EST_TABS = ["dia", "plano", "edital", "erros", "radar", "bib"];
 const estOpen = new Set();          // <details> abertos
 let estSearchText = "";
 let estErrorFilter = "vencidos";    // vencidos | abertos | todos
@@ -77,15 +77,16 @@ function estDayHtml() {
      <p class="es-muted">${minutes >= s.minMinutes ? "✓ Mínimo do dia cumprido." : `Mínimo do dia: ${estMin(s.minMinutes)}. O que ficar para trás não acumula.`}<br>${split}</p>
      <div class="es-row">${focus ? estBtn("focus-resume", "▶ Voltar ao foco", "", "primary") : ""}${estBtn("session-new", "+ Registrar sem cronômetro")}</div>`);
 
-  const suggestions = estSuggestions(iso);
+  html += planTodayCard(iso);
+  // Conteúdo novo vem do cronograma; aqui ficam só as revisões vencidas de assuntos.
+  const suggestions = estSuggestions(iso).filter((x) => x.kind === "revisao");
   const errors = estDueErrors(iso);
   if (errors.length) {
     html += estCard("Erros para revisar", plural(errors.length, "vencido", "vencidos"),
       `<ul class="es-list">${errors.slice(0, 5).map((e) => `<li><div><b>${estEsc(e.statement || e.rule)}</b><small>${estEsc(estDisc(e.disciplineId).name)} · ${estDate(e.due)}</small></div>${estBtn("error-review", "Revisar", `data-id="${estEsc(e.id)}"`, "primary")}</li>`).join("")}</ul>
        ${errors.length > 5 ? `<div class="es-row">${estBtn("tab", "Ver todos no caderno", `data-tab="erros"`)}</div>` : ""}`);
   }
-  html += estCard(estBeforeStart(iso) ? "Para adiantar, se quiser" : "Para hoje", plural(suggestions.length, "assunto", "assuntos"),
-    suggestions.length ? `<ul class="es-sugs">${suggestions.map(estSuggestionHtml).join("")}</ul>` : `<p class="es-muted">Edital inteiro estudado e sem revisões vencidas.</p>`);
+  if (suggestions.length) html += estCard("Assuntos para revisar", plural(suggestions.length, "assunto", "assuntos"), `<ul class="es-sugs">${suggestions.map(estSuggestionHtml).join("")}</ul>`);
 
   const diff = week.minutes - week.lastMinutes;
   const stat = (label, value, hint) => `<div class="es-stat"><small>${label}</small><b>${value}</b><small>${hint}</small></div>`;
@@ -226,7 +227,7 @@ function estLibraryHtml() {
 function renderEstTab() {
   const el = $("#estPanel");
   if (!el) return;
-  const views = { dia: estDayHtml, edital: estEditalHtml, erros: estErrorsHtml, radar: estRadarHtml, bib: estLibraryHtml };
+  const views = { dia: estDayHtml, plano: estPlanHtml, edital: estEditalHtml, erros: estErrorsHtml, radar: estRadarHtml, bib: estLibraryHtml };
   el.innerHTML = (views[studiesTab] || estDayHtml)();
 }
 
@@ -252,12 +253,15 @@ function estSettingsDialog() {
     `<div class="an-grid2">${estNumberField("Conteúdo novo (min/dia)", "newMinutes", s.newMinutes)}${estNumberField("Revisão (min/dia)", "reviewMinutes", s.reviewMinutes)}</div>` +
     `<div class="an-grid2">${estNumberField("Meta semanal (horas)", "weekHours", s.weekHours)}${estNumberField("Dia de bloco longo (min)", "longMinutes", s.longMinutes)}</div>` +
     `<fieldset class="es-days"><legend>Dias de bloco longo (até 2)</legend>${["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((l, n) => day(n, l)).join("")}</fieldset>` +
+    `<fieldset class="es-days"><legend>Dias sem estudo</legend>${["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((l, n) => `<label class="es-check"><input type="checkbox" name="rest${n}"${s.restDays.includes(n) ? " checked" : ""}/> ${l}</label>`).join("")}</fieldset>` +
     `<details><summary>Peso das disciplinas</summary><small>Quanto maior, antes ela é sugerida.</small>${EDITAL_DISCIPLINES.map((d) => estNumberField(d.name, "w_" + d.id, estDisciplineHours(d.id))).join("")}</details>`,
     (form) => {
       const longDays = [0, 1, 2, 3, 4, 5, 6].filter((n) => form.elements["day" + n].checked);
       if (longDays.length > 2) { showToast("Escolha no máximo 2 dias de bloco longo."); return false; }
+      const restDays = [0, 1, 2, 3, 4, 5, 6].filter((n) => form.elements["rest" + n].checked);
+      if (restDays.length > 6) { showToast("Deixe pelo menos um dia de estudo."); return false; }
       estState.settings = { minMinutes: estNum(form, "minMinutes"), newMinutes: estNum(form, "newMinutes"), reviewMinutes: estNum(form, "reviewMinutes"),
-        weekHours: estNum(form, "weekHours"), longMinutes: estNum(form, "longMinutes"), longDays };
+        weekHours: estNum(form, "weekHours"), longMinutes: estNum(form, "longMinutes"), longDays, restDays };
       EDITAL_DISCIPLINES.forEach((d) => { const w = estNum(form, "w_" + d.id); if (w && w !== d.hours) estState.weights[d.id] = w; else delete estState.weights[d.id]; });
       estCommit();
     });
@@ -469,13 +473,18 @@ function initEstScreen() {
   panel.addEventListener("toggle", (e) => {
     const key = e.target.dataset && e.target.dataset.esOpen;
     if (!key || (estSearchText && key.startsWith("d:"))) return;
-    if (e.target.open) estOpen.add(key); else estOpen.delete(key);
+    if (e.target.open) { estOpen.add(key); estOpen.delete("!" + key); } else { estOpen.delete(key); estOpen.add("!" + key); }
   }, true);
   panel.addEventListener("change", (e) => {
     const t = e.target;
     if (t.dataset.esStatus) estSetStatus(t.dataset.esStatus, t.value);
     else if (t.dataset.esSub) estToggleSub(t.dataset.esSub, t.value, t.checked);
-    else if (t.hasAttribute("data-es-exam")) {
+    else if (t.dataset.esPlan) planToggle(t.dataset.esPlan, t.checked);
+    else if (t.hasAttribute("data-es-plan-start")) {
+      if (!t.value || t.value >= estState.examDate) return;
+      estState.plan.start = t.value;
+      estCommit();
+    } else if (t.hasAttribute("data-es-exam")) {
       if (!t.value) return;
       estState.examDate = t.value;
       const c = estState.contests.find((x) => x.id === "anpd");
@@ -507,10 +516,12 @@ initEstScreen();
 function estTodayPanelHtml(iso) {
   const minutes = estMinutesOn(iso);
   const errors = estDueErrors(iso).length;
-  const suggestions = estSuggestions(iso);
+  const day = planBuild(iso).days.find((d) => d.date === iso);
+  const suggestions = estSuggestions(iso).filter((x) => x.kind === "revisao").map((x) => ["Revisão", x.subject.name])
+    .concat((day ? day.items : []).map((x) => [x.course ? x.course.name : "Discursiva", (planDone(x.id) ? "✓ " : "") + x.label]));
   const alerts = estAlerts(iso).map((d) => `<p class="es-muted">⚠ ${estEsc(d.label)}: ${estCountdown(d.days)}</p>`).join("");
   if (estBeforeStart(iso)) return `${alerts}<p class="es-muted">Seu plano começa em ${estDate(estState.startDate)}. Feliz aniversário! 🎂 Se quiser adiantar:</p>
-    <ul class="es-today">${suggestions.map((x) => `<li><small>${x.kind === "revisao" ? "Revisão" : "Novo"}</small> ${estEsc(x.subject.name)}</li>`).join("")}</ul>`;
+    <ul class="es-today">${suggestions.map(([tag, text]) => `<li><small>${estEsc(tag)}</small> ${estEsc(text)}</li>`).join("")}</ul>`;
   return `${alerts}<p class="es-muted">${estMin(minutes)} de ${estMin(estDayGoal(iso))} hoje${errors ? ` · ${plural(errors, "erro para revisar", "erros para revisar")}` : ""}</p>${estBar((minutes / Math.max(1, estDayGoal(iso))) * 100)}
-    <ul class="es-today">${suggestions.map((x) => `<li><small>${x.kind === "revisao" ? "Revisão" : "Novo"}</small> ${estEsc(x.subject.name)}</li>`).join("")}</ul>`;
+    <ul class="es-today">${suggestions.map(([tag, text]) => `<li><small>${estEsc(tag)}</small> ${estEsc(text)}</li>`).join("")}</ul>`;
 }

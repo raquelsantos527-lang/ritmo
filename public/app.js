@@ -269,6 +269,104 @@ let financeState = (() => {
   return defaultFinanceState();
 })();
 
+// ==================== Estudos · Cursos da ANPD ====================
+// Os oito cursos (artefatos do Claude) que o cronograma segue: blocos e aulas,
+// na ordem de cada curso. O id da aula ("pd:1.1") é o que fica marcado como
+// feito: não mude ids nem a ordem dos blocos.
+// blocks: [nome curto, assuntos do edital em 02-edital-anpd.js, aulas]
+// finals: quantos simulados gerais do curso entram na reta final.
+// A ordem dos cursos desempata quem vem antes no dia.
+const CURSOS_ANPD = [
+  { id: "pd", name: "Proteção de Dados Pessoais", url: "https://claude.ai/artifact/6YC9uwtqkQ1GZjubsF5yRC", finals: 4, blocks: [
+    ["Aspectos gerais", ["pd-1"], ["Origem e histórico no Brasil", "Objetivo e fundamentos", "Âmbito de aplicação", "Quando a LGPD não se aplica", "Anonimização e pseudonimização", "Ciclo de vida dos dados", "Princípios"]],
+    ["Hipóteses legais", ["pd-2"], ["As dez hipóteses do art. 7º", "Consentimento", "Legítimo interesse", "Dados sensíveis: art. 11", "Saúde, pesquisa e dados públicos"]],
+    ["Direitos do titular", ["pd-3"], ["O rol do art. 18", "Confirmação e acesso", "Requerimento, resposta e oposição", "Decisões automatizadas", "Petição e denúncia à ANPD"]],
+    ["Agentes e encarregado", ["pd-4"], ["Controlador, operador e controladoria conjunta", "Encarregado: indicação", "Encarregado: atividades e conflito de interesse", "Tratamento irregular e responsabilidade civil", "Agente de pequeno porte: Resolução 2/2022"]],
+    ["Governança e segurança", ["pd-5"], ["Prestação de contas e programa de governança", "Registro das operações e relatório de impacto", "Segurança desde a concepção e por padrão", "Incidentes: visão geral"]],
+    ["Transferência internacional", ["pd-6"], ["Conceito e hipóteses do art. 33", "Nível adequado e a decisão sobre a União Europeia", "Cláusulas, normas corporativas e garantias"]],
+    ["Poder Público", ["pd-7"], ["Regras gerais: arts. 23 a 25", "Compartilhamento: arts. 26 e 27", "Transparência e controle pela ANPD"]],
+    ["Fiscalização e sanções", ["pd-8","adm-8","adm-9"], ["Fiscalização responsiva: Resolução 1/2021", "Processo administrativo sancionador", "As sanções do art. 52", "Dosimetria: Resolução 4/2023"]],
+    ["Incidentes", ["pd-9"], ["Conceito e avaliação de risco", "Comunicação à ANPD e aos titulares", "Registro, prevenção e processo de comunicação"]],
+    ["Crianças e adolescentes", ["pd-10"], ["Art. 14: o melhor interesse"]],
+    ["Enunciado nº 1", ["pd-11"], ["Enunciado nº 1: que base usar para crianças e adolescentes"]],
+    ["A ANPD", [], ["Natureza, estrutura e diretoria", "Competências e atuação regulatória", "O CNPD", "Regimento Interno: Resolução 36/2026"]]
+  ] },
+  { id: "adm", name: "Direito Administrativo", url: "https://claude.ai/artifact/GGrRaGP3PxFy71QoqVU9nj", finals: 3, blocks: [
+    ["Princípios", ["adm-4"], ["Conceito, objeto e fontes", "Regime jurídico-administrativo", "Princípios expressos: LIMPE", "Princípios implícitos e da Lei 9.784", "Princípios na jurisprudência do STF e do STJ"]],
+    ["Ato", ["adm-1"], ["Fato, ato e atos da administração", "Conceito, elementos e formação", "Atributos, validade e eficácia", "Classificação dos atos", "Vinculação, discricionariedade e mérito", "Espécies, silêncio e ato inexistente"]],
+    ["Nulidades", ["adm-1"], ["Vícios e teoria das nulidades", "Anulação, revogação e cassação", "Convalidação", "Decadência administrativa", "Motivos determinantes e LINDB"]],
+    ["Agentes", ["adm-3"], ["Espécies de agentes, cargo, emprego e função", "Constituição: acesso, concurso e acumulação", "Constituição: estabilidade, greve, mandato e temas do STF", "Provimento, posse e vacância", "Remoção, vantagens, licenças e afastamentos", "Deveres, proibições e responsabilidades", "Penalidades e processo disciplinar"]],
+    ["Poderes", ["adm-7"], ["Poderes hierárquico e disciplinar", "Poder regulamentar", "Poder de polícia", "Deveres e abuso de poder"]],
+    ["Organização", [], ["Centralização, descentralização e desconcentração", "Autarquias, agências e fundações", "Empresas públicas e sociedades de economia mista"]],
+    ["Controle", ["adm-2"], ["Classificação e controle administrativo", "Controle legislativo e tribunais de contas", "Controle judicial", "Responsabilidade civil do Estado: regra geral", "Responsabilidade do Estado: omissão, atos típicos e prazos"]],
+    ["Improbidade", [], ["Dolo, sujeitos e sucessão", "As três categorias de atos", "Sanções e medidas patrimoniais", "Ação, acordo e prescrição"]],
+    ["Processo", ["adm-6"], ["Alcance, critérios, direitos e interessados", "Competência, delegação e avocação", "Impedimento, comunicação, prazos e instrução", "Motivação, decisão coordenada, recursos e revisão"]],
+    ["LAI", [], ["Alcance, diretrizes e transparência ativa", "Pedido de acesso, prazos e recursos", "Classificação e reavaliação do sigilo", "Informações pessoais, responsabilidade e Decreto 7.845"]]
+  ] },
+  { id: "eca", name: "ECA Digital", url: "https://claude.ai/artifact/Cp8dD2ER5px21kjHhQxL9K", finals: 3, blocks: [
+    ["Origem e âmbito", ["eca-1"], ["De onde veio o ECA Digital", "A quem a lei se aplica: direcionado e acesso provável", "Os conceitos do art. 2º"]],
+    ["Direitos", ["eca-2"], ["Proteção integral e melhor interesse", "Os nove fundamentos do art. 4º", "Direitos, participação e autonomia progressiva", "Quem responde: família, empresas, sociedade e Estado"]],
+    ["Desenvolvimento", ["eca-3"], ["Desenvolvimento cognitivo, emocional e comportamental", "Como o design afeta crianças e adolescentes", "Coleta de dados, monitoramento e personalização"]],
+    ["Prevenção e riscos", ["eca-4"], ["Prevenção e padrão mais protetivo (arts. 6º a 8º)", "Direcionado e de acesso provável na prática", "Gestão e classificação de riscos"]],
+    ["Aferição de idade", ["eca-5"], ["Aferição: um gênero, três mecanismos", "Quando a verificação é obrigatória", "Sinal de idade e credenciais etárias", "Proporcionalidade, minimização e o cronograma da ANPD"]],
+    ["Supervisão parental", ["eca-6"], ["O que o fornecedor deve oferecer (arts. 16 a 18)", "Autoridade parental, contas vinculadas e monitoramento"]],
+    ["Publicidade e jogos", ["eca-7"], ["Publicidade e exploração da vulnerabilidade", "Jogos eletrônicos e caixas de recompensa", "Redes sociais e influenciadores mirins"]],
+    ["Design manipulativo", ["eca-8"], ["Arquiteturas de escolha e práticas manipulativas", "Uso excessivo, problemático e compulsivo"]],
+    ["Violências", ["eca-9"], ["Aliciamento, exploração e abuso sexual", "Assédio on-line e cyberbullying", "Notificação e retirada de conteúdo (arts. 28 a 30)", "Conteúdo proibido, impróprio e inadequado"]],
+    ["IA e crianças", ["eca-10"], ["IA conversacional: riscos e deveres", "Deepfakes, recomendação e a atuação da ANPD"]],
+    ["Governança e sanções", [], ["Transparência e prestação de contas", "Governança: ANPD e demais autoridades", "Sanções do art. 35"]]
+  ] },
+  { id: "const", name: "Direito Constitucional", url: "https://claude.ai/artifact/NSCJ5cS2V17Vh7NFBMrrdn", finals: 3, blocks: [
+    ["Noções gerais", ["const-1"], ["Conceito e sentidos de constituição", "Constitucionalismo e seus ciclos", "As constituições brasileiras", "Estrutura, elementos e eficácia das normas"]],
+    ["Classificações", ["const-2"], ["Origem, forma, elaboração, extensão e conteúdo", "Estabilidade, finalidade e correspondência com a realidade"]],
+    ["Poder constituinte", ["const-3"], ["Fundamentos e titularidade", "Poder constituinte originário", "Derivado, decorrente e difuso", "Reforma e revisão: diferenças", "Emendas: iniciativa, votação e circunstâncias", "Cláusulas pétreas e controle das emendas", "Poder constituinte e revolução"]],
+    ["Controle", ["const-4"], ["Conceito, pressupostos e sistemas", "Tipos de inconstitucionalidade", "Omissão: ADO e mandado de injunção", "Sistema brasileiro e controle por momento", "Controle difuso", "ADI e ADC: objeto e legitimados", "Procedimento, decisão e efeitos", "ADPF", "Desconstitucionalização, recepção e repristinação"]],
+    ["Interpretação", ["const-5"], ["Métodos de interpretação", "Princípios de interpretação", "Técnicas de decisão e mutação"]],
+    ["Direitos fundamentais", ["const-6"], ["Teoria geral dos direitos fundamentais", "Titulares, aplicação imediata e tratados", "Vida e igualdade", "Liberdades: ação, crença, profissão, reunião e associação", "Liberdade de expressão", "Intimidade, domicílio e sigilos", "Proteção de dados pessoais na Constituição", "Propriedade e segurança jurídica", "Segurança e garantias penais e processuais", "Remédios constitucionais", "Limitação aos direitos fundamentais", "Colisão, ponderação e proporcionalidade"]],
+    ["Administração pública", ["const-7"], ["Princípios, acesso a cargos e concurso", "Remuneração, teto e acumulação", "Parágrafos do art. 37", "Servidores: mandato, regime e remuneração", "Previdência do servidor e estabilidade"]],
+    ["Finanças e economia", ["const-8"], ["Finanças públicas: normas gerais", "EC 143/2026: sustentabilidade dos orçamentos", "Princípios gerais da atividade econômica", "O Estado como empresário e como regulador", "Serviços públicos e concessões", "Recursos minerais, monopólios e economia digital", "Política urbana, agrária e sistema financeiro"]]
+  ] },
+  { id: "reg", name: "Regulação e Agências Reguladoras", url: "https://claude.ai/artifact/RwggZ1HYxfWAcD5XVUevRL", finals: 3, blocks: [
+    ["Falhas de mercado", [], ["O Estado que regula", "Regulação econômica, social e seus instrumentos", "Externalidades, bens públicos e bens comuns", "Assimetria de informação e barreiras de entrada"]],
+    ["Falhas de governo", [], ["Falhas de governo e captura", "Teorias da regulação", "Regulação, desregulação e re-regulação"]],
+    ["Lei 13.848", [], ["Quem se submete e o que é natureza especial", "Processo decisório: motivação, AIR e reuniões", "Controle externo, relatório anual e ouvidoria", "Planos estratégico e de gestão anual", "Articulação com concorrência, consumidor e estados"]],
+    ["Governança", [], ["Governança regulatória", "Estratégias: do comando à autorregulação", "Consenso, assimetria e sandbox"]],
+    ["Agenda e participação", [], ["Agenda regulatória na lei", "Consulta e audiência públicas", "Monitorar e revisar a agenda: o caso da ANPD"]],
+    ["AIR e ARR", [], ["AIR: conceito e quando se exige", "Dispensa de AIR", "Relatório de AIR e metodologias", "ARR: avaliar depois", "Métodos de avaliação de resultado"]],
+    ["Responsiva", [], ["A teoria: Ayres e Braithwaite", "A responsividade na ANPD", "Limites, críticas e outros modelos"]],
+    ["Agências", ["adm-5"], ["Histórico, conceito e características", "As entidades reguladoras federais", "Poder normativo e seus limites", "Controle das agências"]],
+    ["Lei 9.986", ["adm-5"], ["Investidura e mandato", "Vedações, perda e quarentena", "Vacância, lista e substituição"]],
+    ["Digital e IA", [], ["IA no processo regulatório: benefícios e casos", "IA: riscos, desafios e limites", "Novas demandas e infraestruturas de dados"]],
+    ["LINDB", [], ["Decidir com consequências: arts. 20 a 22", "Transição, orientações da época e compromisso: arts. 23, 24, 26 e 27", "Responsabilidade do agente: art. 28", "Consulta pública e segurança jurídica: arts. 29 e 30"]],
+    ["Liberdade Econômica", [], ["Alcance, princípios e direitos", "Liberação e aprovação tácita", "Abuso regulatório, fiscalização e contratos"]]
+  ] },
+  { id: "dig", name: "Direito Digital", url: "https://claude.ai/artifact/2bwUoNHh3xv1br5SsjMUjY", finals: 2, blocks: [
+    ["Introdução", ["dig-1"], ["A sociedade da tecnologia e da informação", "O direito na sociedade atual", "Direito digital: multi e interdisciplinar"]],
+    ["Direitos", ["dig-2"], ["Fundamentos, princípios e objetivos", "Conceitos que decidem a questão", "Direitos e garantias dos usuários", "Neutralidade de rede", "Guarda e fornecimento de registros", "Lei brasileira, sanções e segurança dos registros"]],
+    ["Responsabilidade", ["dig-2"], ["O texto do Marco Civil: arts. 18 a 20", "Conteúdo íntimo e hipóteses especiais", "A tese do STF: regra geral e honra", "Presunção de culpa e dever de cuidado", "Deveres adicionais e efeitos da decisão"]],
+    ["Decretos e ANPD", ["dig-2","dig-3"], ["Riscos sistêmicos em plataformas", "Decreto 12.975: deveres gerais e falha sistêmica", "Notificação e devido processo", "Anúncios, impulsionamento e publicidade", "Decreto 12.976: proteção de mulheres", "Os prazos: 2 horas, 6 horas e 24 horas", "A ANPD no Marco Civil"]],
+    ["Cível e consumo", ["dig-4"], ["Intimidade, privacidade, honra e imagem", "Esquecimento e desindexação", "Responsabilidade civil e novas relações digitais", "Comércio eletrônico e arrependimento", "Marketplaces, publicidade e jurisprudência"]],
+    ["Processo", ["dig-5"], ["Lei 11.419: a prática do ato", "Intimação e citação eletrônicas", "CPC, prova digital e IA no Judiciário"]],
+    ["IA", ["dig-6"], ["Dados pessoais em sistemas de IA", "Governança, transparência e prestação de contas", "A ANPD e a regulação da IA", "Crianças: recomendação, perfilamento e publicidade", "Técnicas de influência e IA que conversa"]]
+  ] },
+  { id: "pt", name: "Língua Portuguesa", url: "https://claude.ai/artifact/BNRHwanNnHwdRYsgLEvojG", finals: 3, blocks: [
+    ["Interpretação", ["pt-1"], ["Compreender e interpretar: o que está dito e o que se deduz", "As armadilhas de interpretação do Cebraspe", "Tese, argumentos e intenção do autor", "Texto literário e linguagem figurada", "Dados, notícias e textos normativos"]],
+    ["Tipos e gêneros", ["pt-2"], ["Os tipos textuais", "Os gêneros textuais", "Vozes do texto e funções da linguagem"]],
+    ["Ortografia", ["pt-3"], ["Acentuação gráfica", "Hífen", "Porquês, há e a, mal e mau, senão e se não", "Emprego de letras, formas variantes e maiúsculas"]],
+    ["Coesão e verbos", ["pt-4"], ["Referenciação: quem retoma quem", "Substituição, repetição e elipse", "Pronomes relativos: que, quem, cujo, onde", "Conectores: o mapa dos sentidos", "“À medida que” e “na medida em que”", "Conectores que mudam de sentido", "Tempos do indicativo", "Subjuntivo, imperativo e correlação verbal", "Verbos que derrubam: ver, vir, pôr, ter, haver"]],
+    ["Classes e período", ["pt-5"], ["Classes de palavras no contexto", "As funções do “que” e do “se”", "Termos da oração", "Coordenação", "Subordinadas substantivas", "Subordinadas adjetivas", "Subordinadas adverbiais e orações reduzidas"]],
+    ["Pontuação", ["pt-5"], ["Vírgula dentro da oração", "Vírgula entre orações", "Quando a vírgula muda o sentido", "Dois-pontos, ponto e vírgula, travessão, parênteses e aspas"]],
+    ["Concordância e crase", ["pt-5"], ["Concordância verbal: regra geral e sujeito composto", "Concordância verbal: casos que o Cebraspe repete", "Concordância nominal", "Regência verbal e nominal", "Crase: a regra e os casos obrigatórios", "Crase: proibida, facultativa e as pegadinhas", "Colocação dos pronomes átonos"]],
+    ["Reescrita", ["pt-6"], ["Significação das palavras", "Substituição de palavras e trechos", "Voz verbal, orações reduzidas e nominalização", "Deslocar, juntar e separar períodos", "Níveis de formalidade e mudança de gênero", "Da reescrita à sua prova discursiva"]],
+    ["Redação oficial", ["pt-7"], ["Redação oficial: conceito e atributos", "Tratamento, vocativo e endereçamento", "O padrão ofício, parte por parte", "Formatação e apresentação", "Finalidade de cada expediente", "Linguagem adequada e Linguagem Simples"]]
+  ] },
+  { id: "etica", name: "Ética Pública", url: "https://claude.ai/artifact/H8FtjD9dY47si2E4S7Ancr", finals: 1, blocks: [
+    ["Fundamentos", ["etica-1"], ["Ética e moral: dever, consequência e virtude", "Regras deontológicas (incisos I a XIII)", "Interesse público, dignidade, justiça e conflito de valores", "Deveres fundamentais (inciso XIV)", "Vedações (inciso XV)", "Comissão de Ética, censura e a Comissão da ANPD"]],
+    ["Deveres", ["etica-2"], ["Os doze deveres do art. 116", "Obediência hierárquica, autonomia técnica e representação", "Uso adequado de informação e de recursos públicos", "Imparcialidade: parentes, empresa, intermediação e presentes", "Consequências do descumprimento"]],
+    ["Conflito", ["etica-3"], ["Conceitos e alcance (arts. 3º e 10)", "Prevenir, consultar e independência do dano (art. 4º)", "Situações de conflito I a IV (art. 5º)", "Situações V a VII e o regime dos presentes", "CEP e CGU: competências e consulta (art. 8º)", "Complemento: quarentena, agenda e sanções"]],
+    ["Impedimento", ["etica-3"], ["Impedimento (art. 18)", "Comunicar e abster-se (art. 19)", "Suspeição e recurso (arts. 20 e 21)", "Quadro final: qual norma se aplica"]]
+  ] }
+];
 // ==================== Estudos · Edital ANPD ====================
 // Conteúdo programático do Edital nº 1 - ANPD, de 18/12/2026 (DOU 21/12/2026),
 // Cargo 2: Especialista em Regulação de Proteção de Dados, formação Direito
@@ -394,7 +492,8 @@ const EST_FOCUS_KEY = "ritmo-foco-v1"; // cronômetro em andamento (só neste ap
 const EST_STATUS = { nao: "Não iniciado", andamento: "Em andamento", estudado: "Estudado", revisado: "Revisado" };
 const EST_CONTEST_STATUS = { previsto: "Previsto", edital: "Edital publicado", inscricoes: "Inscrições abertas", prova: "Prova marcada", nomeacao: "Aguardando nomeação" };
 const EST_REVIEW_DAYS = [1, 7, 30];
-const EST_DEFAULT_SETTINGS = { minMinutes: 30, newMinutes: 120, reviewMinutes: 60, weekHours: 21, longMinutes: 240, longDays: [] };
+const EST_DEFAULT_SETTINGS = { minMinutes: 30, newMinutes: 120, reviewMinutes: 60, weekHours: 21, longMinutes: 240, longDays: [], restDays: [] };
+const EST_PLAN_START = "2026-12-28"; // primeiro dia do cronograma dos cursos
 
 const EST_SEED = 1;
 const EST_START_DATE = "2026-12-22"; // o plano começa no dia seguinte ao aniversário dela
@@ -440,7 +539,7 @@ function estDefaultContests() {
 }
 
 function estEmpty() {
-  return { version: 1, seed: EST_SEED, startDate: EST_START_DATE, migrated: "", examDate: EDITAL_EXAM_DATE, settings: { ...EST_DEFAULT_SETTINGS, longDays: [] }, weights: {}, subjects: [], sessions: [], errors: [], contests: estDefaultContests(), materials: [] };
+  return { version: 1, seed: EST_SEED, startDate: EST_START_DATE, migrated: "", examDate: EDITAL_EXAM_DATE, settings: { ...EST_DEFAULT_SETTINGS, longDays: [], restDays: [] }, plan: { start: EST_PLAN_START, done: [] }, weights: {}, subjects: [], sessions: [], errors: [], contests: estDefaultContests(), materials: [] };
 }
 
 function normalizeEst(raw) {
@@ -462,7 +561,13 @@ function normalizeEst(raw) {
     reviewMinutes: num(s.reviewMinutes, 0, 600, d.reviewMinutes),
     weekHours: num(s.weekHours, 1, 100, d.weekHours),
     longMinutes: num(s.longMinutes, 30, 900, d.longMinutes),
-    longDays: [...new Set(list(s.longDays).map(Number).filter((x) => x >= 0 && x <= 6))].slice(0, 2)
+    longDays: [...new Set(list(s.longDays).map(Number).filter((x) => x >= 0 && x <= 6))].slice(0, 2),
+    restDays: [...new Set(list(s.restDays).map(Number).filter((x) => x >= 0 && x <= 6))].slice(0, 6)
+  };
+  const p = r.plan || {};
+  const plan = {
+    start: iso(p.start) || EST_PLAN_START,
+    done: uniq(list(p.done).map((x) => ({ id: str(x && x.id, 40), date: iso(x && x.date) || today() })).filter((x) => /^(\w+:[svg]?[\d.]+|disc:[\d-]+)$/.test(x.id)))
   };
   const weights = {};
   EDITAL_DISCIPLINES.forEach((disc) => {
@@ -493,6 +598,7 @@ function normalizeEst(raw) {
     migrated: str(r.migrated, 20),
     examDate: iso(r.examDate) || EDITAL_EXAM_DATE,
     settings,
+    plan,
     weights,
     subjects: uniq(list(r.subjects).map((x) => ({
       id: subjectId(x && x.id),
@@ -2416,6 +2522,225 @@ function initAppDialog() {
   });
 }
 initAppDialog();
+// ==================== Estudos · Cronograma ====================
+// Distribui as aulas dos oito cursos (02-cursos-anpd.js) até a prova.
+//
+// As datas não são gravadas: só o que foi feito (estState.plan.done). O resto é
+// recalculado a partir de hoje, então atrasar ou adiantar não exige remarcar.
+//   1ª volta: aulas intercaladas e o simulado de cada bloco concluído;
+//   2ª volta: letra da lei e simulado de cada bloco, de novo;
+//   reta final (14 dias): simulados gerais e discursivas; na véspera, só revisão.
+// O tempo por dia e os dias sem estudo vêm de "Metas".
+const PLAN_SLOT = 30;           // aula, simulado de bloco, segunda volta
+const PLAN_LONG = 60;           // simulado geral, discursiva completa
+const PLAN_ERRORS = 30;         // revisão diária dos erros nos cursos
+const PLAN_FINAL_DAYS = 14;
+const PLAN_ESSAYS = 4;          // discursivas completas na reta final
+
+const PLAN_COURSES = CURSOS_ANPD.map((c) => ({
+  ...c,
+  blocks: c.blocks.map(([name, subjects, lessons], i) => ({ n: i + 1, name, subjects, lessons: lessons.map((title, j) => ({ id: `${c.id}:${i + 1}.${j + 1}`, code: `${i + 1}.${j + 1}`, title })) }))
+}));
+// Todas as atividades possíveis, pelo id gravado em plan.done.
+const PLAN_ITEMS = new Map();
+PLAN_COURSES.forEach((c) => {
+  c.blocks.forEach((b) => {
+    b.lessons.forEach((l) => PLAN_ITEMS.set(l.id, { id: l.id, type: "aula", minutes: PLAN_SLOT, course: c, block: b, label: `Aula ${l.code}: ${l.title}` }));
+    PLAN_ITEMS.set(`${c.id}:s${b.n}`, { id: `${c.id}:s${b.n}`, type: "simulado", minutes: PLAN_SLOT, course: c, block: b, label: `Simulado do bloco ${b.n}: ${b.name}` });
+    PLAN_ITEMS.set(`${c.id}:v${b.n}`, { id: `${c.id}:v${b.n}`, type: "volta", minutes: PLAN_SLOT, course: c, block: b, label: `Segunda volta do bloco ${b.n}: ${b.name}` });
+  });
+  for (let n = 1; n <= c.finals; n++) PLAN_ITEMS.set(`${c.id}:g${n}`, { id: `${c.id}:g${n}`, type: "geral", minutes: PLAN_LONG, course: c, label: `Simulado geral ${n}, com 40 itens` });
+});
+for (let n = 1; n <= PLAN_ESSAYS; n++) PLAN_ITEMS.set(`disc:${n}`, { id: `disc:${n}`, type: "discursiva", minutes: PLAN_LONG, label: `Discursiva completa ${n}, com tempo marcado` });
+// Treino curto, um por semana na 1ª volta (id pela segunda-feira da semana).
+function planItem(id) {
+  if (PLAN_ITEMS.has(id)) return PLAN_ITEMS.get(id);
+  return /^disc:\d{4}-\d{2}-\d{2}$/.test(id) ? { id, type: "discursiva", minutes: PLAN_SLOT, label: "Treino de discursiva: roteiro e um parágrafo" } : null;
+}
+
+// Minutos do dia: conteúdo novo e revisão (já sem os erros).
+function planBudget(iso) {
+  const s = estState.settings;
+  if (s.restDays.includes(dateOfIsoSafe(iso).getDay())) return null;
+  const total = estIsLongDay(iso) ? s.longMinutes : s.newMinutes + s.reviewMinutes;
+  const share = s.newMinutes + s.reviewMinutes ? s.newMinutes / (s.newMinutes + s.reviewMinutes) : 1;
+  const fresh = Math.floor((total * share) / PLAN_SLOT);
+  const rest = Math.max(0, total - fresh * PLAN_SLOT);
+  const errors = Math.min(PLAN_ERRORS, rest);
+  return { total, errors, fresh, extra: Math.floor((rest - errors) / PLAN_SLOT) };
+}
+
+// Aulas alternando as matérias: a próxima é sempre a do curso mais atrasado em
+// proporção, sem repetir matéria no dia enquanto houver outra.
+function planBuild(iso) {
+  const now = iso || today();
+  const first = estState.plan.start > now ? estState.plan.start : now;
+  const exam = estState.examDate;
+  const eve = addDaysIso(exam, -1);
+  const finalStart = addDaysIso(exam, -PLAN_FINAL_DAYS);
+  // O que foi feito hoje continua na lista de hoje, marcado.
+  const doneToday = new Set(estState.plan.done.filter((x) => first === now && x.date >= now).map((x) => x.id));
+  const gone = new Set(estState.plan.done.map((x) => x.id).filter((id) => !doneToday.has(id)));
+
+  const courses = PLAN_COURSES.map((c) => {
+    const lessons = c.blocks.flatMap((b) => b.lessons.map((l) => l.id));
+    return { c, lessons, taken: lessons.filter((id) => gone.has(id)).length };
+  });
+  const queue = (kind) => {
+    // Um bloco de cada matéria por vez, na ordem dos cursos.
+    const out = [];
+    for (let i = 0; i < 20; i++) PLAN_COURSES.forEach((c) => { const id = `${c.id}:${kind}${i + 1}`; if (PLAN_ITEMS.has(id) && !gone.has(id)) out.push(id); });
+    return out;
+  };
+  const seconds = queue("v");
+  const finals = [];
+  const generals = queue("g");
+  const essays = Array.from({ length: PLAN_ESSAYS }, (_, i) => `disc:${i + 1}`).filter((id) => !gone.has(id));
+  const step = Math.max(1, Math.ceil(generals.length / Math.max(1, essays.length)));
+  generals.forEach((id, i) => { finals.push(id); if ((i + 1) % step === 0 && essays.length) finals.push(essays.shift()); });
+  finals.push(...essays);
+
+  const use = (id, items) => { gone.add(id); items.push(planItem(id)); };
+  const nextLesson = (used) => {
+    const open = courses.filter((x) => x.taken < x.lessons.length);
+    const pool = open.filter((x) => !used.has(x.c.id));
+    return (pool.length ? pool : open).sort((a, b) => (a.taken + 0.5) / a.lessons.length - (b.taken + 0.5) / b.lessons.length)[0];
+  };
+  const nextSim = () => {
+    for (const c of PLAN_COURSES) for (const b of c.blocks) {
+      const id = `${c.id}:s${b.n}`;
+      if (!gone.has(id) && b.lessons.every((l) => gone.has(l.id))) return id;
+    }
+    return "";
+  };
+  const drop = (list) => { while (list.length && gone.has(list[0])) list.shift(); return list[0] || ""; };
+
+  const days = [];
+  let firstEnd = "", essayWeek = "";
+  for (let d = first; d < exam; d = addDaysIso(d, 1)) {
+    if (d > now) doneToday.forEach((id) => gone.add(id));
+    courses.forEach((x) => { x.taken = x.lessons.filter((id) => gone.has(id)).length; });
+    const budget = planBudget(d);
+    if (!budget) { days.push({ date: d, rest: true, items: [], errors: 0 }); continue; }
+    const items = [];
+    const day = { date: d, items, errors: budget.errors, phase: "final" };
+    days.push(day);
+    if (d === eve) { day.eve = true; continue; }
+    const pendingLessons = courses.some((x) => x.taken < x.lessons.length);
+    if (pendingLessons) {
+      day.phase = "primeira";
+      const used = new Set();
+      for (let i = 0; i < budget.fresh; i++) {
+        const x = nextLesson(used);
+        if (!x) break;
+        // Aulas podem ter sido marcadas fora de ordem: pega a primeira que falta.
+        use(x.lessons.find((id) => !gone.has(id)), items);
+        x.taken++;
+        used.add(x.c.id);
+      }
+      if (!courses.some((x) => x.taken < x.lessons.length)) firstEnd = d;
+      for (let i = 0; i < budget.extra; i++) {
+        const sim = nextSim();
+        const essay = "disc:" + estWeekStart(d);
+        if (sim) use(sim, items);
+        else if (essayWeek !== essay && !gone.has(essay)) { essayWeek = essay; use(essay, items); }
+        else break;
+      }
+      continue;
+    }
+    const slots = budget.fresh + budget.extra;
+    let left = slots * PLAN_SLOT;
+    if (d < finalStart) day.phase = "segunda";
+    while (left >= PLAN_SLOT) {
+      const id = nextSim() || (d < finalStart ? drop(seconds) : "");
+      if (id) { use(id, items); left -= PLAN_SLOT; continue; }
+      const last = d >= finalStart && left >= PLAN_LONG ? drop(finals) : "";
+      if (!last) break;
+      use(last, items);
+      left -= PLAN_LONG;
+    }
+  }
+  const missing = (type) => [...PLAN_ITEMS.values()].filter((x) => x.type === type && !gone.has(x.id)).length;
+  return { days, firstEnd, finalStart, eve, first, doneToday,
+    missing: { lessons: missing("aula"), sims: missing("simulado"), seconds: missing("volta"), finals: missing("geral") + missing("discursiva") } };
+}
+
+const planDone = (id) => estState.plan.done.some((x) => x.id === id);
+function planStats() {
+  const count = (type) => { const all = [...PLAN_ITEMS.values()].filter((x) => x.type === type); return { total: all.length, done: all.filter((x) => planDone(x.id)).length }; };
+  return { lessons: count("aula"), sims: count("simulado"), seconds: count("volta"), finals: count("geral") };
+}
+// Marcar uma aula também anda com o assunto do edital: o primeiro toque põe "em
+// andamento"; com todas as aulas dele feitas, vira "estudado".
+function planToggle(id, done) {
+  const item = planItem(id);
+  if (!item) return;
+  estState.plan.done = estState.plan.done.filter((x) => x.id !== id);
+  if (done) {
+    estState.plan.done.push({ id, date: today() });
+    if (item.type === "aula") item.block.subjects.forEach((sid) => {
+      estStartSubject(sid);
+      const all = PLAN_COURSES.flatMap((c) => c.blocks).filter((b) => b.subjects.includes(sid)).flatMap((b) => b.lessons);
+      if (estProgress(sid).status === "andamento" && all.every((l) => planDone(l.id))) estSetStatusQuiet(sid, "estudado");
+    });
+  }
+  estCommit();
+}
+
+// ---------------- Telas ----------------
+const planWeekday = (iso) => ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"][dateOfIsoSafe(iso).getDay()];
+const planShort = (iso) => iso.slice(8) + "/" + iso.slice(5, 7);
+const planColor = (item) => (item.course ? (EDITAL_DISCIPLINE_BY_ID.get(item.course.id) || { color: "#5d6fb0" }).color : "#8a8094");
+function planItemHtml(item, withFocus) {
+  const done = planDone(item.id);
+  const sid = item.block && item.block.subjects[0];
+  const materials = withFocus && sid ? estMaterialsOf(sid) : [];
+  const hint = item.type === "volta" ? " · letra da lei e simulado de novo" : "";
+  return `<li class="es-plan-item${done ? " done" : ""}" style="--d:${planColor(item)}">
+    <label class="es-check"><input type="checkbox" data-es-plan="${estEsc(item.id)}"${done ? " checked" : ""}/> <span><b>${estEsc(item.label)}</b><small>${estEsc(item.course ? item.course.name : "Prova discursiva")} · ${item.minutes} min${hint}</small></span></label>
+    <span class="es-row">${item.course ? `<a class="es-btn" href="${item.course.url}" target="_blank" rel="noopener noreferrer">Abrir curso ↗</a>` : ""}${withFocus && !done ? estBtn("focus", "▶ Foco", `data-id="${sid || ""}" data-kind="${item.type === "aula" ? "novo" : "revisao"}"`) : ""}</span>
+    ${materials.length ? `<ul class="es-mats">${materials.map((m) => estMaterialHtml(m)).join("")}</ul>` : ""}</li>`;
+}
+const planErrorsHtml = (day) => (day.errors ? `<li class="es-plan-item" style="--d:#c9b6d3"><span><b>${day.eve ? "Véspera: só revisão leve dos erros" : "Erros vencidos, na aba Revisão dos cursos"}</b><small>${day.errors} min</small></span></li>` : "");
+const planMinutes = (day) => day.errors + day.items.reduce((n, x) => n + x.minutes, 0);
+
+function planTodayCard(iso) {
+  const plan = planBuild(iso);
+  const day = plan.days.find((d) => d.date === iso);
+  const more = `<div class="es-row">${estBtn("tab", "Ver o cronograma", `data-tab="plano"`)}</div>`;
+  if (!day) return iso < plan.first ? estCard("Cronograma dos cursos", `começa em ${estDate(plan.first)}`, `<p class="es-muted">Para adiantar, marque qualquer aula no cronograma: as datas se ajustam.</p>${more}`) : "";
+  if (day.rest) return estCard("Cronograma de hoje", "dia sem estudo", `<p class="es-muted">Descanso. O cronograma segue no próximo dia de estudo.</p>${more}`);
+  return estCard("Cronograma de hoje", estMin(planMinutes(day)), `<ul class="es-plan">${planErrorsHtml(day)}${day.items.map((x) => planItemHtml(x, true)).join("")}</ul>${more}`);
+}
+
+function estPlanHtml() {
+  const iso = today();
+  const plan = planBuild(iso);
+  const stats = planStats();
+  const m = plan.missing;
+  const stat = (label, x) => `<div class="es-stat"><small>${label}</small><b>${x.done}/${x.total}</b></div>`;
+  const warn = [m.lessons && plural(m.lessons, "aula", "aulas"), m.sims && plural(m.sims, "simulado de bloco", "simulados de bloco"), m.seconds && plural(m.seconds, "bloco sem segunda volta", "blocos sem segunda volta"), m.finals && plural(m.finals, "simulado ou discursiva da reta final", "simulados ou discursivas da reta final")].filter(Boolean);
+  const rest = estState.settings.restDays;
+  let html = `<div class="es-hero"><div><h2>Cronograma</h2><p>${plan.firstEnd ? `1ª volta até ${estDate(plan.firstEnd)}` : m.lessons ? "A 1ª volta não cabe antes da prova" : "1ª volta concluída"} · prova em ${estDate(estState.examDate)}</p></div>${estBtn("settings", "⚙ Horas e dias")}</div>`;
+  if (warn.length) html += estCard("Neste ritmo não cabe tudo", "", `<p class="es-muted">Ficam de fora: ${warn.join(", ")}. Aumente as horas ou os dias em “Horas e dias”.</p>`, "es-alert");
+  html += estCard("Como está dividido", "", `<div class="es-stats">${stat("Aulas", stats.lessons)}${stat("Simulados de bloco", stats.sims)}${stat("Segunda volta", stats.seconds)}${stat("Simulados gerais", stats.finals)}</div>
+    <p class="es-muted">Reta final de ${planShort(plan.finalStart)} a ${planShort(plan.eve)}. ${rest.length ? `Sem estudo: ${rest.map((n) => ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"][n]).join(", ")}.` : "Todos os dias da semana têm estudo."} Se atrasar ou adiantar, o que falta é redistribuído a partir de hoje.</p>
+    <label class="es-field">Começar em<input type="date" data-es-plan-start value="${estState.plan.start}" max="${plan.eve}"/></label>`);
+  const phases = { primeira: "1ª volta", segunda: "2ª volta", final: "reta final" };
+  const weeks = new Map();
+  plan.days.forEach((d) => { const w = estWeekStart(d.date); if (!weeks.has(w)) weeks.set(w, []); weeks.get(w).push(d); });
+  [...weeks].forEach(([w, days], i) => {
+    const key = "w:" + w;
+    const names = [...new Set(days.filter((d) => d.phase).map((d) => phases[d.phase]))].join(" e ");
+    // A primeira semana já vem aberta; fechar fica lembrado como "!w:".
+    const open = estOpen.has(key) || (i === 0 && !estOpen.has("!" + key));
+    html += `<details class="es-card" data-es-open="${key}"${open ? " open" : ""}><summary><b>Semana de ${planShort(w)}</b><small>${names} · ${estMin(days.reduce((n, d) => n + planMinutes(d), 0))}</small></summary>
+      ${days.map((d) => `<h4>${d.date === iso ? "Hoje, " : ""}${planWeekday(d.date)} ${planShort(d.date)}${d.rest ? " · sem estudo" : ""}</h4>${d.rest ? "" : `<ul class="es-plan">${planErrorsHtml(d)}${d.items.map((x) => planItemHtml(x, d.date === iso)).join("")}</ul>`}`).join("")}</details>`;
+  });
+  const done = estState.plan.done.slice().sort((a, b) => b.date.localeCompare(a.date)).filter((x) => !plan.doneToday.has(x.id)).slice(0, 200);
+  if (done.length) html += `<details class="es-card" data-es-open="plan-done"${estOpen.has("plan-done") ? " open" : ""}><summary><b>Já feitos</b><small>${done.length}</small></summary><ul class="es-plan">${done.map((x) => planItemHtml(planItem(x.id))).join("")}</ul></details>`;
+  return html;
+}
 // ==================== Estudos · Lógica ====================
 // Mexe nos dados (sem HTML). Toda alteração termina em estCommit().
 
@@ -2511,7 +2836,7 @@ function estSuggestions(iso) {
 function estIsLongDay(iso) { return estState.settings.longDays.includes(dateOfIsoSafe(iso).getDay()); }
 function estDayGoal(iso) {
   const s = estState.settings;
-  if (estBeforeStart(iso)) return 0;
+  if (estBeforeStart(iso) || s.restDays.includes(dateOfIsoSafe(iso).getDay())) return 0;
   return estIsLongDay(iso) ? s.longMinutes : s.newMinutes + s.reviewMinutes;
 }
 function estBeforeStart(iso) {
@@ -2758,10 +3083,10 @@ async function estMigrate() {
   }
 }
 // ==================== Estudos · Telas ====================
-// Meu dia · Edital · Caderno de erros · Radar · Biblioteca. Aqui só se monta
+// Meu dia · Cronograma · Edital · Caderno de erros · Radar · Biblioteca. Aqui só se monta
 // HTML e se tratam cliques; as regras ficam em 16-estudos-logica.js. Os
 // formulários usam a janela genérica (appOpenDialog).
-const EST_TABS = ["dia", "edital", "erros", "radar", "bib"];
+const EST_TABS = ["dia", "plano", "edital", "erros", "radar", "bib"];
 const estOpen = new Set();          // <details> abertos
 let estSearchText = "";
 let estErrorFilter = "vencidos";    // vencidos | abertos | todos
@@ -2836,15 +3161,16 @@ function estDayHtml() {
      <p class="es-muted">${minutes >= s.minMinutes ? "✓ Mínimo do dia cumprido." : `Mínimo do dia: ${estMin(s.minMinutes)}. O que ficar para trás não acumula.`}<br>${split}</p>
      <div class="es-row">${focus ? estBtn("focus-resume", "▶ Voltar ao foco", "", "primary") : ""}${estBtn("session-new", "+ Registrar sem cronômetro")}</div>`);
 
-  const suggestions = estSuggestions(iso);
+  html += planTodayCard(iso);
+  // Conteúdo novo vem do cronograma; aqui ficam só as revisões vencidas de assuntos.
+  const suggestions = estSuggestions(iso).filter((x) => x.kind === "revisao");
   const errors = estDueErrors(iso);
   if (errors.length) {
     html += estCard("Erros para revisar", plural(errors.length, "vencido", "vencidos"),
       `<ul class="es-list">${errors.slice(0, 5).map((e) => `<li><div><b>${estEsc(e.statement || e.rule)}</b><small>${estEsc(estDisc(e.disciplineId).name)} · ${estDate(e.due)}</small></div>${estBtn("error-review", "Revisar", `data-id="${estEsc(e.id)}"`, "primary")}</li>`).join("")}</ul>
        ${errors.length > 5 ? `<div class="es-row">${estBtn("tab", "Ver todos no caderno", `data-tab="erros"`)}</div>` : ""}`);
   }
-  html += estCard(estBeforeStart(iso) ? "Para adiantar, se quiser" : "Para hoje", plural(suggestions.length, "assunto", "assuntos"),
-    suggestions.length ? `<ul class="es-sugs">${suggestions.map(estSuggestionHtml).join("")}</ul>` : `<p class="es-muted">Edital inteiro estudado e sem revisões vencidas.</p>`);
+  if (suggestions.length) html += estCard("Assuntos para revisar", plural(suggestions.length, "assunto", "assuntos"), `<ul class="es-sugs">${suggestions.map(estSuggestionHtml).join("")}</ul>`);
 
   const diff = week.minutes - week.lastMinutes;
   const stat = (label, value, hint) => `<div class="es-stat"><small>${label}</small><b>${value}</b><small>${hint}</small></div>`;
@@ -2985,7 +3311,7 @@ function estLibraryHtml() {
 function renderEstTab() {
   const el = $("#estPanel");
   if (!el) return;
-  const views = { dia: estDayHtml, edital: estEditalHtml, erros: estErrorsHtml, radar: estRadarHtml, bib: estLibraryHtml };
+  const views = { dia: estDayHtml, plano: estPlanHtml, edital: estEditalHtml, erros: estErrorsHtml, radar: estRadarHtml, bib: estLibraryHtml };
   el.innerHTML = (views[studiesTab] || estDayHtml)();
 }
 
@@ -3011,12 +3337,15 @@ function estSettingsDialog() {
     `<div class="an-grid2">${estNumberField("Conteúdo novo (min/dia)", "newMinutes", s.newMinutes)}${estNumberField("Revisão (min/dia)", "reviewMinutes", s.reviewMinutes)}</div>` +
     `<div class="an-grid2">${estNumberField("Meta semanal (horas)", "weekHours", s.weekHours)}${estNumberField("Dia de bloco longo (min)", "longMinutes", s.longMinutes)}</div>` +
     `<fieldset class="es-days"><legend>Dias de bloco longo (até 2)</legend>${["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((l, n) => day(n, l)).join("")}</fieldset>` +
+    `<fieldset class="es-days"><legend>Dias sem estudo</legend>${["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((l, n) => `<label class="es-check"><input type="checkbox" name="rest${n}"${s.restDays.includes(n) ? " checked" : ""}/> ${l}</label>`).join("")}</fieldset>` +
     `<details><summary>Peso das disciplinas</summary><small>Quanto maior, antes ela é sugerida.</small>${EDITAL_DISCIPLINES.map((d) => estNumberField(d.name, "w_" + d.id, estDisciplineHours(d.id))).join("")}</details>`,
     (form) => {
       const longDays = [0, 1, 2, 3, 4, 5, 6].filter((n) => form.elements["day" + n].checked);
       if (longDays.length > 2) { showToast("Escolha no máximo 2 dias de bloco longo."); return false; }
+      const restDays = [0, 1, 2, 3, 4, 5, 6].filter((n) => form.elements["rest" + n].checked);
+      if (restDays.length > 6) { showToast("Deixe pelo menos um dia de estudo."); return false; }
       estState.settings = { minMinutes: estNum(form, "minMinutes"), newMinutes: estNum(form, "newMinutes"), reviewMinutes: estNum(form, "reviewMinutes"),
-        weekHours: estNum(form, "weekHours"), longMinutes: estNum(form, "longMinutes"), longDays };
+        weekHours: estNum(form, "weekHours"), longMinutes: estNum(form, "longMinutes"), longDays, restDays };
       EDITAL_DISCIPLINES.forEach((d) => { const w = estNum(form, "w_" + d.id); if (w && w !== d.hours) estState.weights[d.id] = w; else delete estState.weights[d.id]; });
       estCommit();
     });
@@ -3228,13 +3557,18 @@ function initEstScreen() {
   panel.addEventListener("toggle", (e) => {
     const key = e.target.dataset && e.target.dataset.esOpen;
     if (!key || (estSearchText && key.startsWith("d:"))) return;
-    if (e.target.open) estOpen.add(key); else estOpen.delete(key);
+    if (e.target.open) { estOpen.add(key); estOpen.delete("!" + key); } else { estOpen.delete(key); estOpen.add("!" + key); }
   }, true);
   panel.addEventListener("change", (e) => {
     const t = e.target;
     if (t.dataset.esStatus) estSetStatus(t.dataset.esStatus, t.value);
     else if (t.dataset.esSub) estToggleSub(t.dataset.esSub, t.value, t.checked);
-    else if (t.hasAttribute("data-es-exam")) {
+    else if (t.dataset.esPlan) planToggle(t.dataset.esPlan, t.checked);
+    else if (t.hasAttribute("data-es-plan-start")) {
+      if (!t.value || t.value >= estState.examDate) return;
+      estState.plan.start = t.value;
+      estCommit();
+    } else if (t.hasAttribute("data-es-exam")) {
       if (!t.value) return;
       estState.examDate = t.value;
       const c = estState.contests.find((x) => x.id === "anpd");
@@ -3266,12 +3600,14 @@ initEstScreen();
 function estTodayPanelHtml(iso) {
   const minutes = estMinutesOn(iso);
   const errors = estDueErrors(iso).length;
-  const suggestions = estSuggestions(iso);
+  const day = planBuild(iso).days.find((d) => d.date === iso);
+  const suggestions = estSuggestions(iso).filter((x) => x.kind === "revisao").map((x) => ["Revisão", x.subject.name])
+    .concat((day ? day.items : []).map((x) => [x.course ? x.course.name : "Discursiva", (planDone(x.id) ? "✓ " : "") + x.label]));
   const alerts = estAlerts(iso).map((d) => `<p class="es-muted">⚠ ${estEsc(d.label)}: ${estCountdown(d.days)}</p>`).join("");
   if (estBeforeStart(iso)) return `${alerts}<p class="es-muted">Seu plano começa em ${estDate(estState.startDate)}. Feliz aniversário! 🎂 Se quiser adiantar:</p>
-    <ul class="es-today">${suggestions.map((x) => `<li><small>${x.kind === "revisao" ? "Revisão" : "Novo"}</small> ${estEsc(x.subject.name)}</li>`).join("")}</ul>`;
+    <ul class="es-today">${suggestions.map(([tag, text]) => `<li><small>${estEsc(tag)}</small> ${estEsc(text)}</li>`).join("")}</ul>`;
   return `${alerts}<p class="es-muted">${estMin(minutes)} de ${estMin(estDayGoal(iso))} hoje${errors ? ` · ${plural(errors, "erro para revisar", "erros para revisar")}` : ""}</p>${estBar((minutes / Math.max(1, estDayGoal(iso))) * 100)}
-    <ul class="es-today">${suggestions.map((x) => `<li><small>${x.kind === "revisao" ? "Revisão" : "Novo"}</small> ${estEsc(x.subject.name)}</li>`).join("")}</ul>`;
+    <ul class="es-today">${suggestions.map(([tag, text]) => `<li><small>${estEsc(tag)}</small> ${estEsc(text)}</li>`).join("")}</ul>`;
 }
 // ---- Finanças · Agora (dez/2026) ----
 // A aba que abre primeiro. Mostra só a entrada em que a pessoa está: a 1ª vale

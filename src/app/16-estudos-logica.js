@@ -93,7 +93,7 @@ function estSuggestions(iso) {
 function estIsLongDay(iso) { return estState.settings.longDays.includes(dateOfIsoSafe(iso).getDay()); }
 function estDayGoal(iso) {
   const s = estState.settings;
-  if (estBeforeStart(iso)) return 0;
+  if (estBeforeStart(iso) || s.restDays.includes(dateOfIsoSafe(iso).getDay())) return 0;
   return estIsLongDay(iso) ? s.longMinutes : s.newMinutes + s.reviewMinutes;
 }
 function estBeforeStart(iso) {

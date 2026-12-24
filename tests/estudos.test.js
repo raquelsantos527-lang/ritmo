@@ -130,7 +130,7 @@ test("Estudos: todas as telas e o Hoje desenham, e o backup inclui o doc 12", as
     s.estSaveMaterial({ title: "Da LGPD", url: "https://exemplo.gov.br/", subjectId: "pd-1", note: "" });
     s.currentView = "studies";
     s.render();
-    for (const tab of ["dia", "edital", "erros", "radar", "bib"]) {
+    for (const tab of ["dia", "plano", "edital", "erros", "radar", "bib"]) {
       s.setStudiesTab(tab);
       assert.ok(d.querySelector("#estPanel").textContent.length > 40, tab);
     }

@@ -24,7 +24,8 @@ App pessoal (PWA) publicado em https://meuritmo.web.app e https://ritmo-fb9fe.we
 
 ## Estudos
 
-Meu dia · Edital (ANPD, Cargo 2) · Caderno de erros · Radar de concursos · Biblioteca.
+Meu dia · Cronograma · Edital (ANPD, Cargo 2) · Caderno de erros · Radar de concursos · Biblioteca.
 
 - Dados: documento 12 do Firestore (`users/{uid}/ritmo_state/12`). Código em `src/app/02-edital-anpd.js` (edital), `02-estudos-dados.js` (dados), `16-estudos-logica.js` (regras) e `16-estudos-tela.js` (telas).
+- Cronograma: distribui até a prova as aulas dos oito cursos listados em `src/app/02-cursos-anpd.js`. Só o que foi feito é gravado (`plan.done`); as datas são recalculadas (`16-estudos-cronograma.js`).
 - O documento 10 (Biblioteca anterior) fica intacto e nos backups. Na primeira abertura, registros, andamento e fontes são copiados dele; fonte sem assunto correspondente vai para "Triar".

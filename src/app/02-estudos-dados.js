@@ -19,7 +19,8 @@ const EST_FOCUS_KEY = "ritmo-foco-v1"; // cronômetro em andamento (só neste ap
 const EST_STATUS = { nao: "Não iniciado", andamento: "Em andamento", estudado: "Estudado", revisado: "Revisado" };
 const EST_CONTEST_STATUS = { previsto: "Previsto", edital: "Edital publicado", inscricoes: "Inscrições abertas", prova: "Prova marcada", nomeacao: "Aguardando nomeação" };
 const EST_REVIEW_DAYS = [1, 7, 30];
-const EST_DEFAULT_SETTINGS = { minMinutes: 30, newMinutes: 120, reviewMinutes: 60, weekHours: 21, longMinutes: 240, longDays: [] };
+const EST_DEFAULT_SETTINGS = { minMinutes: 30, newMinutes: 120, reviewMinutes: 60, weekHours: 21, longMinutes: 240, longDays: [], restDays: [] };
+const EST_PLAN_START = "2026-12-28"; // primeiro dia do cronograma dos cursos
 
 const EST_SEED = 1;
 const EST_START_DATE = "2026-12-22"; // o plano começa no dia seguinte ao aniversário dela
@@ -65,7 +66,7 @@ function estDefaultContests() {
 }
 
 function estEmpty() {
-  return { version: 1, seed: EST_SEED, startDate: EST_START_DATE, migrated: "", examDate: EDITAL_EXAM_DATE, settings: { ...EST_DEFAULT_SETTINGS, longDays: [] }, weights: {}, subjects: [], sessions: [], errors: [], contests: estDefaultContests(), materials: [] };
+  return { version: 1, seed: EST_SEED, startDate: EST_START_DATE, migrated: "", examDate: EDITAL_EXAM_DATE, settings: { ...EST_DEFAULT_SETTINGS, longDays: [], restDays: [] }, plan: { start: EST_PLAN_START, done: [] }, weights: {}, subjects: [], sessions: [], errors: [], contests: estDefaultContests(), materials: [] };
 }
 
 function normalizeEst(raw) {
@@ -87,7 +88,13 @@ function normalizeEst(raw) {
     reviewMinutes: num(s.reviewMinutes, 0, 600, d.reviewMinutes),
     weekHours: num(s.weekHours, 1, 100, d.weekHours),
     longMinutes: num(s.longMinutes, 30, 900, d.longMinutes),
-    longDays: [...new Set(list(s.longDays).map(Number).filter((x) => x >= 0 && x <= 6))].slice(0, 2)
+    longDays: [...new Set(list(s.longDays).map(Number).filter((x) => x >= 0 && x <= 6))].slice(0, 2),
+    restDays: [...new Set(list(s.restDays).map(Number).filter((x) => x >= 0 && x <= 6))].slice(0, 6)
+  };
+  const p = r.plan || {};
+  const plan = {
+    start: iso(p.start) || EST_PLAN_START,
+    done: uniq(list(p.done).map((x) => ({ id: str(x && x.id, 40), date: iso(x && x.date) || today() })).filter((x) => /^(\w+:[svg]?[\d.]+|disc:[\d-]+)$/.test(x.id)))
   };
   const weights = {};
   EDITAL_DISCIPLINES.forEach((disc) => {
@@ -118,6 +125,7 @@ function normalizeEst(raw) {
     migrated: str(r.migrated, 20),
     examDate: iso(r.examDate) || EDITAL_EXAM_DATE,
     settings,
+    plan,
     weights,
     subjects: uniq(list(r.subjects).map((x) => ({
       id: subjectId(x && x.id),

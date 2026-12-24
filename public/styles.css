@@ -2259,6 +2259,15 @@ body.studies-body .topbar .eyebrow { color: var(--es-pink); }
 .es-sug.revisao { background: var(--es-soft); }
 .es-sug b { font-size: 15px; color: var(--es-ink); }
 .es-sug .es-tag { font-weight: 700; color: var(--es-pink); text-transform: uppercase; letter-spacing: .04em; font-size: 10.5px; }
+.es-plan { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.es-plan-item { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px; border: 1px solid var(--es-line); border-left: 5px solid var(--d); border-radius: 14px; padding: 10px 12px; }
+.es-plan-item > :first-child { flex: 1 1 230px; min-width: 0; }
+.es-plan-item b { display: block; font-size: 13.5px; color: var(--es-ink); overflow-wrap: anywhere; }
+.es-plan-item small { font-size: 11.5px; color: var(--es-mute); }
+.es-plan-item .es-row { margin: 0; }
+.es-plan-item .es-mats { flex-basis: 100%; }
+.es-plan-item.done { background: var(--es-soft); }
+.es-plan-item.done b { text-decoration: line-through; color: var(--es-mute); }
 .es-next { margin: 2px 0; font-size: 12.5px; color: var(--es-ink); }
 .es-mat { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 13px; overflow-wrap: anywhere; }
 .es-mat a { color: var(--es-lilac); font-weight: 600; }
@@ -2309,7 +2318,7 @@ body.studies-body .topbar .eyebrow { color: var(--es-pink); }
 /* Celular: o menu dos estudos vira uma barra fixa embaixo. */
 @media (max-width: 720px) {
   .studies-section:not(.hidden) { grid-template-columns: minmax(0, 1fr); margin-top: 12px; }
-  .es-nav { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; top: auto; grid-template-columns: repeat(5, minmax(0, 1fr)); border-radius: 18px 18px 0 0; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); box-shadow: 0 -6px 20px rgba(90, 50, 100, .12); }
+  .es-nav { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; top: auto; grid-template-columns: repeat(6, minmax(0, 1fr)); border-radius: 18px 18px 0 0; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); box-shadow: 0 -6px 20px rgba(90, 50, 100, .12); }
   .es-nav-item { flex-direction: column; gap: 2px; padding: 6px 0; font-size: 10.5px; justify-content: center; }
   body.studies-body .main-content { padding-bottom: 96px; }
   body.studies-body .toast { bottom: 84px; }
