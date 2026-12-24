@@ -4,35 +4,33 @@
 // Claude chama a que precisar, quando precisar. Cada ferramenta aqui só LÊ
 // e devolve texto.
 //
-// Este arquivo não sabe nada de Firebase: recebe de fora a chave certa e a
-// função que carrega os dados. Assim os testes rodam com dados de exemplo.
-const crypto = require("node:crypto");
-const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
-const { StreamableHTTPServerTransport } = require("@modelcontextprotocol/sdk/server/streamableHttp.js");
-const { z } = require("zod");
-const R = require("./resumo");
+// Este arquivo não importa nada de fora: recebe a biblioteca do MCP (sdk), a
+// chave certa e a função que carrega os dados. No Supabase, quem entrega isso
+// é o index.ts; nos testes (tests/conector-mcp.test.js), dados de exemplo.
+import * as R from "./resumo.mjs";
 
-// Ferramentas: nome → [descrição para o Claude, documentos que precisa ler, como monta o texto].
-// A descrição é o que o Claude lê para decidir qual chamar, então ela diz
-// claramente o que vem em cada uma.
 const SO_LEITURA = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const TODOS = ["tarefas", "financas", "listas", "estudos"];
 
-function criarServidor(carregar, agoraFn) {
+function criarServidor({ McpServer, z }, carregar, agoraFn) {
   const servidor = new McpServer({ name: "ritmo", version: "1.0.0" }, {
     instructions: "Dados pessoais do app Ritmo (tarefas, hábitos, listas, estudos para concurso e finanças), sempre atualizados, só para leitura. Datas no horário de Brasília. Use resumo_geral para uma visão completa ou a ferramenta da seção quando a pergunta for específica."
   });
 
+  // Toda resposta começa com "Atualizado em …" e traz só as seções pedidas.
   const responder = async (quais, montar) => {
     const dados = await carregar(quais);
     const agora = agoraFn();
     return { content: [{ type: "text", text: R.cabecalho(agora) + "\n\n" + montar(dados, agora) }] };
   };
 
+  // A descrição de cada ferramenta é o que o Claude lê para decidir qual
+  // chamar, então ela diz claramente o que vem em cada uma.
   servidor.registerTool("resumo_geral", {
     title: "Resumo geral do Ritmo",
     description: "Tudo de uma vez: agenda dos próximos 7 dias, hábitos, pendências, listas de compras e de coisas a resolver, estudos (ANPD) e finanças do mês atual.",
     annotations: SO_LEITURA
-  }, () => responder(["tarefas", "financas", "listas", "estudos"], (d, a) => R.todasAsSecoes(d, a)));
+  }, () => responder(TODOS, (d, a) => R.todasAsSecoes(d, a)));
 
   servidor.registerTool("agenda", {
     title: "Agenda",
@@ -76,46 +74,50 @@ function criarServidor(carregar, agoraFn) {
 }
 
 // Compara a chave recebida com a certa sem vazar, pelo tempo de resposta,
-// quantos caracteres acertou (timingSafeEqual leva sempre o mesmo tempo).
-function chaveConfere(recebida, certa) {
+// quantos caracteres acertou: as duas viram um resumo de 32 bytes (SHA-256)
+// e a comparação percorre sempre os 32 bytes inteiros.
+async function chaveConfere(recebida, certa) {
   if (!recebida || !certa) return false;
-  const a = crypto.createHash("sha256").update(String(recebida)).digest();
-  const b = crypto.createHash("sha256").update(String(certa)).digest();
-  return crypto.timingSafeEqual(a, b);
+  const resumo = async (t) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(t))));
+  const [a, b] = await Promise.all([resumo(recebida), resumo(certa)]);
+  let diferenca = 0;
+  for (let i = 0; i < a.length; i++) diferenca |= a[i] ^ b[i];
+  return diferenca === 0;
 }
 function chaveDoPedido(req) {
-  const auth = String(req.headers["authorization"] || "");
+  const auth = req.headers.get("authorization") || "";
   if (/^Bearer\s+/i.test(auth)) return auth.replace(/^Bearer\s+/i, "").trim();
-  return String(req.headers["x-api-key"] || "").trim();
+  return (req.headers.get("x-api-key") || "").trim();
 }
 
-function erroJsonRpc(res, status, mensagem) {
-  res.status(status).json({ jsonrpc: "2.0", error: { code: -32000, message: mensagem }, id: null });
-}
+const erroJsonRpc = (status, mensagem, extras = {}) =>
+  new Response(JSON.stringify({ jsonrpc: "2.0", error: { code: -32000, message: mensagem }, id: null }), {
+    status, headers: { "Content-Type": "application/json", ...extras }
+  });
 
-// Recebe cada pedido HTTP. Sem sessão: cada pedido monta um servidor novo,
-// responde e some (é o jeito indicado para Cloud Functions, que podem rodar
-// em várias máquinas e "dormir" entre um uso e outro).
-function criarHandler({ chave, carregar, agora = () => new Date() }) {
-  return async (req, res) => {
-    if (!chaveConfere(chaveDoPedido(req), chave())) {
-      res.set("WWW-Authenticate", "Bearer");
-      return erroJsonRpc(res, 401, "Não autorizado.");
+// Recebe cada pedido (Request) e devolve a resposta (Response). Sem sessão:
+// cada pedido monta um servidor novo, responde e some (é o jeito indicado
+// para funções que "dormem" entre um uso e outro).
+function criarHandler({ sdk, chave, carregar, agora = () => R.relogioSP() }) {
+  return async (req) => {
+    if (!(await chaveConfere(chaveDoPedido(req), chave()))) {
+      return erroJsonRpc(401, "Não autorizado.", { "WWW-Authenticate": "Bearer" });
     }
-    if (req.method !== "POST") return erroJsonRpc(res, 405, "Use POST.");
+    if (req.method !== "POST") return erroJsonRpc(405, "Use POST.", { Allow: "POST" });
 
-    const servidor = criarServidor(carregar, agora);
-    const transporte = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    res.on("close", () => { transporte.close(); servidor.close(); });
+    const servidor = criarServidor(sdk, carregar, agora);
+    const transporte = new sdk.WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     try {
       await servidor.connect(transporte);
-      await transporte.handleRequest(req, res, req.body);
+      return await transporte.handleRequest(req);
     } catch (erro) {
       // Só a mensagem do erro vai para o log, nunca os dados.
       console.error("Conector: falha ao responder:", erro && erro.message);
-      if (!res.headersSent) erroJsonRpc(res, 500, "Erro interno.");
+      return erroJsonRpc(500, "Erro interno.");
+    } finally {
+      servidor.close().catch(() => {});
     }
   };
 }
 
-module.exports = { criarHandler, criarServidor, chaveConfere };
+export { criarHandler, chaveConfere };

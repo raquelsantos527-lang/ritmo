@@ -7,9 +7,12 @@
     "test": "node scripts/build-app.js --check && node --test \"tests/*.test.js\"",
     "predeploy": "npm run build && npm test",
     "deploy": "firebase deploy --only hosting --project ritmo-fb9fe",
-    "deploy:conector": "firebase deploy --only functions:conector --project ritmo-fb9fe"
+    "conector:edital": "node scripts/copiar-edital-conector.js",
+    "deploy:conector": "npx supabase functions deploy ritmo-conector --project-ref oosoumjvauxgwzrzbllw --no-verify-jwt"
   },
   "devDependencies": {
-    "jsdom": "^24.1.3"
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "jsdom": "^24.1.3",
+    "zod": "^4.6.7"
   }
 }

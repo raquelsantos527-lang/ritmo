@@ -1,19 +1,28 @@
 // ===== Resumo do Ritmo em texto =====
 // Recebe os dados já lidos do Firestore e devolve texto em Markdown, uma
 // função por seção. Aqui não tem internet nem banco: só regras de formato.
-// Por isso dá para testar tudo com dados de exemplo (test/resumo.test.js).
+// Por isso dá para testar tudo com dados de exemplo (tests/conector-resumo.test.js).
 //
 // As regras de data das Finanças (5º dia útil, dia 20, feriados) são cópias
 // das do app (src/app/07-financas-dados.js e 17-financas-tela.js). Se mudar
 // lá, mude aqui também.
 
-// As datas do app são "do relógio de São Paulo". O servidor do Google roda
-// em UTC; com esta linha, new Date() e getDate() passam a responder no
-// horário de Brasília, igual no celular.
-process.env.TZ = "America/Sao_Paulo";
+import { limpar, primeiraLinha } from "./filtro.mjs";
+import EDITAL from "./edital.mjs";
 
-const { limpar, primeiraLinha } = require("./filtro");
-const EDITAL = require("./edital.json");
+// ---------- Relógio de Brasília ----------
+// As datas do app são "do relógio de São Paulo", mas o servidor do Supabase
+// roda em UTC: lá, às 22h de Brasília já seria amanhã. relogioSP() pega um
+// instante e devolve uma data cujos dia/hora (getDate, getHours…) são os de
+// Brasília. Todo o resto do arquivo trabalha só com essas datas.
+const FORMATO_SP = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Sao_Paulo", hourCycle: "h23",
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit"
+});
+function relogioSP(instante = Date.now()) {
+  const p = Object.fromEntries(FORMATO_SP.formatToParts(new Date(instante)).map((x) => [x.type, x.value]));
+  return new Date(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+}
 
 // ---------- Datas ----------
 const DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
@@ -117,7 +126,7 @@ function habitos(dados, agora) {
     if (!grupos.has(chave)) grupos.set(chave, { titulo: primeiraLinha(t.title, 120), dias: new Set(), ativo: false });
     const g = grupos.get(chave);
     if (t.done) {
-      const dia = Number(t.completedAt) > 0 ? isoDe(new Date(Number(t.completedAt))) : ehIso(t.date) ? t.date : "";
+      const dia = Number(t.completedAt) > 0 ? isoDe(relogioSP(Number(t.completedAt))) : ehIso(t.date) ? t.date : "";
       if (dia) g.dias.add(dia);
       if (dia >= desde30) g.ativo = true;
     } else if (t.bucket !== "Feito!") {
@@ -436,4 +445,4 @@ function resumoGeral(dados, agora) {
   return cabecalho(agora) + "\n\n" + todasAsSecoes(dados, agora);
 }
 
-module.exports = { cabecalho, resumoGeral, todasAsSecoes, agenda, pendencias, habitos, listas, estudos, financas };
+export { relogioSP, cabecalho, resumoGeral, todasAsSecoes, agenda, pendencias, habitos, listas, estudos, financas };

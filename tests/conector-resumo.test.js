@@ -1,10 +1,28 @@
-// Testes dos formatos e do filtro. Rodar: npm --prefix functions test
+// Conector do Claude (supabase/functions/ritmo-conector): formatos do resumo
+// e filtro de dados sensíveis, com dados de exemplo e relógio fixo.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { AGORA, SENSIVEIS, dadosDeExemplo } = require("./exemplo");
-const R = require("../resumo");
-const { limpar } = require("../filtro");
-const { DOCUMENTOS } = require("../dados");
+const fs = require("node:fs");
+const { AGORA, SENSIVEIS, dadosDeExemplo } = require("./conector-exemplo");
+const { montarEdital, DESTINO } = require("../scripts/copiar-edital-conector");
+
+const PASTA = "../supabase/functions/ritmo-conector/";
+let R, limpar, DOCUMENTOS;
+test.before(async () => {
+  R = await import(PASTA + "resumo.mjs");
+  ({ limpar } = await import(PASTA + "filtro.mjs"));
+  ({ DOCUMENTOS } = await import(PASTA + "firestore.mjs"));
+});
+
+test("a cópia do edital no conector está igual à do app", () => {
+  assert.equal(fs.readFileSync(DESTINO, "utf8"), montarEdital(), "rode: npm run conector:edital");
+});
+
+test("relógio de Brasília independe do fuso do servidor", () => {
+  // 01:30 de 25/12 em UTC = 22:30 de 24/12 em Brasília.
+  const sp = R.relogioSP(Date.UTC(2026, 11, 25, 1, 30));
+  assert.deepEqual([sp.getDate(), sp.getMonth() + 1, sp.getHours(), sp.getMinutes()], [24, 12, 22, 30]);
+});
 
 test("filtro: some com senha, login, e-mail e números longos", () => {
   assert.equal(limpar("senha: abc123"), "[trecho oculto]");

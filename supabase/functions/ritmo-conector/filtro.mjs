@@ -72,4 +72,4 @@ function primeiraLinha(valor, max = 80) {
   return linha.length > max ? linha.slice(0, max - 1).trimEnd() + "…" : linha;
 }
 
-module.exports = { limpar, primeiraLinha };
+export { limpar, primeiraLinha };

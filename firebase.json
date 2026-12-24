@@ -155,23 +155,5 @@
   "firestore": {
     "database": "default",
     "rules": "firestore.rules"
-  },
-  "functions": [
-    {
-      "source": "functions",
-      "codebase": "conector",
-      "runtime": "nodejs22",
-      "ignore": [
-        "node_modules",
-        ".git",
-        "firebase-debug.log",
-        "firebase-debug.*.log",
-        "*.local",
-        "test"
-      ],
-      "predeploy": [
-        "npm --prefix functions test"
-      ]
-    }
-  ]
+  }
 }
