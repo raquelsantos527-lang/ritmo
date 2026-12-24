@@ -6,7 +6,8 @@
     "build": "node scripts/build-app.js",
     "test": "node scripts/build-app.js --check && node --test \"tests/*.test.js\"",
     "predeploy": "npm run build && npm test",
-    "deploy": "firebase deploy --only hosting --project ritmo-fb9fe"
+    "deploy": "firebase deploy --only hosting --project ritmo-fb9fe",
+    "deploy:conector": "firebase deploy --only functions:conector --project ritmo-fb9fe"
   },
   "devDependencies": {
     "jsdom": "^24.1.3"
