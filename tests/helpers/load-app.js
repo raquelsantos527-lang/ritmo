@@ -25,7 +25,7 @@ const EXPOSE = `
   financePerDay, renderFinanceSummary, parseMoney, moneyInputDisplay, buildMorningSummaryReminders, set userPreferences(v) { userPreferences = v; },
   get userPreferences() { return userPreferences; }, exportAllData, listsAddItem, listsToggle, listsToTask, listsRemindersDue, buildListsPushReminders, renderLists, save, saveFinance, saveLists, LISTS_ROW_ID,
   render, renderFinance, isMonthEditable, financeActiveMonth, latestFinanceMonthKey, fifthBusinessDay, financeCycleKeyOf, financeCycleBounds,
-  financeDueDate, autoEntrada, financeSplitTotals, financeSplitOn, buildFinancePushReminders, investmentProjection, normalizeFinance, goalStatus,
+  financeMonthKeyNow, financeMonthKeyOfIso, ensureCurrentMonth, financeDueDate, autoEntrada, financeSplitTotals, financeSplitOn, buildFinancePushReminders, investmentProjection, normalizeFinance, goalStatus,
   investmentsSummary, renderInvestments, openInvestContribModal, currentMonthKey, addMonthsToKey, mergeValue, itemIdentity, stableStringify,
   loadSyncBase, pendingDocs, get studiesTab() { return studiesTab; }, setStudiesTab, get calSelectedDate() { return calSelectedDate; },
   set calSelectedDate(v) { calSelectedDate = v; }, SYNCED_DOC_IDS, BACKUP_SECTIONS, get estState() { return estState; }, set estState(v) { estState = v; },

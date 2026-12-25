@@ -1259,3 +1259,47 @@ test("conta dona do app: reconhecida sem o e-mail aparecer no código público",
     assert.equal(app.document.body.dataset.role, "user");
   } finally { app.close(); }
 });
+
+test("Finanças: excluir o mês atual faz Finanças começar no mês seguinte, sem recriar o excluído", async () => {
+  const cloud = new Map();
+  const path = "users/A/ritmo_state/2";
+  const keys = (list) => Array.from(list, (m) => m.key).sort();
+  const a = await loadApp({ cloud });
+  let b;
+  try {
+    await a.login("A");
+    await wait(400);
+    const current = a.state.currentMonthKey();
+    const next = a.state.addMonthsToKey(current, 1);
+    const cur = a.state.financeState.months.find((m) => m.key === current);
+    cur.income = 1000;
+    cur.variable.push({ id: "v1", name: "Mercado", value: 80, paid: false, category: "", seriesId: "", entrada: 0 });
+    a.state.saveFinance();
+    await wait(300);
+
+    let asked = "";
+    a.window.confirm = (msg) => { asked = msg; return true; };
+    a.document.querySelector('.nav-item[data-view="finance"]').click();
+    await wait(100);
+    Array.from(a.document.querySelectorAll(".month-chip-del")).find((del) => del.title === "Excluir " + cur.label).click();
+    await wait(300);
+    assert.match(asked, /começar em/, "o aviso diz que Finanças passa a começar no mês seguinte");
+    assert.equal(a.state.financeMonthKeyNow(), next);
+    assert.deepEqual(keys(a.state.financeState.months), [next], "o atual saiu e o seguinte entrou");
+    a.state.ensureCurrentMonth();
+    a.state.renderFinance();
+    assert.ok(!a.state.financeState.months.some((m) => m.key === current), "o excluído não volta");
+    assert.equal(a.state.financeMonthKeyOfIso(a.state.toIsoDate(new Date())), next, "gasto de hoje vai para o mês seguinte");
+    assert.equal(cloud.get(path).data.startKey, next, "o começo vai para a nuvem");
+
+    // Outro aparelho recebe o começo e também não recria o mês excluído.
+    b = await loadApp({ cloud });
+    await b.login("A");
+    await wait(400);
+    assert.equal(b.state.financeMonthKeyNow(), next);
+    assert.ok(!b.state.financeState.months.some((m) => m.key === current));
+  } finally {
+    a.close();
+    if (b) b.close();
+  }
+});

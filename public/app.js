@@ -1842,12 +1842,23 @@ function financeCycleKeyOf(date) {
   if (day >= financeMonthStart(next)) return next;
   return day < financeMonthStart(key) ? previousMonthKeyOf(key) : key;
 }
+// "Começar em" (startKey): quando a pessoa exclui o mês atual, Finanças passa
+// a começar no mês seguinte. Até a data alcançar esse mês, ele vale como o
+// atual e o excluído não é recriado.
+function financeStartKey() {
+  const k = typeof financeState !== "undefined" && financeState ? financeState.startKey : "";
+  return /^\d{4}-\d{2}$/.test(String(k || "")) ? k : "";
+}
+function financeAtLeastStart(key) {
+  const start = financeStartKey();
+  return start && start > key ? start : key;
+}
 function financeMonthKeyNow() {
-  return financeSplitOn() ? financeCycleKeyOf(new Date()) : currentMonthKey();
+  return financeAtLeastStart(financeSplitOn() ? financeCycleKeyOf(new Date()) : currentMonthKey());
 }
 function financeMonthKeyOfIso(iso) {
   const [y, m, d] = String(iso).split("-").map(Number);
-  return financeSplitOn() && d ? financeCycleKeyOf(new Date(y, m - 1, d)) : String(iso).slice(0, 7);
+  return financeAtLeastStart(financeSplitOn() && d ? financeCycleKeyOf(new Date(y, m - 1, d)) : String(iso).slice(0, 7));
 }
 // Vencimento de uma conta do mês. Nas duas entradas, um dia antes do 5º dia
 // útil é o do mês seguinte (a conta do dia 5 de outubro é a de 05/11).
@@ -2068,7 +2079,9 @@ function normalizeFinance(raw) {
     },
     debts: normalizeDebts(raw.debts),
     recurring: normalizeRecurring(raw.recurring),
-    payees: normalizePayees(raw.payees)
+    payees: normalizePayees(raw.payees),
+    // Só gravado quando a pessoa excluiu o mês atual (ver financeStartKey).
+    ...(/^\d{4}-\d{2}$/.test(String(raw.startKey || "")) ? { startKey: String(raw.startKey) } : {})
   };
 }
 function defaultFinanceState() {
@@ -2163,6 +2176,8 @@ function applyFinanceRemote(data, { previousBase = null, merged = false } = {}) 
       debts: incoming.debts,
       recurring: incoming.recurring,
       payees: incoming.payees,
+      // "Começar em" só anda para frente: vale o mais adiante dos dois lados.
+      startKey: [incoming.startKey, financeState.startKey].filter(Boolean).sort().pop() || "",
       // Junta os alertas já disparados nos dois lados, para nenhum repetir.
       budgetAlerts: { ...(financeState.budgetAlerts || {}), ...incoming.budgetAlerts }
     });
@@ -2349,13 +2364,23 @@ function deleteFinanceMonth(key) {
   const count = m.fixed.length + m.variable.length;
   let msg = "Excluir " + m.label + "?";
   if (count > 0) msg = "Excluir " + m.label + " e todos os seus " + count + " gastos registrados?";
+  // Excluir o mês atual: Finanças passa a começar no mês seguinte (senão o
+  // mês atual seria recriado vazio na hora).
+  const isCurrent = key === financeMonthKeyNow();
+  const nextKey = nextMonthKeyOf(key);
+  if (isCurrent) msg += "\n\nFinanças passa a começar em " + monthLabelFor(nextKey) + ". Não dá para desfazer.";
   if (!confirm(msg)) return;
   financeState.months = financeState.months.filter((x) => x.key !== key);
+  if (isCurrent) financeState.startKey = nextKey;
   financeActiveMonthIndex = Math.max(0, financeActiveMonthIndex - 1);
   if (boardMonthKey === key) closeFinanceBoard();
+  if (isCurrent) {
+    ensureCurrentMonth();
+    financeActiveMonthIndex = Math.max(0, financeState.months.findIndex((x) => x.key === nextKey));
+  }
   saveFinance();
   renderFinance();
-  showToast(m.label + " excluído.");
+  showToast(m.label + " excluído." + (isCurrent ? " Finanças começa em " + monthLabelFor(nextKey) + "." : ""));
 }
 
 function financeActiveMonth() {
