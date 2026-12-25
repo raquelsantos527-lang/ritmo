@@ -80,18 +80,11 @@ function ensureSplitCards() {
     const m = financeActiveMonth();
     if (!isMonthEditable(m)) { event.target.value = m.income2Date || ""; return; }
     const value = event.target.value;
-    if (value && !financeIncome2DateValid(m.key, value)) {
-      showToast("A 2ª entrada precisa cair dentro do próprio mês.");
+    if (value && !financeSecondDateFits(m.key, value)) {
+      const next = financeMonthStart(nextMonthKeyOf(m.key));
+      showToast(`A 2ª entrada precisa cair depois da 1ª (${financeShortDate(financeMonthStart(m.key))}) e antes da 1ª do mês seguinte (${financeShortDate(next)}).`);
       event.target.value = m.income2Date || "";
       return;
-    }
-    if (value) {
-      const [y, mo] = m.key.split("-").map(Number);
-      if (new Date(y, mo - 1, Number(value.slice(8, 10))) <= financeMonthStart(m.key)) {
-        showToast("A 2ª entrada precisa cair depois da 1ª.");
-        event.target.value = m.income2Date || "";
-        return;
-      }
     }
     if (value) m.income2Date = value; else delete m.income2Date;
     saveFinance();
@@ -126,6 +119,11 @@ function renderFinanceSplit(m) {
       const dateInput = document.getElementById(n === 1 ? "finIncomeDateInput" : "finIncomeDate2Input");
       if (dateInput && document.activeElement !== dateInput) dateInput.value = m[field] || toIsoDate(start);
       dateInput?.classList.toggle("is-default", !m[field]);
+      if (dateInput && n === 2) {
+        const next = financeMonthStart(nextMonthKeyOf(m.key));
+        dateInput.min = toIsoDate(new Date(b.start1.getFullYear(), b.start1.getMonth(), b.start1.getDate() + 1));
+        dateInput.max = toIsoDate(new Date(next.getFullYear(), next.getMonth(), next.getDate() - 1));
+      }
     }
     const pill = f("pill");
     const until = financeDayDiff(new Date(), start);

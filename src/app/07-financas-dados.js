@@ -141,22 +141,31 @@ function financeIncomeDateValid(monthKey, iso) {
   return date >= new Date(y, m - 1, 1 - 15) && date <= new Date(y, m - 1, 25);
 }
 // Data da 2ª entrada: a anotada no mês (income2Date) ou, sem anotação, o dia 20.
-// Precisa cair no próprio mês, entre o dia 6 e o último dia.
+// A anotada pode cair do dia 2 do mês até o dia 20 do mês seguinte (quando a 1ª
+// entra tarde, a 2ª pode ficar para o começo do outro mês); na conta, só vale
+// se ficar depois da 1ª entrada e antes da 1ª do mês seguinte.
 function financeIncome2DateValid(monthKey, iso) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return false;
   const [y, m] = monthKey.split("-").map(Number);
   const [yy, mm, dd] = iso.split("-").map(Number);
-  return yy === y && mm === m && dd >= 6 && dd <= new Date(y, m, 0).getDate();
+  const date = new Date(yy, mm - 1, dd);
+  return date.getMonth() === mm - 1 && date >= new Date(y, m - 1, 2) && date <= new Date(y, m, 20);
+}
+function financeIso2Date(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+// A 2ª entrada anotada cabe no mês financeiro? (depois da 1ª e antes da próxima 1ª)
+function financeSecondDateFits(monthKey, iso) {
+  if (!financeIncome2DateValid(monthKey, iso)) return false;
+  const d = financeIso2Date(iso);
+  return d > financeMonthStart(monthKey) && d < financeMonthStart(nextMonthKeyOf(monthKey));
 }
 function financeSecondStart(monthKey) {
   const [y, m] = monthKey.split("-").map(Number);
   const month = typeof financeState !== "undefined" && financeState && Array.isArray(financeState.months)
     ? financeState.months.find((x) => x.key === monthKey) : null;
-  if (month && financeIncome2DateValid(monthKey, month.income2Date)) {
-    const d = Number(month.income2Date.slice(8, 10));
-    // Não pode vir antes (ou no mesmo dia) da 1ª entrada do mês.
-    if (new Date(y, m - 1, d) > financeMonthStart(monthKey)) return new Date(y, m - 1, d);
-  }
+  if (month && financeSecondDateFits(monthKey, month.income2Date)) return financeIso2Date(month.income2Date);
   return new Date(y, m - 1, 20);
 }
 function financeCycleBounds(monthKey) {

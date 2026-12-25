@@ -742,7 +742,9 @@ test("Finanças em duas entradas: 5º dia útil, períodos e só na conta da Raq
     assert.equal(s.autoEntrada("2026-10", 21), 1, "conta do dia 21 fica na 1ª quando a 2ª cai no 22");
     oct.income2Date = "2026-10-02"; // antes da 1ª entrada: ignorada, volta ao dia 20
     assert.equal(day(s.financeCycleBounds("2026-10").start2), day(new Date(2026, 9, 20)));
-    assert.equal(s.normalizeFinance({ months: [{ key: "2026-10", income2Date: "2026-11-03" }] }).months[0].income2Date, undefined, "2ª entrada fora do mês é ignorada");
+    oct.income2Date = "2026-11-03"; // começo do mês seguinte, antes da 1ª de novembro
+    assert.equal(day(s.financeCycleBounds("2026-10").start2), day(new Date(2026, 10, 3)), "2ª pode cair no começo do mês seguinte");
+    assert.equal(s.normalizeFinance({ months: [{ key: "2026-10", income2Date: "2026-12-03" }] }).months[0].income2Date, undefined, "2ª entrada longe do mês é ignorada");
     assert.equal(s.normalizeFinance({ months: [{ key: "2026-10", income2Date: "2026-10-18" }] }).months[0].income2Date, "2026-10-18");
     delete oct.income2Date;
 
