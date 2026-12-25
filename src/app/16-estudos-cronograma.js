@@ -3,14 +3,17 @@
 //
 // As datas não são gravadas: só o que foi feito (estState.plan.done). O resto é
 // recalculado a partir de hoje, então atrasar ou adiantar não exige remarcar.
-//   1ª volta: aulas intercaladas e o simulado de cada bloco concluído;
+//   1ª volta: aulas intercaladas e o simulado de cada bloco concluído; a vaga que
+//   sobrar na revisão adianta a 2ª volta de blocos já vistos há duas semanas;
 //   2ª volta: letra da lei e simulado de cada bloco, de novo;
-//   reta final (14 dias): simulados gerais e discursivas; na véspera, só revisão.
+//   reta final (14 dias): simulados gerais e discursivas, mais o que faltar da
+//   2ª volta no tempo que sobrar; na véspera, só revisão.
 // O tempo por dia e os dias sem estudo vêm de "Metas".
 const PLAN_SLOT = 30;           // aula, simulado de bloco, segunda volta
 const PLAN_LONG = 60;           // simulado geral, discursiva completa
 const PLAN_ERRORS = 30;         // revisão diária dos erros nos cursos
 const PLAN_FINAL_DAYS = 14;
+const PLAN_GAP = 14;            // dias entre o simulado do bloco e a segunda volta adiantada
 const PLAN_ESSAYS = 4;          // discursivas completas na reta final
 
 const PLAN_COURSES = CURSOS_ANPD.map((c) => ({
@@ -91,6 +94,10 @@ function planBuild(iso) {
   };
   const drop = (list) => { while (list.length && gone.has(list[0])) list.shift(); return list[0] || ""; };
 
+  // Segunda volta adiantada: só de bloco com simulado feito há PLAN_GAP dias ou mais.
+  const simOn = new Map(estState.plan.done.map((x) => [x.id, x.date]));
+  const ripe = (id, d) => { const at = simOn.get(id.replace(":v", ":s")); return !!at && at <= addDaysIso(d, -PLAN_GAP); };
+
   const days = [];
   let firstEnd = "", essayWeek = "";
   for (let d = first; d < exam; d = addDaysIso(d, 1)) {
@@ -118,9 +125,13 @@ function planBuild(iso) {
       for (let i = 0; i < budget.extra; i++) {
         const sim = nextSim();
         const essay = "disc:" + estWeekStart(d);
-        if (sim) use(sim, items);
+        if (sim) { use(sim, items); simOn.set(sim, d); }
         else if (essayWeek !== essay && !gone.has(essay)) { essayWeek = essay; use(essay, items); }
-        else break;
+        else {
+          const early = seconds.find((id) => !gone.has(id) && ripe(id, d));
+          if (!early) break;
+          use(early, items);
+        }
       }
       continue;
     }
@@ -131,9 +142,12 @@ function planBuild(iso) {
       const id = nextSim() || (d < finalStart ? drop(seconds) : "");
       if (id) { use(id, items); left -= PLAN_SLOT; continue; }
       const last = d >= finalStart && left >= PLAN_LONG ? drop(finals) : "";
-      if (!last) break;
-      use(last, items);
-      left -= PLAN_LONG;
+      if (last) { use(last, items); left -= PLAN_LONG; continue; }
+      // O tempo que sobra na reta final recebe a segunda volta que não coube antes.
+      const late = drop(seconds);
+      if (!late) break;
+      use(late, items);
+      left -= PLAN_SLOT;
     }
   }
   const missing = (type) => [...PLAN_ITEMS.values()].filter((x) => x.type === type && !gone.has(x.id)).length;

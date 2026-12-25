@@ -283,19 +283,19 @@ const CURSOS_ANPD = [
     ["Direitos do titular", ["pd-3"], ["O rol do art. 18", "Confirmação e acesso", "Requerimento, resposta e oposição", "Decisões automatizadas", "Petição e denúncia à ANPD"]],
     ["Agentes e encarregado", ["pd-4"], ["Controlador, operador e controladoria conjunta", "Encarregado: indicação", "Encarregado: atividades e conflito de interesse", "Tratamento irregular e responsabilidade civil", "Agente de pequeno porte: Resolução 2/2022"]],
     ["Governança e segurança", ["pd-5"], ["Prestação de contas e programa de governança", "Registro das operações e relatório de impacto", "Segurança desde a concepção e por padrão", "Incidentes: visão geral"]],
-    ["Transferência internacional", ["pd-6"], ["Conceito e hipóteses do art. 33", "Nível adequado e a decisão sobre a União Europeia", "Cláusulas, normas corporativas e garantias"]],
+    ["Transferência internacional", ["pd-6"], ["Conceito e hipóteses do art. 33", "Nível adequado e a decisão sobre a União Europeia", "Cláusulas, normas corporativas e garantias", "Resolução 19: alcance, deveres e dados vindos de fora (arts. 1º a 9º)", "Resolução 19: adequação, cláusulas-padrão e transparência (arts. 10 a 20)", "Resolução 19: cláusulas específicas, normas globais e aprovação (arts. 21 a 34)"]],
     ["Poder Público", ["pd-7"], ["Regras gerais: arts. 23 a 25", "Compartilhamento: arts. 26 e 27", "Transparência e controle pela ANPD"]],
-    ["Fiscalização e sanções", ["pd-8","adm-8","adm-9"], ["Fiscalização responsiva: Resolução 1/2021", "Processo administrativo sancionador", "As sanções do art. 52", "Dosimetria: Resolução 4/2023"]],
+    ["Fiscalização e sanções", ["pd-8","adm-8","adm-9"], ["Fiscalização responsiva: Resolução 1/2021", "Processo administrativo sancionador", "As sanções do art. 52", "Dosimetria: Resolução 4/2023", "Resolução 1: prazos, ciência e interessados (arts. 1º a 14)", "Resolução 1: requerimentos, orientação e prevenção (arts. 15 a 36)", "Resolução 1: da apuração ao relatório (arts. 37 a 54)", "Resolução 1: decisão, recurso e revisão (arts. 55 a 69)", "Escolha da sanção: LGPD, arts. 52 a 54, e Resolução 4 (arts. 1º a 10)", "Resolução 4: a conta da multa simples (arts. 11 a 19)", "Resolução 4: multa diária e sanções não pecuniárias (arts. 16 a 26)"]],
     ["Incidentes", ["pd-9"], ["Conceito e avaliação de risco", "Comunicação à ANPD e aos titulares", "Registro, prevenção e processo de comunicação"]],
     ["Crianças e adolescentes", ["pd-10"], ["Art. 14: o melhor interesse"]],
     ["Enunciado nº 1", ["pd-11"], ["Enunciado nº 1: que base usar para crianças e adolescentes"]],
-    ["A ANPD", [], ["Natureza, estrutura e diretoria", "Competências e atuação regulatória", "O CNPD", "Regimento Interno: Resolução 36/2026"]]
+    ["A ANPD", [], ["Natureza, estrutura e diretoria", "Competências e atuação regulatória", "O CNPD", "Regimento Interno: Resolução 36/2026", "Regimento: finalidade, estrutura e vacância (arts. 1º a 6º)", "Regimento: Conselho, Presidente e Diretores (arts. 7º a 9º)", "Regimento: CNPD, seccionais e assessorias (arts. 10 a 19)", "Regimento: as seis superintendências (arts. 20 a 27)", "Regimento: quórum, relatoria e ad referendum (arts. 28 a 42)", "Regimento: reuniões, vista, circuito e prazos (arts. 43 a 71)", "Regimento: atos, delegação, recursos e transição (arts. 72 a 91)", "Art. 55-J, parte 1: proteger, normatizar e fiscalizar", "Art. 55-J, parte 2: educar, cooperar e administrar"]]
   ] },
   { id: "adm", name: "Direito Administrativo", url: "https://claude.ai/artifact/GGrRaGP3PxFy71QoqVU9nj", finals: 3, blocks: [
     ["Princípios", ["adm-4"], ["Conceito, objeto e fontes", "Regime jurídico-administrativo", "Princípios expressos: LIMPE", "Princípios implícitos e da Lei 9.784", "Princípios na jurisprudência do STF e do STJ"]],
     ["Ato", ["adm-1"], ["Fato, ato e atos da administração", "Conceito, elementos e formação", "Atributos, validade e eficácia", "Classificação dos atos", "Vinculação, discricionariedade e mérito", "Espécies, silêncio e ato inexistente"]],
     ["Nulidades", ["adm-1"], ["Vícios e teoria das nulidades", "Anulação, revogação e cassação", "Convalidação", "Decadência administrativa", "Motivos determinantes e LINDB"]],
-    ["Agentes", ["adm-3"], ["Espécies de agentes, cargo, emprego e função", "Constituição: acesso, concurso e acumulação", "Constituição: estabilidade, greve, mandato e temas do STF", "Provimento, posse e vacância", "Remoção, vantagens, licenças e afastamentos", "Deveres, proibições e responsabilidades", "Penalidades e processo disciplinar"]],
+    ["Agentes", ["adm-3"], ["Espécies de agentes, cargo, emprego e função", "Constituição: acesso, concurso e acumulação", "Constituição: estabilidade, greve, mandato e temas do STF", "Provimento, posse e vacância", "Remoção, vantagens, licenças e afastamentos", "Deveres, proibições e responsabilidades", "Penalidades e processo disciplinar", "Lei 8.112: indenizações, gratificações e adicionais (arts. 51 a 76-A)", "Lei 8.112: férias, substituição, concessões e afastamentos (arts. 38, 77 a 80 e 93 a 103)", "Lei 8.112: seguridade social do servidor (arts. 183 a 230)"]],
     ["Poderes", ["adm-7"], ["Poderes hierárquico e disciplinar", "Poder regulamentar", "Poder de polícia", "Deveres e abuso de poder"]],
     ["Organização", [], ["Centralização, descentralização e desconcentração", "Autarquias, agências e fundações", "Empresas públicas e sociedades de economia mista"]],
     ["Controle", ["adm-2"], ["Classificação e controle administrativo", "Controle legislativo e tribunais de contas", "Controle judicial", "Responsabilidade civil do Estado: regra geral", "Responsabilidade do Estado: omissão, atos típicos e prazos"]],
@@ -357,7 +357,7 @@ const CURSOS_ANPD = [
     ["Classes e período", ["pt-5"], ["Classes de palavras no contexto", "As funções do “que” e do “se”", "Termos da oração", "Coordenação", "Subordinadas substantivas", "Subordinadas adjetivas", "Subordinadas adverbiais e orações reduzidas"]],
     ["Pontuação", ["pt-5"], ["Vírgula dentro da oração", "Vírgula entre orações", "Quando a vírgula muda o sentido", "Dois-pontos, ponto e vírgula, travessão, parênteses e aspas"]],
     ["Concordância e crase", ["pt-5"], ["Concordância verbal: regra geral e sujeito composto", "Concordância verbal: casos que o Cebraspe repete", "Concordância nominal", "Regência verbal e nominal", "Crase: a regra e os casos obrigatórios", "Crase: proibida, facultativa e as pegadinhas", "Colocação dos pronomes átonos"]],
-    ["Reescrita", ["pt-6"], ["Significação das palavras", "Substituição de palavras e trechos", "Voz verbal, orações reduzidas e nominalização", "Deslocar, juntar e separar períodos", "Níveis de formalidade e mudança de gênero", "Da reescrita à sua prova discursiva"]],
+    ["Reescrita", ["pt-6"], ["Significação das palavras", "Substituição de palavras e trechos", "Voz verbal, orações reduzidas e nominalização", "Deslocar, juntar e separar períodos", "Níveis de formalidade e mudança de gênero", "Da reescrita à sua prova discursiva", "Discursiva: as regras e o plano da redação", "Discursiva: treino de redação, com modelo", "Discursiva: treino da situação-problema, com modelo"]],
     ["Redação oficial", ["pt-7"], ["Redação oficial: conceito e atributos", "Tratamento, vocativo e endereçamento", "O padrão ofício, parte por parte", "Formatação e apresentação", "Finalidade de cada expediente", "Linguagem adequada e Linguagem Simples"]]
   ] },
   { id: "etica", name: "Ética Pública", url: "https://claude.ai/artifact/H8FtjD9dY47si2E4S7Ancr", finals: 1, blocks: [
@@ -2527,14 +2527,17 @@ initAppDialog();
 //
 // As datas não são gravadas: só o que foi feito (estState.plan.done). O resto é
 // recalculado a partir de hoje, então atrasar ou adiantar não exige remarcar.
-//   1ª volta: aulas intercaladas e o simulado de cada bloco concluído;
+//   1ª volta: aulas intercaladas e o simulado de cada bloco concluído; a vaga que
+//   sobrar na revisão adianta a 2ª volta de blocos já vistos há duas semanas;
 //   2ª volta: letra da lei e simulado de cada bloco, de novo;
-//   reta final (14 dias): simulados gerais e discursivas; na véspera, só revisão.
+//   reta final (14 dias): simulados gerais e discursivas, mais o que faltar da
+//   2ª volta no tempo que sobrar; na véspera, só revisão.
 // O tempo por dia e os dias sem estudo vêm de "Metas".
 const PLAN_SLOT = 30;           // aula, simulado de bloco, segunda volta
 const PLAN_LONG = 60;           // simulado geral, discursiva completa
 const PLAN_ERRORS = 30;         // revisão diária dos erros nos cursos
 const PLAN_FINAL_DAYS = 14;
+const PLAN_GAP = 14;            // dias entre o simulado do bloco e a segunda volta adiantada
 const PLAN_ESSAYS = 4;          // discursivas completas na reta final
 
 const PLAN_COURSES = CURSOS_ANPD.map((c) => ({
@@ -2615,6 +2618,10 @@ function planBuild(iso) {
   };
   const drop = (list) => { while (list.length && gone.has(list[0])) list.shift(); return list[0] || ""; };
 
+  // Segunda volta adiantada: só de bloco com simulado feito há PLAN_GAP dias ou mais.
+  const simOn = new Map(estState.plan.done.map((x) => [x.id, x.date]));
+  const ripe = (id, d) => { const at = simOn.get(id.replace(":v", ":s")); return !!at && at <= addDaysIso(d, -PLAN_GAP); };
+
   const days = [];
   let firstEnd = "", essayWeek = "";
   for (let d = first; d < exam; d = addDaysIso(d, 1)) {
@@ -2642,9 +2649,13 @@ function planBuild(iso) {
       for (let i = 0; i < budget.extra; i++) {
         const sim = nextSim();
         const essay = "disc:" + estWeekStart(d);
-        if (sim) use(sim, items);
+        if (sim) { use(sim, items); simOn.set(sim, d); }
         else if (essayWeek !== essay && !gone.has(essay)) { essayWeek = essay; use(essay, items); }
-        else break;
+        else {
+          const early = seconds.find((id) => !gone.has(id) && ripe(id, d));
+          if (!early) break;
+          use(early, items);
+        }
       }
       continue;
     }
@@ -2655,9 +2666,12 @@ function planBuild(iso) {
       const id = nextSim() || (d < finalStart ? drop(seconds) : "");
       if (id) { use(id, items); left -= PLAN_SLOT; continue; }
       const last = d >= finalStart && left >= PLAN_LONG ? drop(finals) : "";
-      if (!last) break;
-      use(last, items);
-      left -= PLAN_LONG;
+      if (last) { use(last, items); left -= PLAN_LONG; continue; }
+      // O tempo que sobra na reta final recebe a segunda volta que não coube antes.
+      const late = drop(seconds);
+      if (!late) break;
+      use(late, items);
+      left -= PLAN_SLOT;
     }
   }
   const missing = (type) => [...PLAN_ITEMS.values()].filter((x) => x.type === type && !gone.has(x.id)).length;
