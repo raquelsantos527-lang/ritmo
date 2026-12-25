@@ -734,6 +734,18 @@ test("Finanças em duas entradas: 5º dia útil, períodos e só na conta da Raq
     assert.equal(s.normalizeFinance({ months: [{ key: "2026-11", incomeDate: "2026-08-01" }] }).months[0].incomeDate, undefined, "data longe do mês é ignorada");
     delete nov.incomeDate;
 
+    // A 2ª entrada pode cair em outro dia além do 20 (income2Date).
+    const oct = s.financeState.months.find((x) => x.key === "2026-10") || (s.financeState.months.push({ key: "2026-10", label: "Outubro 2026", income: 0, income2: 0, fixed: [], variable: [], goals: [], checklist: [], description: "" }), s.financeState.months.find((x) => x.key === "2026-10"));
+    oct.income2Date = "2026-10-22";
+    assert.equal(day(s.financeCycleBounds("2026-10").start2), day(new Date(2026, 9, 22)));
+    assert.equal(day(s.financeCycleBounds("2026-10").end1), day(new Date(2026, 9, 21)), "a 1ª vai até a véspera da 2ª");
+    assert.equal(s.autoEntrada("2026-10", 21), 1, "conta do dia 21 fica na 1ª quando a 2ª cai no 22");
+    oct.income2Date = "2026-10-02"; // antes da 1ª entrada: ignorada, volta ao dia 20
+    assert.equal(day(s.financeCycleBounds("2026-10").start2), day(new Date(2026, 9, 20)));
+    assert.equal(s.normalizeFinance({ months: [{ key: "2026-10", income2Date: "2026-11-03" }] }).months[0].income2Date, undefined, "2ª entrada fora do mês é ignorada");
+    assert.equal(s.normalizeFinance({ months: [{ key: "2026-10", income2Date: "2026-10-18" }] }).months[0].income2Date, "2026-10-18");
+    delete oct.income2Date;
+
     const m = s.financeActiveMonth();
     m.income = 3200;
     m.income2 = 2400;

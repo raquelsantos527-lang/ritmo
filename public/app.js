@@ -1725,7 +1725,7 @@ function dueDateFor(monthKey, dueDay) {
 // ---- Finanças · Duas entradas (só na conta da Raquel) ----
 // O mês financeiro vai do 5º dia útil até a véspera do 5º dia útil do mês
 // seguinte e se divide em dois períodos: a 1ª entrada (5º dia útil) paga o que
-// vence até o dia 19; a 2ª (dia 20) paga o resto, inclusive as contas dos
+// vence até a véspera da 2ª; a 2ª (dia 20, ou o dia anotado) paga o resto, inclusive as contas dos
 // primeiros dias do mês seguinte. A renda extra (income3, entrada 3) é um
 // terceiro bolso, sem data. A sobra de cada uma fica nela (não passa para outra).
 // Nas outras contas tudo segue pelo mês do calendário, com uma renda só.
@@ -1779,13 +1779,32 @@ function financeIncomeDateValid(monthKey, iso) {
   const date = new Date(yy, mm - 1, dd);
   return date >= new Date(y, m - 1, 1 - 15) && date <= new Date(y, m - 1, 25);
 }
-function financeCycleBounds(monthKey) {
+// Data da 2ª entrada: a anotada no mês (income2Date) ou, sem anotação, o dia 20.
+// Precisa cair no próprio mês, entre o dia 6 e o último dia.
+function financeIncome2DateValid(monthKey, iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return false;
   const [y, m] = monthKey.split("-").map(Number);
+  const [yy, mm, dd] = iso.split("-").map(Number);
+  return yy === y && mm === m && dd >= 6 && dd <= new Date(y, m, 0).getDate();
+}
+function financeSecondStart(monthKey) {
+  const [y, m] = monthKey.split("-").map(Number);
+  const month = typeof financeState !== "undefined" && financeState && Array.isArray(financeState.months)
+    ? financeState.months.find((x) => x.key === monthKey) : null;
+  if (month && financeIncome2DateValid(monthKey, month.income2Date)) {
+    const d = Number(month.income2Date.slice(8, 10));
+    // Não pode vir antes (ou no mesmo dia) da 1ª entrada do mês.
+    if (new Date(y, m - 1, d) > financeMonthStart(monthKey)) return new Date(y, m - 1, d);
+  }
+  return new Date(y, m - 1, 20);
+}
+function financeCycleBounds(monthKey) {
   const nextStart = financeMonthStart(nextMonthKeyOf(monthKey));
+  const start2 = financeSecondStart(monthKey);
   return {
     start1: financeMonthStart(monthKey),
-    end1: new Date(y, m - 1, 19),
-    start2: new Date(y, m - 1, 20),
+    end1: new Date(start2.getFullYear(), start2.getMonth(), start2.getDate() - 1),
+    start2,
     end2: new Date(nextStart.getFullYear(), nextStart.getMonth(), nextStart.getDate() - 1)
   };
 }
@@ -1997,6 +2016,8 @@ function normalizeFinance(raw) {
         ...(Number(m.income3) > 0 ? { income3: Number(m.income3) } : {}),
         // Dia em que a receita entrou (começo do mês financeiro); só gravado quando anotado.
         ...(financeIncomeDateValid(m.key, m.incomeDate) ? { incomeDate: String(m.incomeDate) } : {}),
+        // Dia em que a 2ª entrada caiu; só gravado quando anotado (sem ele, dia 20).
+        ...(financeIncome2DateValid(m.key, m.income2Date) ? { income2Date: String(m.income2Date) } : {}),
         // Aba Agora: valor separado da 1ª para a 2ª e "não guardar a sobra"
         // da 1ª/2ª. Também só gravados quando têm valor.
         ...(Number(m.move12) > 0 ? { move12: Math.round(Number(m.move12) * 100) / 100 } : {}),
@@ -3611,7 +3632,7 @@ function estTodayPanelHtml(iso) {
 }
 // ---- Finanças · Agora (dez/2026) ----
 // A aba que abre primeiro. Mostra só a entrada em que a pessoa está: a 1ª vale
-// do 5º dia útil até a véspera do dia 20; a 2ª, do dia 20 até a véspera da 1ª
+// do 5º dia útil até a véspera da 2ª (dia 20 ou o anotado); a 2ª, dali até a véspera da 1ª
 // do mês seguinte. Diz quanto ainda dá para gastar, as contas daquela entrada
 // para marcar como pagas, os gastos recentes e quando cai a próxima.
 //
@@ -3810,7 +3831,7 @@ function financeNowAlertsHtml(m, P) {
     if (short > 0) out.push(`
       <div class="fin-now-alert warn">
         <b>As contas da 2ª entrada passam ${money(short)} do que ela traz.</b>
-        <small>Separar esse valor da 1ª agora evita faltar depois do dia 20.</small>
+        <small>Separar esse valor da 1ª agora evita faltar depois de ${financeShortDate(t.bounds.start2)}.</small>
         <div class="fin-now-row"><button type="button" class="primary-button" data-now-move="${short}">Separar ${money(short)} da 1ª</button></div>
       </div>`);
   }
@@ -4934,7 +4955,7 @@ function financeShortDate(d) {
 function financeWeekdayDate(d) {
   return d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "") + " " + financeShortDate(d);
 }
-// As três colunas: 1ª entrada (5º dia útil), 2ª entrada (dia 20) e renda
+// As três colunas: 1ª entrada (5º dia útil), 2ª entrada (dia 20, ajustável) e renda
 // extra (sem data). Cada uma tem a sua sobra; nada passa de uma para outra.
 const FINANCE_POTS = [1, 2, 3];
 const FINANCE_POT_INCOME_FIELD = { 1: "income", 2: "income2", 3: "income3" };
@@ -4948,7 +4969,7 @@ function ensureSplitCards() {
     <div class="fin-period p${n}" data-period="${n}">
       <div class="fin-period-top"><span class="fin-label" data-f="title"></span><span class="fin-period-pill" data-f="pill"></span></div>
       <input type="text" class="fin-money-input" id="finIncome${n}Input" inputmode="decimal" placeholder="0,00" aria-label="Valor da ${financePotName(n).toLowerCase()}" />
-      ${n === 1 ? `<label class="fin-income-date">A receita entrou em <input type="date" id="finIncomeDateInput" /></label>` : ""}
+      ${n === 3 ? "" : `<label class="fin-income-date">A receita entrou em <input type="date" id="finIncomeDate${n === 1 ? "" : "2"}Input" /></label>`}
       <div class="fin-period-lines">
         <div><span data-f="fixedLabel"></span><span data-f="fixed"></span></div>
         <div class="fin-period-sub" data-f="fixedNote"></div>
@@ -4987,6 +5008,29 @@ function ensureSplitCards() {
     renderFinance();
     showToast(value ? `${m.label} começa em ${financeShortDate(financeMonthStart(m.key))}.` : `${m.label} volta a começar no 5º dia útil.`);
   });
+  // A 2ª entrada cai no dia 20; se caiu em outro dia, anota aqui (vazio = dia 20).
+  document.getElementById("finIncomeDate2Input")?.addEventListener("change", (event) => {
+    const m = financeActiveMonth();
+    if (!isMonthEditable(m)) { event.target.value = m.income2Date || ""; return; }
+    const value = event.target.value;
+    if (value && !financeIncome2DateValid(m.key, value)) {
+      showToast("A 2ª entrada precisa cair dentro do próprio mês.");
+      event.target.value = m.income2Date || "";
+      return;
+    }
+    if (value) {
+      const [y, mo] = m.key.split("-").map(Number);
+      if (new Date(y, mo - 1, Number(value.slice(8, 10))) <= financeMonthStart(m.key)) {
+        showToast("A 2ª entrada precisa cair depois da 1ª.");
+        event.target.value = m.income2Date || "";
+        return;
+      }
+    }
+    if (value) m.income2Date = value; else delete m.income2Date;
+    saveFinance();
+    renderFinance();
+    showToast(value ? `2ª entrada de ${m.label} em ${financeShortDate(financeSecondStart(m.key))}.` : `2ª entrada de ${m.label} volta para o dia 20.`);
+  });
   return wrap;
 }
 function renderFinanceSplit(m) {
@@ -5010,10 +5054,11 @@ function renderFinanceSplit(m) {
     const end = n === 1 ? b.end1 : b.end2;
     card.classList.toggle("now", t.active === n);
     f("title").textContent = extra ? "Renda extra" : `${n}ª entrada · ${financeWeekdayDate(start)}`;
-    if (n === 1) {
-      const dateInput = document.getElementById("finIncomeDateInput");
-      if (dateInput && document.activeElement !== dateInput) dateInput.value = m.incomeDate || toIsoDate(start);
-      dateInput?.classList.toggle("is-default", !m.incomeDate);
+    if (!extra) {
+      const field = n === 1 ? "incomeDate" : "income2Date";
+      const dateInput = document.getElementById(n === 1 ? "finIncomeDateInput" : "finIncomeDate2Input");
+      if (dateInput && document.activeElement !== dateInput) dateInput.value = m[field] || toIsoDate(start);
+      dateInput?.classList.toggle("is-default", !m[field]);
     }
     const pill = f("pill");
     const until = financeDayDiff(new Date(), start);

@@ -86,7 +86,7 @@ function dueDateFor(monthKey, dueDay) {
 // ---- Finanças · Duas entradas (só na conta da Raquel) ----
 // O mês financeiro vai do 5º dia útil até a véspera do 5º dia útil do mês
 // seguinte e se divide em dois períodos: a 1ª entrada (5º dia útil) paga o que
-// vence até o dia 19; a 2ª (dia 20) paga o resto, inclusive as contas dos
+// vence até a véspera da 2ª; a 2ª (dia 20, ou o dia anotado) paga o resto, inclusive as contas dos
 // primeiros dias do mês seguinte. A renda extra (income3, entrada 3) é um
 // terceiro bolso, sem data. A sobra de cada uma fica nela (não passa para outra).
 // Nas outras contas tudo segue pelo mês do calendário, com uma renda só.
@@ -140,13 +140,32 @@ function financeIncomeDateValid(monthKey, iso) {
   const date = new Date(yy, mm - 1, dd);
   return date >= new Date(y, m - 1, 1 - 15) && date <= new Date(y, m - 1, 25);
 }
-function financeCycleBounds(monthKey) {
+// Data da 2ª entrada: a anotada no mês (income2Date) ou, sem anotação, o dia 20.
+// Precisa cair no próprio mês, entre o dia 6 e o último dia.
+function financeIncome2DateValid(monthKey, iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return false;
   const [y, m] = monthKey.split("-").map(Number);
+  const [yy, mm, dd] = iso.split("-").map(Number);
+  return yy === y && mm === m && dd >= 6 && dd <= new Date(y, m, 0).getDate();
+}
+function financeSecondStart(monthKey) {
+  const [y, m] = monthKey.split("-").map(Number);
+  const month = typeof financeState !== "undefined" && financeState && Array.isArray(financeState.months)
+    ? financeState.months.find((x) => x.key === monthKey) : null;
+  if (month && financeIncome2DateValid(monthKey, month.income2Date)) {
+    const d = Number(month.income2Date.slice(8, 10));
+    // Não pode vir antes (ou no mesmo dia) da 1ª entrada do mês.
+    if (new Date(y, m - 1, d) > financeMonthStart(monthKey)) return new Date(y, m - 1, d);
+  }
+  return new Date(y, m - 1, 20);
+}
+function financeCycleBounds(monthKey) {
   const nextStart = financeMonthStart(nextMonthKeyOf(monthKey));
+  const start2 = financeSecondStart(monthKey);
   return {
     start1: financeMonthStart(monthKey),
-    end1: new Date(y, m - 1, 19),
-    start2: new Date(y, m - 1, 20),
+    end1: new Date(start2.getFullYear(), start2.getMonth(), start2.getDate() - 1),
+    start2,
     end2: new Date(nextStart.getFullYear(), nextStart.getMonth(), nextStart.getDate() - 1)
   };
 }
@@ -358,6 +377,8 @@ function normalizeFinance(raw) {
         ...(Number(m.income3) > 0 ? { income3: Number(m.income3) } : {}),
         // Dia em que a receita entrou (começo do mês financeiro); só gravado quando anotado.
         ...(financeIncomeDateValid(m.key, m.incomeDate) ? { incomeDate: String(m.incomeDate) } : {}),
+        // Dia em que a 2ª entrada caiu; só gravado quando anotado (sem ele, dia 20).
+        ...(financeIncome2DateValid(m.key, m.income2Date) ? { income2Date: String(m.income2Date) } : {}),
         // Aba Agora: valor separado da 1ª para a 2ª e "não guardar a sobra"
         // da 1ª/2ª. Também só gravados quando têm valor.
         ...(Number(m.move12) > 0 ? { move12: Math.round(Number(m.move12) * 100) / 100 } : {}),

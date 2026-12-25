@@ -22,7 +22,7 @@ function financeShortDate(d) {
 function financeWeekdayDate(d) {
   return d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "") + " " + financeShortDate(d);
 }
-// As três colunas: 1ª entrada (5º dia útil), 2ª entrada (dia 20) e renda
+// As três colunas: 1ª entrada (5º dia útil), 2ª entrada (dia 20, ajustável) e renda
 // extra (sem data). Cada uma tem a sua sobra; nada passa de uma para outra.
 const FINANCE_POTS = [1, 2, 3];
 const FINANCE_POT_INCOME_FIELD = { 1: "income", 2: "income2", 3: "income3" };
@@ -36,7 +36,7 @@ function ensureSplitCards() {
     <div class="fin-period p${n}" data-period="${n}">
       <div class="fin-period-top"><span class="fin-label" data-f="title"></span><span class="fin-period-pill" data-f="pill"></span></div>
       <input type="text" class="fin-money-input" id="finIncome${n}Input" inputmode="decimal" placeholder="0,00" aria-label="Valor da ${financePotName(n).toLowerCase()}" />
-      ${n === 1 ? `<label class="fin-income-date">A receita entrou em <input type="date" id="finIncomeDateInput" /></label>` : ""}
+      ${n === 3 ? "" : `<label class="fin-income-date">A receita entrou em <input type="date" id="finIncomeDate${n === 1 ? "" : "2"}Input" /></label>`}
       <div class="fin-period-lines">
         <div><span data-f="fixedLabel"></span><span data-f="fixed"></span></div>
         <div class="fin-period-sub" data-f="fixedNote"></div>
@@ -75,6 +75,29 @@ function ensureSplitCards() {
     renderFinance();
     showToast(value ? `${m.label} começa em ${financeShortDate(financeMonthStart(m.key))}.` : `${m.label} volta a começar no 5º dia útil.`);
   });
+  // A 2ª entrada cai no dia 20; se caiu em outro dia, anota aqui (vazio = dia 20).
+  document.getElementById("finIncomeDate2Input")?.addEventListener("change", (event) => {
+    const m = financeActiveMonth();
+    if (!isMonthEditable(m)) { event.target.value = m.income2Date || ""; return; }
+    const value = event.target.value;
+    if (value && !financeIncome2DateValid(m.key, value)) {
+      showToast("A 2ª entrada precisa cair dentro do próprio mês.");
+      event.target.value = m.income2Date || "";
+      return;
+    }
+    if (value) {
+      const [y, mo] = m.key.split("-").map(Number);
+      if (new Date(y, mo - 1, Number(value.slice(8, 10))) <= financeMonthStart(m.key)) {
+        showToast("A 2ª entrada precisa cair depois da 1ª.");
+        event.target.value = m.income2Date || "";
+        return;
+      }
+    }
+    if (value) m.income2Date = value; else delete m.income2Date;
+    saveFinance();
+    renderFinance();
+    showToast(value ? `2ª entrada de ${m.label} em ${financeShortDate(financeSecondStart(m.key))}.` : `2ª entrada de ${m.label} volta para o dia 20.`);
+  });
   return wrap;
 }
 function renderFinanceSplit(m) {
@@ -98,10 +121,11 @@ function renderFinanceSplit(m) {
     const end = n === 1 ? b.end1 : b.end2;
     card.classList.toggle("now", t.active === n);
     f("title").textContent = extra ? "Renda extra" : `${n}ª entrada · ${financeWeekdayDate(start)}`;
-    if (n === 1) {
-      const dateInput = document.getElementById("finIncomeDateInput");
-      if (dateInput && document.activeElement !== dateInput) dateInput.value = m.incomeDate || toIsoDate(start);
-      dateInput?.classList.toggle("is-default", !m.incomeDate);
+    if (!extra) {
+      const field = n === 1 ? "incomeDate" : "income2Date";
+      const dateInput = document.getElementById(n === 1 ? "finIncomeDateInput" : "finIncomeDate2Input");
+      if (dateInput && document.activeElement !== dateInput) dateInput.value = m[field] || toIsoDate(start);
+      dateInput?.classList.toggle("is-default", !m[field]);
     }
     const pill = f("pill");
     const until = financeDayDiff(new Date(), start);

@@ -1,6 +1,6 @@
 // ---- Finanças · Agora (dez/2026) ----
 // A aba que abre primeiro. Mostra só a entrada em que a pessoa está: a 1ª vale
-// do 5º dia útil até a véspera do dia 20; a 2ª, do dia 20 até a véspera da 1ª
+// do 5º dia útil até a véspera da 2ª (dia 20 ou o anotado); a 2ª, dali até a véspera da 1ª
 // do mês seguinte. Diz quanto ainda dá para gastar, as contas daquela entrada
 // para marcar como pagas, os gastos recentes e quando cai a próxima.
 //
@@ -199,7 +199,7 @@ function financeNowAlertsHtml(m, P) {
     if (short > 0) out.push(`
       <div class="fin-now-alert warn">
         <b>As contas da 2ª entrada passam ${money(short)} do que ela traz.</b>
-        <small>Separar esse valor da 1ª agora evita faltar depois do dia 20.</small>
+        <small>Separar esse valor da 1ª agora evita faltar depois de ${financeShortDate(t.bounds.start2)}.</small>
         <div class="fin-now-row"><button type="button" class="primary-button" data-now-move="${short}">Separar ${money(short)} da 1ª</button></div>
       </div>`);
   }
