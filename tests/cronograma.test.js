@@ -14,15 +14,19 @@ async function withApp(now, fn, opts = {}) {
 }
 const ids = (day) => Array.from(day.items, (x) => x.id);
 
-test("Cronograma: tudo cabe até a prova, sem repetir, com as metas padrão", async () => {
+test("Cronograma: aulas e simulados cabem até a prova, sem repetir, com as metas padrão", async () => {
   await withApp("2026-12-24T14:00", (app, s) => {
-    assert.equal(Array.from(s.PLAN_ITEMS.values()).filter((x) => x.type === "aula").length, 323);
+    assert.equal(Array.from(s.PLAN_ITEMS.values()).filter((x) => x.type === "aula").length, 348);
     const subjects = new Set(Array.from(s.EDITAL_SUBJECTS, (x) => x.id));
     s.PLAN_COURSES.forEach((c) => c.blocks.forEach((b) => b.subjects.forEach((id) => assert.ok(subjects.has(id), id))));
     const plan = s.planBuild();
     assert.equal(plan.days[0].date, "2026-12-28");
     assert.equal(plan.days.at(-1).date, "2027-04-17");
-    assert.deepEqual({ ...plan.missing }, { lessons: 0, sims: 0, seconds: 0, finals: 0 });
+    // Com 348 aulas e 3 h por dia, oito segundas voltas ficam de fora; um dia longo por semana resolve.
+    assert.deepEqual({ ...plan.missing }, { lessons: 0, sims: 0, seconds: 8, finals: 0 });
+    s.estState.settings.longDays = [6];
+    assert.deepEqual({ ...s.planBuild().missing }, { lessons: 0, sims: 0, seconds: 0, finals: 0 });
+    s.estState.settings.longDays = [];
     const all = Array.from(plan.days).flatMap(ids);
     assert.equal(new Set(all).size, all.length);
     plan.days.forEach((d) => assert.ok(d.errors + d.items.reduce((n, x) => n + x.minutes, 0) <= 180, d.date));
@@ -34,6 +38,11 @@ test("Cronograma: tudo cabe até a prova, sem repetir, com as metas padrão", as
       assert.ok(order.every((x, i) => !i || x > order[i - 1]), c.id);
       c.blocks.forEach((b) => b.lessons.forEach((l) => assert.ok(at.get(l.id) < at.get(`${c.id}:s${b.n}`))));
     });
+    // A segunda volta só vem depois do simulado do mesmo bloco, com 14 dias se for adiantada.
+    const dateOf = new Map(Array.from(plan.days).flatMap((d) => ids(d).map((id) => [id, d.date])));
+    const early = Array.from(plan.days).filter((d) => d.phase === "primeira").flatMap(ids).filter((id) => /:v\d+$/.test(id));
+    assert.ok(early.length > 0);
+    early.forEach((id) => assert.ok(new Date(dateOf.get(id)) - new Date(dateOf.get(id.replace(":v", ":s"))) >= 14 * 864e5, id));
     // Quatro matérias diferentes no primeiro dia.
     assert.equal(new Set(plan.days[0].items.filter((x) => x.type === "aula").map((x) => x.course.id)).size, 4);
     if (process.env.PLAN_DUMP) require("fs").writeFileSync(process.env.PLAN_DUMP, JSON.stringify(plan.days.map((d) => [d.date, d.phase, d.errors, d.items.map((x) => [x.course ? x.course.name : "", x.label, x.minutes])])) + "\n" + plan.firstEnd);

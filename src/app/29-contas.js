@@ -55,7 +55,7 @@ async function completeUnlock(user) {
   await fsReady;
   // (A limpeza única da conta que começou vazia foi feita em set/2026 e ficou
   // registrada na nuvem; o código e o e-mail da conta saíram do app.)
-  const isAdmin = ADMIN_EMAILS.has((user.email || "").toLowerCase());
+  const isAdmin = isOwnerEmail(user.email);
   document.body.dataset.role = isAdmin ? "admin" : "user";
   $("#authOverlay")?.classList.add("hidden");
   $("#userName").textContent = user.email || "Ritmo";
