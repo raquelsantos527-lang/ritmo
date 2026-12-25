@@ -91,7 +91,7 @@ function dueDateFor(monthKey, dueDay) {
 // terceiro bolso, sem data. A sobra de cada uma fica nela (não passa para outra).
 // Nas outras contas tudo segue pelo mês do calendário, com uma renda só.
 function financeSplitOn() {
-  return Boolean(authUser && ADMIN_EMAILS.has(String(authUser.email || "").toLowerCase()));
+  return Boolean(authUser && isOwnerEmail(authUser.email));
 }
 function easterSunday(year) {
   const a = year % 19, b = Math.floor(year / 100), c = year % 100;

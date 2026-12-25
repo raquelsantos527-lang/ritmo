@@ -94,7 +94,23 @@ let userPreferences = (() => {
 let fsDb = null;
 let fbAuth = null;
 let authUser = null;
-const ADMIN_EMAILS = new Set(["raquelsantos527@gmail.com"]);
+// Este arquivo é público no site: a conta dona do app é reconhecida pelo resumo
+// (hash) do e-mail, nunca pelo e-mail escrito. Só liga recursos de tela; quem
+// protege os dados são as regras do Firestore.
+const OWNER_EMAIL_HASHES = new Set(["c635a9e22f60bc4c"]);
+function emailHash(email) {
+  const text = String(email || "").trim().toLowerCase();
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (b >>> 0).toString(16).padStart(8, "0") + (a >>> 0).toString(16).padStart(8, "0");
+}
+const isOwnerEmail = (email) => OWNER_EMAIL_HASHES.has(emailHash(email));
 const AUTH_LOCAL_UID_KEY = "ritmo-active-user-v1";
 let unsubscribeFirestore = [];
 let isSyncingFromCloud = false;
@@ -1730,7 +1746,7 @@ function dueDateFor(monthKey, dueDay) {
 // terceiro bolso, sem data. A sobra de cada uma fica nela (não passa para outra).
 // Nas outras contas tudo segue pelo mês do calendário, com uma renda só.
 function financeSplitOn() {
-  return Boolean(authUser && ADMIN_EMAILS.has(String(authUser.email || "").toLowerCase()));
+  return Boolean(authUser && isOwnerEmail(authUser.email));
 }
 function easterSunday(year) {
   const a = year % 19, b = Math.floor(year / 100), c = year % 100;
@@ -10320,7 +10336,7 @@ async function completeUnlock(user) {
   await fsReady;
   // (A limpeza única da conta que começou vazia foi feita em set/2026 e ficou
   // registrada na nuvem; o código e o e-mail da conta saíram do app.)
-  const isAdmin = ADMIN_EMAILS.has((user.email || "").toLowerCase());
+  const isAdmin = isOwnerEmail(user.email);
   document.body.dataset.role = isAdmin ? "admin" : "user";
   $("#authOverlay")?.classList.add("hidden");
   $("#userName").textContent = user.email || "Ritmo";

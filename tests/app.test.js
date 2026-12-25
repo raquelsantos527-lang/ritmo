@@ -1231,3 +1231,17 @@ test("Finanças · Agora: abre na entrada de agora, guarda a sobra da 1ª e avis
     early.close();
   }
 });
+
+test("conta dona do app: reconhecida sem o e-mail aparecer no código público", async () => {
+  const code = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "public", "app.js"), "utf8");
+  assert.doesNotMatch(code, /[\w.+-]+@(gmail|hotmail|outlook|yahoo|icloud)\.\w+/i);
+  const app = await loadApp();
+  try {
+    await app.login("A", 400, "RaquelSantos527@gmail.com");
+    assert.equal(app.state.financeSplitOn(), true);
+    assert.equal(app.document.body.dataset.role, "admin");
+    await app.login("B", 400, "outra@teste.local");
+    assert.equal(app.state.financeSplitOn(), false);
+    assert.equal(app.document.body.dataset.role, "user");
+  } finally { app.close(); }
+});
