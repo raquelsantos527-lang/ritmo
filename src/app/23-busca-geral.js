@@ -60,6 +60,19 @@ function globalSearchResults(raw) {
       open: () => { currentView = "lists"; listsTab = i.list; render(); }
     };
   }));
+
+  const statusName = (s) => (READING_STATUSES.find((x) => x.id === s) || {}).name || "";
+  add("Leituras", readingState.books.flatMap((b) => {
+    const open = () => { currentView = "reading"; readingTab = b.status; render(); };
+    const found = [];
+    if (globalSearchMatches(query, [b.title, b.author, b.genre, b.review, b.note])) {
+      found.push({ title: "📚 " + b.title, sub: [b.author, statusName(b.status)].filter(Boolean).join(" · "), open });
+    }
+    b.quotes.filter((q) => globalSearchMatches(query, [q.text])).forEach((q) => {
+      found.push({ title: "❝ " + q.text.slice(0, 90) + (q.text.length > 90 ? "…" : ""), sub: [b.title, q.page ? "p. " + q.page : ""].filter(Boolean).join(" · "), open });
+    });
+    return found;
+  }));
   return groups;
 }
 

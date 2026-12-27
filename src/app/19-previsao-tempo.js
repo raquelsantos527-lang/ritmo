@@ -142,6 +142,7 @@ function render() {
     studiesSection.classList.toggle("hidden", currentView !== "studies");
   }
   $("#listsSection")?.classList.toggle("hidden", currentView !== "lists");
+  $("#readingSection")?.classList.toggle("hidden", currentView !== "reading");
   $("#vaultSection")?.classList.toggle("hidden", currentView !== "vault");
 
   // Saiu da tela de senhas: nada decifrado fica visível na tela.
@@ -152,7 +153,7 @@ function render() {
     weatherCard.classList.toggle("hidden", currentView !== "today");
   }
   renderYourDay();
-  const inModule = currentView === "finance" || currentView === "studies" || currentView === "lists" || currentView === "vault";
+  const inModule = currentView === "finance" || currentView === "studies" || currentView === "lists" || currentView === "reading" || currentView === "vault";
   const focusCard = $(".focus-card");
   const quickAdd = $(".quick-add");
   const taskArea = $(".task-area");
@@ -163,13 +164,18 @@ function render() {
   if (newTaskTrigger) newTaskTrigger.classList.toggle("hidden", inModule);
   document.body.classList.toggle("finance-body", currentView === "finance");
   document.body.classList.toggle("studies-body", currentView === "studies");
-  document.body.classList.toggle("lists-body", currentView === "lists");
+  document.body.classList.toggle("lists-body", currentView === "lists" || currentView === "reading");
   updateListsNavCount();
+  updateReadingNavCount();
   updateNavActive();
   renderWeeklyBanner();
   updateCloseDayButton();
   if (currentView === "lists") {
     renderLists();
+    return;
+  }
+  if (currentView === "reading") {
+    renderReading();
     return;
   }
   if (currentView === "vault") {

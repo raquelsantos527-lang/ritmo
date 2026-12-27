@@ -13,6 +13,7 @@ const BACKUP_SECTIONS = [
   { id: HEALTH_ROW_ID, label: "Saúde (arquivada)" },
   { id: STUDIES_ROW_ID, label: "Estudos antigos (arquivado)" },
   { id: LISTS_ROW_ID, label: "Listas" },
+  { id: READING_ROW_ID, label: "Leituras" },
   { id: BEAUTY_ROW_ID, label: "Beleza (arquivada)" },
   { id: STUDY_LIB_ROW_ID, label: "Jurisprudência e provas (arquivado)" },
   { id: BIB_ROW_ID, label: "Biblioteca de estudos (arquivada)" },
@@ -40,6 +41,7 @@ function backupSectionSummary(id, data) {
   if (id === WORKOUT_ROW_ID) return (Array.isArray(data.plans) ? data.plans.length : 0) + " treinos no cronograma, " + (Array.isArray(data.logs) ? data.logs.length : 0) + " registros";
   if (id === VAULT_ROW_ID) return (Array.isArray(data.items) ? data.items.length : 0) + " senhas cifradas";
   if (id === LISTS_ROW_ID) return (Array.isArray(data.items) ? data.items.length : 0) + " itens";
+  if (id === READING_ROW_ID) return (Array.isArray(data.books) ? data.books.length : 0) + " livros";
   if (id === BEAUTY_ROW_ID) return (Array.isArray(data.products) ? data.products.length : 0) + " produtos, " + (Array.isArray(data.perfumes) ? data.perfumes.length : 0) + " perfumes";
   return "salvo";
 }
@@ -185,6 +187,7 @@ async function restoreCloudBackup(manifest) {
       [STATE_ROW_ID]: applyRemoteState,
       [FINANCE_ROW_ID]: applyFinanceRemote,
       [LISTS_ROW_ID]: applyListsRemote,
+      [READING_ROW_ID]: applyReadingRemote,
       [EST_ROW_ID]: applyEstRemote,
       [VAULT_ROW_ID]: applyVaultRemote
     };
@@ -320,6 +323,8 @@ function listenToFirestore() {
   if (unFin) unsubscribeFirestore.push(unFin);
   const unLists = listenToLists();
   if (unLists) unsubscribeFirestore.push(unLists);
+  const unReading = listenToReading();
+  if (unReading) unsubscribeFirestore.push(unReading);
   const unEst = listenToEst();
   if (unEst) unsubscribeFirestore.push(unEst);
   const unVault = listenToVault();

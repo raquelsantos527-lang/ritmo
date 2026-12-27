@@ -78,7 +78,7 @@ async function completeUnlock(user) {
 // ter contas). Senhas já guarda por conta e não entra aqui.
 function sharedLocalSectionKeys() {
   return [STORAGE_KEY, BUCKETS_STORAGE_KEY, PREFERENCES_STORAGE_KEY, FINANCE_STORAGE_KEY,
-    BIB_STORAGE_KEY, EST_STORAGE_KEY, EST_FOCUS_KEY, LISTS_STORAGE_KEY, "ritmo-beauty-v1"];
+    BIB_STORAGE_KEY, EST_STORAGE_KEY, EST_FOCUS_KEY, LISTS_STORAGE_KEY, READING_STORAGE_KEY, "ritmo-beauty-v1"];
 }
 // Tira deste navegador os dados das seções (na memória e no localStorage) e
 // esquece a sincronização da conta `uid`: a "base" (última versão sincronizada),
@@ -93,6 +93,7 @@ function clearLocalSectionData(uid) {
 
   financeState = defaultFinanceState();
   listsState = listsEmpty();
+  readingState = readingEmpty();
   estState = estEmpty();
   estCloseFocus();
   if (!uid) return;
@@ -116,6 +117,7 @@ function prepareLocalStateForUser(uid) {
     userBuckets = sanitizeBuckets(structuredClone(DEFAULT_BUCKETS));
     financeState = defaultFinanceState();
     listsState = listsEmpty();
+    readingState = readingEmpty();
     estState = estEmpty();
     localStorage.removeItem(EST_STORAGE_KEY);
     localStorage.removeItem(EST_FOCUS_KEY);
@@ -126,6 +128,7 @@ function prepareLocalStateForUser(uid) {
     localStorage.removeItem(BUCKETS_STORAGE_KEY);
     localStorage.removeItem(FINANCE_STORAGE_KEY);
     localStorage.removeItem(LISTS_STORAGE_KEY);
+    localStorage.removeItem(READING_STORAGE_KEY);
     localStorage.setItem(userReadyKey, "true");
   }
   localStorage.setItem(AUTH_LOCAL_UID_KEY, uid);
@@ -163,6 +166,7 @@ function seedFirestoreFromLocal() {
     { id: STATE_ROW_ID, data: stateDocData() },
     { id: FINANCE_ROW_ID, data: financeState },
     { id: LISTS_ROW_ID, data: listsState },
+    { id: READING_ROW_ID, data: readingState },
     { id: EST_ROW_ID, data: estState }
   ];
   seeds.forEach((s) => {

@@ -116,6 +116,7 @@ function updateLabels() {
     finance: ["Finanças", "Finanças", "Controle seus gastos e acompanhe seus aportes."],
     studies: ["Estudos", "Estudos", "Biblioteca, blocos da semana, registros e revisões."],
     lists: ["Listas", "Listas", "Mercado, compras de consumo e coisas para resolver."],
+    reading: ["Leituras", "Leituras", "O que estou lendo, o que quero ler e o que já li."],
     vault: ["Senhas", "Senhas", "Cifradas no seu aparelho: só a senha mestra abre."]
   };
 

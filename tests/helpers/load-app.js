@@ -33,7 +33,10 @@ const EXPOSE = `
   estErrorStats, estStreak, estDayGoal, estAlerts, estWeekStats, estEditalStats, estSearch, estMigrate, estFocusStart, estFocusGet, estFocusSeconds, estSaveMaterial,
   estDueSubjects, estToggleSub, EDITAL_SUBJECTS, EDITAL_DISCIPLINES, EST_ROW_ID, BIB_ROW_ID, STATE_ROW_ID, FINANCE_ROW_ID,
   planBuild, planToggle, planDone, planStats, PLAN_ITEMS, PLAN_COURSES, addDaysIso, normalizeSearchText, routineBlocksFor, resolveTaskSlot, reorderTaskInList, reorderRoutineTask, planTaskTo,
-  placeInWeekPlan, suggestTaskSlot, openTaskModal, normalizeTask, today, toIsoDate, renderWeather
+  placeInWeekPlan, suggestTaskSlot, openTaskModal, normalizeTask, today, toIsoDate, renderWeather,
+  get readingState() { return readingState; }, get readingTab() { return readingTab; }, normalizeReading, readingAdd, readingStart, readingSetPage,
+  readingFinish, readingStop, readingRemove, readingAddQuote, readingSetGoal, readingPagesBetween, readingStreak, readingEstimate, readingYearStats,
+  renderReading, applyReadingRemote, globalSearchResults, READING_ROW_ID
 `;
 
 function fakeFirebase(cloud) {

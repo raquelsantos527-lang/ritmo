@@ -4,6 +4,7 @@ initRoutineToday();
 initTaskSlotPicker();
 initStudiesScreen();
 initListsEvents();
+initReadingEvents();
 initDebts();
 initPayees();
 initRepeatModal();
