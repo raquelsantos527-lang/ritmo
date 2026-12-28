@@ -1207,7 +1207,7 @@ test("Finanças (duas entradas): começa em janeiro/2027 e os meses anteriores s
   const cloud = new Map();
   const path = "users/R/ritmo_state/2";
   const old = (key, extra = {}) => ({ key, label: "", income: 100, income2: 0, fixed: [{ id: "f" + key, name: "Conta", value: 10, paid: false, dueDay: 0, seriesId: "", entrada: 0 }], variable: [], goals: [], checklist: [], description: "", ...extra });
-  cloud.set(path, { data: { months: [old("2026-11"), old("2026-12"), old("2027-01", { income: 3690, income2: 1800 })] } });
+  cloud.set(path, { data: { months: [old("2026-11"), old("2026-12"), old("2027-01", { income: 3690, incomeDate: "2027-01-20", income2: 1800, variable: [{ id: "cel", name: "Celular", value: 95, paid: false, category: "", seriesId: "", entrada: 2 }] })] } });
   let app = await loadApp({ now: "2026-12-28T10:00", cloud });
   try {
     await app.login("R", 400, "raquelsantos527@gmail.com");
@@ -1215,17 +1215,41 @@ test("Finanças (duas entradas): começa em janeiro/2027 e os meses anteriores s
     app.document.querySelector('.nav-item[data-view="finance"]').click();
     await wait(300);
     assert.equal(s.financeMonthKeyNow(), "2027-01");
-    assert.deepEqual(Array.from(s.financeState.months, (m) => m.key), ["2027-01"], "novembro e dezembro saíram");
+    assert.deepEqual(Array.from(s.financeState.months, (m) => m.key).sort(), ["2027-01", "2027-02"], "novembro e dezembro saíram");
+    // Janeiro: só o adiantamento (3.690 em 20/01), sem 2ª entrada. Os 1.800 são o
+    // pagamento de janeiro e caem no 5º dia útil de fevereiro (05/02).
+    const jan = s.financeState.months.find((m) => m.key === "2027-01");
+    const feb = s.financeState.months.find((m) => m.key === "2027-02");
+    assert.equal(jan.income2, 0);
+    assert.equal(feb.income, 1800);
+    assert.equal(jan.variable[0].entrada, 1, "o que estava na 2ª de janeiro passa para a 1ª");
+    const bj = s.financeCycleBounds("2027-01");
+    assert.equal(s.toIsoDate(bj.start1), "2027-01-20");
+    assert.equal(s.toIsoDate(bj.end1), "2027-02-04", "a 1ª de janeiro vai até a véspera do pagamento");
+    assert.equal(s.toIsoDate(s.financeCycleBounds("2027-02").start1), "2027-02-05");
+    assert.equal(s.toIsoDate(s.financeCycleBounds("2027-02").start2), "2027-02-20");
+    assert.ok(!s.buildFinancePushReminders(new Date()).some((r) => r.taskId === "fin-income-2027-01-2"), "sem aviso da 2ª em janeiro");
+    s.financeTab = "plan";
+    s.renderFinance();
+    const split = app.document.querySelector("#finSplit").textContent;
+    assert.match(split, /2ª entrada · não tem neste mês/);
+    assert.match(split, /1ª entrada · qua 20\/01/);
+    assert.match(split, /Caiu em/);
+    s.financeTab = "now";
+    s.renderFinance();
+    // Roda uma vez só.
+    s.ensureCurrentMonth();
+    assert.equal(feb.income, 1800);
     assert.equal(s.financeState.startKey, "2027-01");
     const now = app.document.querySelector("#finNow");
     const main = now.querySelector('[data-now="main"]').textContent;
     assert.match(main, /Janeiro de 2027 · 01\/01 a 04\/02/, "o primeiro mês começa no dia 1");
     assert.match(main, /começa em 01\/01/);
-    assert.match(main, /Ainda pode gastar\s*R\$\s*5\.480,00/);
+    assert.match(main, /Ainda pode gastar\s*R\$\s*3\.585,00/);
     // Gasto de hoje (28/12) vai para janeiro.
     assert.equal(s.financeMonthKeyOfIso("2026-12-28"), "2027-01");
     await wait(300);
-    assert.deepEqual(cloud.get(path).data.months.map((m) => m.key), ["2027-01"], "a nuvem também fica só com janeiro");
+    assert.deepEqual(cloud.get(path).data.months.map((m) => m.key).sort(), ["2027-01", "2027-02"], "a nuvem também perde novembro e dezembro");
     assert.equal(cloud.get(path).data.startKey, "2027-01");
     // Um aparelho antigo que mande dezembro de volta não o recria.
     s.applyFinanceRemote({ months: [old("2026-12"), old("2027-01")] }, { merged: true });

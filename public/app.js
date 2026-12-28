@@ -2386,7 +2386,14 @@ function financeSecondStart(monthKey) {
   const month = typeof financeState !== "undefined" && financeState && Array.isArray(financeState.months)
     ? financeState.months.find((x) => x.key === monthKey) : null;
   if (month && financeSecondDateFits(monthKey, month.income2Date)) return financeIso2Date(month.income2Date);
-  return new Date(y, m - 1, 20);
+  // Sem data anotada é o dia 20. Se a 1ª entrou no dia 20 ou depois (janeiro/2027:
+  // só o adiantamento, sem pagamento), o mês não tem 2ª: ela começa junto com o
+  // mês seguinte e o período dela fica vazio.
+  const day20 = new Date(y, m - 1, 20);
+  return day20 > financeMonthStart(monthKey) ? day20 : financeMonthStart(nextMonthKeyOf(monthKey));
+}
+function financeHasSecond(monthKey) {
+  return financeSecondStart(monthKey) < financeMonthStart(nextMonthKeyOf(monthKey));
 }
 function financeCycleBounds(monthKey) {
   const nextStart = financeMonthStart(nextMonthKeyOf(monthKey));
@@ -2424,6 +2431,27 @@ function applyFinanceSplitStart() {
   financeState.startKey = FINANCE_SPLIT_START.key;
   financeState.months = financeState.months.filter((m) => m.key >= FINANCE_SPLIT_START.key);
   financeActiveMonthIndex = 0;
+  return true;
+}
+// Janeiro/2027 (combinado em 28/12/2026): em janeiro só entra o adiantamento
+// (R$ 3.690 em 20/01, anotado como 1ª). Os R$ 1.800 da 2ª são o pagamento de
+// janeiro, que cai no 5º dia útil de fevereiro: viram a 1ª de fevereiro, e o que
+// estava na 2ª de janeiro passa para a 1ª. Só roda com os valores exatos (uma vez).
+function applyFinanceJanuary2027() {
+  if (!financeSplitOn() || new Date() < FINANCE_SPLIT_START.from) return false;
+  const jan = financeState.months.find((m) => m.key === "2027-01");
+  if (!jan || Number(jan.income2) !== 1800 || jan.incomeDate !== "2027-01-20") return false;
+  jan.income2 = 0;
+  delete jan.income2Date;
+  [...jan.fixed, ...jan.variable].forEach((e) => { if (e.entrada === 2) e.entrada = 1; });
+  let feb = financeState.months.find((m) => m.key === "2027-02");
+  if (!feb) {
+    feb = { key: "2027-02", label: monthLabelFor("2027-02"), income: 0, income2: 0, fixed: [], variable: [], goals: [], checklist: [], description: "" };
+    financeState.months.push(feb);
+    materializeRecurring(feb);
+    if (typeof materializePayees === "function") materializePayees(feb);
+  }
+  if (!(Number(feb.income) > 0)) feb.income = 1800;
   return true;
 }
 function financeAtLeastStart(key) {
@@ -2561,7 +2589,7 @@ function buildFinancePushReminders(now) {
     const at9 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9, 0);
     const day = (d) => String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
     const t = financeSplitTotals(month, now);
-    items.push({
+    if (financeHasSecond(month.key)) items.push({
       taskId: `fin-income-${month.key}-2`,
       title: "💰 Caiu a 2ª entrada",
       body: `Contas até ${day(t.bounds.end2)}: ${formatMoney(t.p2.fixed + t.p2.debts)}`,
@@ -2784,8 +2812,9 @@ document.addEventListener("visibilitychange", () => {
 
 function ensureCurrentMonth() {
   const moved = applyFinanceSplitStart();
+  const janFixed = applyFinanceJanuary2027();
   const key = financeMonthKeyNow();
-  if (moved && financeState.months.some((m) => m.key === key)) {
+  if ((moved || janFixed) && financeState.months.some((m) => m.key === key)) {
     financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === key);
     saveFinance();
     return;
@@ -5482,7 +5511,7 @@ function ensureSplitCards() {
     <div class="fin-period p${n}" data-period="${n}">
       <div class="fin-period-top"><span class="fin-label" data-f="title"></span><span class="fin-period-pill" data-f="pill"></span></div>
       <input type="text" class="fin-money-input" id="finIncome${n}Input" inputmode="decimal" placeholder="0,00" aria-label="Valor da ${financePotName(n).toLowerCase()}" />
-      ${n === 3 ? "" : `<label class="fin-income-date">A receita entrou em <input type="date" id="finIncomeDate${n === 1 ? "" : "2"}Input" /></label>`}
+      ${n === 3 ? "" : `<label class="fin-income-date" title="A data muda a cada mês: anote o dia em que caiu">Caiu em <input type="date" id="finIncomeDate${n === 1 ? "" : "2"}Input" /></label>`}
       <div class="fin-period-lines">
         <div><span data-f="fixedLabel"></span><span data-f="fixed"></span></div>
         <div class="fin-period-sub" data-f="fixedNote"></div>
@@ -5559,11 +5588,17 @@ function renderFinanceSplit(m) {
     const start = n === 1 ? b.start1 : b.start2;
     const end = n === 1 ? b.end1 : b.end2;
     card.classList.toggle("now", t.active === n);
-    f("title").textContent = extra ? "Renda extra" : `${n}ª entrada · ${financeWeekdayDate(start)}`;
+    const noSecond = n === 2 && !financeHasSecond(m.key);
+    f("title").textContent = extra ? "Renda extra" : noSecond ? "2ª entrada · não tem neste mês" : `${n}ª entrada · ${financeWeekdayDate(start)}`;
     if (!extra) {
       const field = n === 1 ? "incomeDate" : "income2Date";
       const dateInput = document.getElementById(n === 1 ? "finIncomeDateInput" : "finIncomeDate2Input");
-      if (dateInput && document.activeElement !== dateInput) dateInput.value = m[field] || toIsoDate(start);
+      if (dateInput && document.activeElement !== dateInput) dateInput.value = m[field] || (noSecond ? "" : toIsoDate(start));
+      if (dateInput && n === 1) {
+        const [yy, mm] = m.key.split("-").map(Number);
+        dateInput.min = toIsoDate(new Date(yy, mm - 1, 1 - 15));
+        dateInput.max = toIsoDate(new Date(yy, mm - 1, 25));
+      }
       dateInput?.classList.toggle("is-default", !m[field]);
       if (dateInput && n === 2) {
         const next = financeMonthStart(nextMonthKeyOf(m.key));
@@ -5573,7 +5608,7 @@ function renderFinanceSplit(m) {
     }
     const pill = f("pill");
     const until = financeDayDiff(new Date(), start);
-    pill.textContent = extra ? "" : t.active === n ? "Agora" : t.active === 2 && n === 1 ? "Encerrado" : t.active === 1 && n === 2 ? (until === 1 ? "amanhã" : `em ${until} dias`) : "";
+    pill.textContent = extra || noSecond ? "" : t.active === n ? "Agora" : t.active === 2 && n === 1 ? "Encerrado" : t.active === 1 && n === 2 ? (until === 1 ? "amanhã" : `em ${until} dias`) : "";
     pill.className = "fin-period-pill" + (t.active === n ? " now" : pill.textContent ? " other" : "");
     const input = document.getElementById(`finIncome${n}Input`);
     input.disabled = !editable;
@@ -5706,7 +5741,7 @@ function renderFinanceQuinzenas() {
       ...m.variable.filter((e) => entryEntrada(e, m.key, "variable") === n).map((e) => [e, "variable"])
     ];
     const total = rows.reduce((acc, [e]) => acc + (Number(e.value) || 0), 0);
-    grid.querySelector(`[data-q-total="${n}"]`).textContent = (n === 3 ? "sem data" : `entrada de ${financeShortDate(n === 1 ? b.start1 : b.start2)}`) + ` · ${formatMoney(total)} em gastos`;
+    grid.querySelector(`[data-q-total="${n}"]`).textContent = (n === 3 ? "sem data" : n === 2 && !financeHasSecond(m.key) ? "não tem neste mês" : `entrada de ${financeShortDate(n === 1 ? b.start1 : b.start2)}`) + ` · ${formatMoney(total)} em gastos`;
     grid.querySelectorAll(`[data-q-add^="${n}|"]`).forEach((btn) => btn.classList.toggle("hidden", !editable));
     const tbody = document.getElementById(`quinzenaRows${n}`);
     tbody.innerHTML = "";

@@ -166,7 +166,14 @@ function financeSecondStart(monthKey) {
   const month = typeof financeState !== "undefined" && financeState && Array.isArray(financeState.months)
     ? financeState.months.find((x) => x.key === monthKey) : null;
   if (month && financeSecondDateFits(monthKey, month.income2Date)) return financeIso2Date(month.income2Date);
-  return new Date(y, m - 1, 20);
+  // Sem data anotada é o dia 20. Se a 1ª entrou no dia 20 ou depois (janeiro/2027:
+  // só o adiantamento, sem pagamento), o mês não tem 2ª: ela começa junto com o
+  // mês seguinte e o período dela fica vazio.
+  const day20 = new Date(y, m - 1, 20);
+  return day20 > financeMonthStart(monthKey) ? day20 : financeMonthStart(nextMonthKeyOf(monthKey));
+}
+function financeHasSecond(monthKey) {
+  return financeSecondStart(monthKey) < financeMonthStart(nextMonthKeyOf(monthKey));
 }
 function financeCycleBounds(monthKey) {
   const nextStart = financeMonthStart(nextMonthKeyOf(monthKey));
@@ -204,6 +211,27 @@ function applyFinanceSplitStart() {
   financeState.startKey = FINANCE_SPLIT_START.key;
   financeState.months = financeState.months.filter((m) => m.key >= FINANCE_SPLIT_START.key);
   financeActiveMonthIndex = 0;
+  return true;
+}
+// Janeiro/2027 (combinado em 28/12/2026): em janeiro só entra o adiantamento
+// (R$ 3.690 em 20/01, anotado como 1ª). Os R$ 1.800 da 2ª são o pagamento de
+// janeiro, que cai no 5º dia útil de fevereiro: viram a 1ª de fevereiro, e o que
+// estava na 2ª de janeiro passa para a 1ª. Só roda com os valores exatos (uma vez).
+function applyFinanceJanuary2027() {
+  if (!financeSplitOn() || new Date() < FINANCE_SPLIT_START.from) return false;
+  const jan = financeState.months.find((m) => m.key === "2027-01");
+  if (!jan || Number(jan.income2) !== 1800 || jan.incomeDate !== "2027-01-20") return false;
+  jan.income2 = 0;
+  delete jan.income2Date;
+  [...jan.fixed, ...jan.variable].forEach((e) => { if (e.entrada === 2) e.entrada = 1; });
+  let feb = financeState.months.find((m) => m.key === "2027-02");
+  if (!feb) {
+    feb = { key: "2027-02", label: monthLabelFor("2027-02"), income: 0, income2: 0, fixed: [], variable: [], goals: [], checklist: [], description: "" };
+    financeState.months.push(feb);
+    materializeRecurring(feb);
+    if (typeof materializePayees === "function") materializePayees(feb);
+  }
+  if (!(Number(feb.income) > 0)) feb.income = 1800;
   return true;
 }
 function financeAtLeastStart(key) {
@@ -341,7 +369,7 @@ function buildFinancePushReminders(now) {
     const at9 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9, 0);
     const day = (d) => String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0");
     const t = financeSplitTotals(month, now);
-    items.push({
+    if (financeHasSecond(month.key)) items.push({
       taskId: `fin-income-${month.key}-2`,
       title: "💰 Caiu a 2ª entrada",
       body: `Contas até ${day(t.bounds.end2)}: ${formatMoney(t.p2.fixed + t.p2.debts)}`,
@@ -564,8 +592,9 @@ document.addEventListener("visibilitychange", () => {
 
 function ensureCurrentMonth() {
   const moved = applyFinanceSplitStart();
+  const janFixed = applyFinanceJanuary2027();
   const key = financeMonthKeyNow();
-  if (moved && financeState.months.some((m) => m.key === key)) {
+  if ((moved || janFixed) && financeState.months.some((m) => m.key === key)) {
     financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === key);
     saveFinance();
     return;
