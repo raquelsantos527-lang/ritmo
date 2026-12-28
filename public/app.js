@@ -2687,8 +2687,84 @@ function normalizeFinance(raw) {
     debts: normalizeDebts(raw.debts),
     recurring: normalizeRecurring(raw.recurring),
     payees: normalizePayees(raw.payees),
+    // Desafios de depósitos (aba Guardar). Só gravado quando existe algum.
+    ...(Array.isArray(raw.challenges) && raw.challenges.length ? { challenges: normalizeChallenges(raw.challenges) } : {}),
     // Só gravado quando a pessoa excluiu o mês atual (ver financeStartKey).
     ...(startKey ? { startKey } : {})
+  };
+}
+// ---- Desafios de depósitos (dados) ----
+// Ficam em financeState.challenges (documento de Finanças, doc 2), então
+// sincronizam, entram no backup e o conector do Claude lê. As faixas estão nos
+// dados (não no código) para dar para criar outros desafios com outras metas.
+//   { id, nome, meta, faixas: [{ valor, quantidade }], depositos: [{ id, valor, data }] }
+// Cada quadradinho tem um id "valor-n": "10-3" é o 3º quadradinho de R$ 10.
+// Atenção: esta função roda quando o app carrega (normalizeFinance), então não
+// pode usar const/let declarados mais abaixo no app.js.
+function defaultDepositChallenge() {
+  return {
+    id: "deposito5000",
+    nome: "Desafio dos depósitos",
+    meta: 5000,
+    faixas: [
+      { valor: 10, quantidade: 10 }, { valor: 20, quantidade: 10 }, { valor: 30, quantidade: 10 },
+      { valor: 40, quantidade: 10 }, { valor: 50, quantidade: 10 }, { valor: 100, quantidade: 10 },
+      { valor: 150, quantidade: 10 }, { valor: 200, quantidade: 5 }
+    ],
+    depositos: []
+  };
+}
+function normalizeChallenges(raw) {
+  const seen = new Set();
+  return (Array.isArray(raw) ? raw : []).map((c) => {
+    if (!c || typeof c !== "object") return null;
+    const id = String(c.id || "").trim();
+    if (!id || seen.has(id)) return null;
+    seen.add(id);
+    // Faixas: valor e quantidade positivos; a mesma faixa repetida vira uma só.
+    const byValue = new Map();
+    (Array.isArray(c.faixas) ? c.faixas : []).forEach((f) => {
+      const valor = Math.round((Number(f && f.valor) || 0) * 100) / 100;
+      const qtd = Math.floor(Number(f && f.quantidade) || 0);
+      if (valor > 0 && qtd > 0) byValue.set(valor, Math.min(500, (byValue.get(valor) || 0) + qtd));
+    });
+    const faixas = [...byValue.entries()].sort((a, b) => a[0] - b[0]).map(([valor, quantidade]) => ({ valor, quantidade }));
+    // Depósitos: só os de quadradinhos que existem, um por quadradinho.
+    const squares = new Map();
+    faixas.forEach((f) => { for (let n = 1; n <= f.quantidade; n++) squares.set(`${f.valor}-${n}`, f.valor); });
+    const marked = new Set();
+    const depositos = (Array.isArray(c.depositos) ? c.depositos : []).map((d) => {
+      const did = String(d && d.id || "");
+      if (!squares.has(did) || marked.has(did)) return null;
+      marked.add(did);
+      const data = /^\d{4}-\d{2}-\d{2}$/.test(String(d.data || "")) ? String(d.data) : "";
+      return { id: did, valor: squares.get(did), data };
+    }).filter(Boolean);
+    const total = faixas.reduce((n, f) => n + f.valor * f.quantidade, 0);
+    return {
+      id,
+      nome: String(c.nome || "Desafio dos depósitos").slice(0, 80),
+      meta: Number(c.meta) > 0 ? Math.round(Number(c.meta) * 100) / 100 : total,
+      faixas,
+      depositos
+    };
+  }).filter(Boolean);
+}
+// Números do desafio: guardado, falta, feitos e faixas com quadradinhos livres.
+function challengeStats(c) {
+  const guardado = c.depositos.reduce((n, d) => n + d.valor, 0);
+  const totalDepositos = c.faixas.reduce((n, f) => n + f.quantidade, 0);
+  const livres = c.faixas.map((f) => ({
+    valor: f.valor,
+    livres: f.quantidade - c.depositos.filter((d) => d.valor === f.valor).length
+  })).filter((f) => f.livres > 0);
+  return {
+    guardado: Math.round(guardado * 100) / 100,
+    falta: Math.max(0, Math.round((c.meta - guardado) * 100) / 100),
+    feitos: c.depositos.length,
+    totalDepositos,
+    pct: c.meta > 0 ? Math.min(100, Math.round((guardado / c.meta) * 100)) : 0,
+    livres
   };
 }
 function defaultFinanceState() {
@@ -2783,6 +2859,7 @@ function applyFinanceRemote(data, { previousBase = null, merged = false } = {}) 
       debts: incoming.debts,
       recurring: incoming.recurring,
       payees: incoming.payees,
+      challenges: incoming.challenges,
       // "Começar em" só anda para frente: vale o mais adiante dos dois lados.
       startKey: [incoming.startKey, financeState.startKey].filter(Boolean).sort().pop() || "",
       // Junta os alertas já disparados nos dois lados, para nenhum repetir.
@@ -3068,6 +3145,7 @@ function renderFinance() {
   renderBudgets();
   renderDebts();
   renderInvestments();
+  renderFinanceChallenges();
   renderArchive();
 }
 
@@ -4747,6 +4825,151 @@ function initPayees() {
     appCloseDialog();
     renderFinance();
   });
+}
+// ---- Finanças · Desafio dos depósitos (tela) ----
+// Fica na aba Guardar. Os dados e as contas (normalizeChallenges,
+// challengeStats, defaultDepositChallenge) estão em 07-financas-dados.js.
+//
+// Como funciona:
+//  - cada faixa (R$ 10, R$ 20…) vira uma fileira de quadradinhos;
+//  - tocar num quadradinho livre registra o depósito com a data de hoje;
+//  - tocar num já marcado pergunta antes de desmarcar;
+//  - no topo: guardado, quanto falta, depósitos feitos e a barra;
+//  - embaixo: histórico, do mais recente para o mais antigo.
+
+function financeChallenges() {
+  return Array.isArray(financeState.challenges) ? financeState.challenges : [];
+}
+function findChallenge(id) {
+  return financeChallenges().find((c) => c.id === id) || null;
+}
+function challengeDateLabel(iso) {
+  if (!iso) return "sem data";
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+}
+function challengeMoney(v) {
+  // Valores redondos sem centavos ("R$ 10"), o resto como o app mostra.
+  return Number.isInteger(v) ? "R$ " + v.toLocaleString("pt-BR") : formatMoney(v);
+}
+
+// ---- Desenho ----
+function renderFinanceChallenges() {
+  const box = document.getElementById("finChallenges");
+  if (!box) return;
+  if (!box.dataset.ready) {
+    box.dataset.ready = "1";
+    box.addEventListener("click", onFinanceChallengeClick);
+  }
+  const list = financeChallenges();
+  if (!list.length) {
+    const sample = defaultDepositChallenge();
+    const count = sample.faixas.reduce((n, f) => n + f.quantidade, 0);
+    box.innerHTML = `
+      <div class="sheet-head"><h3>Desafio dos depósitos</h3></div>
+      <div class="challenge-empty">
+        <p>Junte ${escapeHtml(challengeMoney(sample.meta))} com ${count} depósitos livres, sem prazo. Cada quadradinho marcado é um depósito feito.</p>
+        <button type="button" class="primary-button" data-challenge-start>Começar o desafio</button>
+      </div>`;
+    return;
+  }
+  box.innerHTML = list.map(challengeHtml).join("");
+}
+function challengeHtml(c) {
+  const s = challengeStats(c);
+  const id = escapeHtml(c.id);
+  const marked = new Map(c.depositos.map((d) => [d.id, d]));
+  const rows = c.faixas.map((f) => {
+    const done = c.depositos.filter((d) => d.valor === f.valor).length;
+    const squares = Array.from({ length: f.quantidade }, (_, i) => {
+      const sq = `${f.valor}-${i + 1}`;
+      const dep = marked.get(sq);
+      const label = `${challengeMoney(f.valor)}, depósito ${i + 1} de ${f.quantidade}` + (dep ? `, feito em ${challengeDateLabel(dep.data)}` : "");
+      return `<button type="button" class="challenge-square${dep ? " done" : ""}" data-challenge="${id}" data-square="${escapeHtml(sq)}" aria-pressed="${Boolean(dep)}" aria-label="${escapeHtml(label)}">${dep ? "✓" : escapeHtml(String(f.valor))}</button>`;
+    }).join("");
+    return `
+      <div class="challenge-band">
+        <div class="challenge-band-head"><b>${escapeHtml(challengeMoney(f.valor))}</b><small>${done} de ${f.quantidade}</small></div>
+        <div class="challenge-squares">${squares}</div>
+      </div>`;
+  }).join("");
+  // Histórico: mais recente primeiro (mesma data: o marcado por último primeiro).
+  const history = c.depositos.map((d, i) => ({ d, i }))
+    .sort((a, b) => (b.d.data || "").localeCompare(a.d.data || "") || b.i - a.i)
+    .map(({ d }) => d);
+  const histItem = (d) => `<li><span>${escapeHtml(challengeDateLabel(d.data))}</span><b>${escapeHtml(challengeMoney(d.valor))}</b></li>`;
+  return `
+    <section class="challenge" data-challenge-id="${id}">
+      <div class="sheet-head"><h3>${escapeHtml(c.nome)}</h3><small>meta ${escapeHtml(challengeMoney(c.meta))}</small></div>
+      <div class="challenge-top">
+        <div class="challenge-stats">
+          <div><span>Guardado</span><strong>${escapeHtml(formatMoney(s.guardado))}</strong></div>
+          <div><span>Falta</span><strong>${escapeHtml(formatMoney(s.falta))}</strong></div>
+          <div><span>Depósitos</span><strong>${s.feitos} de ${s.totalDepositos}</strong></div>
+        </div>
+        <div class="challenge-bar" role="progressbar" aria-valuenow="${s.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Quanto do desafio já foi guardado"><span style="width:${s.pct}%"></span></div>
+        <small class="challenge-pct">${s.falta > 0 ? `${s.pct}% da meta` : "Meta alcançada! 🎉"}</small>
+      </div>
+      <div class="challenge-bands">${rows}</div>
+      <div class="challenge-history">
+        <h4>Histórico</h4>
+        ${history.length ? `<ul>${history.slice(0, 10).map(histItem).join("")}</ul>
+          ${history.length > 10 ? `<details><summary>Ver os outros ${history.length - 10}</summary><ul>${history.slice(10).map(histItem).join("")}</ul></details>` : ""}`
+          : `<p class="budget-hint">Nenhum depósito marcado ainda. Toque num quadradinho quando fizer um depósito.</p>`}
+      </div>
+    </section>`;
+}
+
+// ---- Ações ----
+// Marca o quadradinho (registra a data de hoje) ou, se já estava marcado,
+// desmarca. Devolve o que aconteceu, para a tela e para os testes.
+function toggleChallengeSquare(challengeId, squareId, { confirmUnmark = true } = {}) {
+  const c = findChallenge(challengeId);
+  if (!c) return null;
+  const [valorText] = squareId.split("-");
+  const faixa = c.faixas.find((f) => String(f.valor) === valorText);
+  if (!faixa) return null;
+  const existing = c.depositos.find((d) => d.id === squareId);
+  if (existing) {
+    const ask = `Desmarcar o depósito de ${challengeMoney(existing.valor)} feito em ${challengeDateLabel(existing.data)}?`;
+    if (confirmUnmark && !confirm(ask)) return "kept";
+    c.depositos = c.depositos.filter((d) => d !== existing);
+    saveFinance();
+    return "unmarked";
+  }
+  c.depositos.push({ id: squareId, valor: faixa.valor, data: today() });
+  saveFinance();
+  return "marked";
+}
+function startDepositChallenge() {
+  if (findChallenge("deposito5000")) return findChallenge("deposito5000");
+  const c = normalizeChallenges([defaultDepositChallenge()])[0];
+  financeState.challenges = [...financeChallenges(), c];
+  saveFinance();
+  return c;
+}
+function onFinanceChallengeClick(event) {
+  const b = event.target.closest("button");
+  if (!b) return;
+  if (b.dataset.challengeStart !== undefined) {
+    startDepositChallenge();
+    renderFinanceChallenges();
+    showToast("Desafio criado. Toque num quadradinho a cada depósito.");
+    return;
+  }
+  if (b.dataset.square) {
+    const result = toggleChallengeSquare(b.dataset.challenge, b.dataset.square);
+    if (result === "kept" || !result) return;
+    renderFinanceChallenges();
+    const c = findChallenge(b.dataset.challenge);
+    const s = challengeStats(c);
+    showToast(result === "marked"
+      ? `${challengeMoney(Number(b.dataset.square.split("-")[0]))} guardado. Faltam ${formatMoney(s.falta)}.`
+      : "Depósito desmarcado.");
+    // Mantém o foco no mesmo quadradinho depois de redesenhar (teclado/leitor de tela).
+    Array.from(document.querySelectorAll("#finChallenges [data-square]"))
+      .find((x) => x.dataset.challenge === b.dataset.challenge && x.dataset.square === b.dataset.square)?.focus();
+  }
 }
 // ---- Finanças · Investimentos & Metas ----
 // Investimentos (reserva de emergência, desafio e os criados) ficam fora dos

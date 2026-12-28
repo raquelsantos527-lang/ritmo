@@ -276,23 +276,46 @@ function dataDaEntradaValida(k, iso) {
 }
 
 function criarFinancas(fin) {
-  const meses = lista(fin.months).filter((m) => m && /^\d{4}-\d{2}$/.test(String(m.key)));
+  const meses = lista(fin.months).filter((m) => m && /^\d{4}-\d{2}$/.test(String(m.key)) && !(fin.startKey && String(m.key) < String(fin.startKey)));
   const mesDe = (k) => meses.find((m) => m.key === k) || null;
   function inicioDoMes(k) {
     const m = mesDe(k);
     if (m && dataDaEntradaValida(k, m.incomeDate)) return dataDe(m.incomeDate);
     return quintoDiaUtil(k);
   }
-  function limites(k) {
+  // Igual a financeSecondStart do app: a 2ª anotada (income2Date), se cair
+  // depois da 1ª e antes da 1ª do mês seguinte; sem anotação, o dia 20; e, se a
+  // 1ª entrou no dia 20 ou depois, o mês não tem 2ª (ela começa com o seguinte).
+  function inicioDaSegunda(k) {
     const [y, m] = k.split("-").map(Number);
+    const mes = mesDe(k);
+    const inicio = inicioDoMes(k);
     const prox = inicioDoMes(proximaChave(k));
-    return { inicio1: inicioDoMes(k), fim1: new Date(y, m - 1, 19), inicio2: new Date(y, m - 1, 20), fim2: new Date(prox.getFullYear(), prox.getMonth(), prox.getDate() - 1) };
+    if (mes && ehIso(mes.income2Date)) {
+      const d = dataDe(mes.income2Date);
+      if (d >= new Date(y, m - 1, 2) && d <= new Date(y, m, 20) && d > inicio && d < prox) return d;
+    }
+    const dia20 = new Date(y, m - 1, 20);
+    return dia20 > inicio ? dia20 : prox;
   }
+  function limites(k) {
+    const prox = inicioDoMes(proximaChave(k));
+    const inicio2 = inicioDaSegunda(k);
+    return {
+      inicio1: inicioDoMes(k),
+      fim1: new Date(inicio2.getFullYear(), inicio2.getMonth(), inicio2.getDate() - 1),
+      inicio2,
+      fim2: new Date(prox.getFullYear(), prox.getMonth(), prox.getDate() - 1),
+      temSegunda: inicio2 < prox
+    };
+  }
+  // "Começar em" (startKey): nada antes desse mês; até lá ele vale como o atual.
+  const comeco = /^\d{4}-\d{2}$/.test(String(fin.startKey || "")) ? fin.startKey : "";
   function chaveDoCiclo(d) {
     const k = chaveDe(d);
     const dia = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-    if (dia >= inicioDoMes(proximaChave(k))) return proximaChave(k);
-    return dia < inicioDoMes(k) ? chaveAnterior(k) : k;
+    const ciclo = dia >= inicioDoMes(proximaChave(k)) ? proximaChave(k) : dia < inicioDoMes(k) ? chaveAnterior(k) : k;
+    return comeco && comeco > ciclo ? comeco : ciclo;
   }
   const chaveDoIso = (iso) => chaveDoCiclo(dataDe(iso));
   // A conta do dia 5 de outubro, quando o mês começa no dia 7, é a de 05/11.
@@ -342,7 +365,7 @@ function financas(dados, agora, chavePedida) {
     partes.push(`${nomeDoMes(chave)}: mês ainda não criado no Ritmo.`);
   } else {
     const { p, separado, lim, ativa } = F.totais(m, agora);
-    partes.push(`**${nomeDoMes(chave)}** · 1ª entrada de ${ddmm(isoDe(lim.inicio1))} a ${ddmm(isoDe(lim.fim1))} · 2ª de ${ddmm(isoDe(lim.inicio2))} a ${ddmm(isoDe(lim.fim2))}`);
+    partes.push(`**${nomeDoMes(chave)}** · 1ª entrada de ${ddmm(isoDe(lim.inicio1))} a ${ddmm(isoDe(lim.fim1))} · ` + (lim.temSegunda ? `2ª de ${ddmm(isoDe(lim.inicio2))} a ${ddmm(isoDe(lim.fim2))}` : "sem 2ª entrada neste mês"));
     const nomes = { 1: "1ª entrada", 2: "2ª entrada", 3: "Renda extra" };
     const saldo = [1, 2, 3].filter((n) => n !== 3 || p[3].entrada > 0 || p[3].saidas > 0).map((n) => {
       const x = p[n];
@@ -410,6 +433,26 @@ function financas(dados, agora, chavePedida) {
     return [primeiraLinha(g.title, 100), Number(g.value) > 0 ? `${reais(atual)} de ${reais(g.value)} (${pct(atual, Number(g.value))}%)` : reais(atual), prazo, g.done ? "concluída" : ""].filter(Boolean).join(" · ");
   });
   if (metas.length) partes.push("### Metas\n" + marcadores(metas));
+
+  // Desafios de depósitos (aba Guardar): meta, guardado, falta, depósitos
+  // feitos e as faixas que ainda têm quadradinhos livres.
+  lista(fin.challenges).filter((d) => d && d.id).forEach((d) => {
+    const faixas = lista(d.faixas).filter((f) => Number(f && f.valor) > 0 && Number(f.quantidade) > 0)
+      .map((f) => ({ valor: Number(f.valor), quantidade: Math.floor(Number(f.quantidade)) }))
+      .sort((a, b) => a.valor - b.valor);
+    const deps = lista(d.depositos).filter((x) => x && faixas.some((f) => f.valor === Number(x.valor)));
+    const guardado = deps.reduce((n, x) => n + Number(x.valor), 0);
+    const total = faixas.reduce((n, f) => n + f.quantidade, 0);
+    const meta = Number(d.meta) > 0 ? Number(d.meta) : faixas.reduce((n, f) => n + f.valor * f.quantidade, 0);
+    const livres = faixas.map((f) => ({ f, livres: f.quantidade - deps.filter((x) => Number(x.valor) === f.valor).length })).filter((x) => x.livres > 0)
+      .map(({ f, livres }) => `${reais(f.valor)}: ${livres} de ${f.quantidade} livres`);
+    const ultimo = deps.map((x) => String(x.data || "")).filter(ehIso).sort().pop();
+    partes.push(`### ${primeiraLinha(d.nome, 80) || "Desafio dos depósitos"}\n` + marcadores([
+      `Meta: ${reais(meta)} · guardado ${reais(guardado)} (${pct(guardado, meta)}%) · falta ${reais(Math.max(0, meta - guardado))}`,
+      `Depósitos feitos: ${deps.length} de ${total}` + (ultimo ? ` · último em ${ddmm(ultimo)}` : ""),
+      livres.length ? "Faixas com quadradinhos livres: " + livres.join("; ") : "Todos os quadradinhos marcados."
+    ]));
+  });
 
   // Cadastro de contas e prestadores: sem Pix, telefone, "como pagar" e
   // observações (podem ter CPF, conta ou código de barras).

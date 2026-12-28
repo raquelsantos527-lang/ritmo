@@ -21,7 +21,7 @@ const EXPOSE = `
   get currentView() { return currentView; }, set currentView(v) { currentView = v; }, yourDayItems, renderYourDay,
   get listsTab() { return listsTab; }, get stateHydrated() { return stateHydrated; },
   set financeActiveMonthIndex(v) { financeActiveMonthIndex = v; }, renderStudies,
-  get financeTab() { return financeTab; }, set financeTab(v) { financeTab = v; }, financeCurrentMonth, financeNowPeriod, applyFinanceRemote, findInvestment,
+  get financeTab() { return financeTab; }, set financeTab(v) { financeTab = v; }, financeCurrentMonth, financeNowPeriod, applyFinanceRemote, toggleChallengeSquare, startDepositChallenge, challengeStats, normalizeChallenges, findChallenge, findInvestment,
   financePerDay, renderFinanceSummary, parseMoney, moneyInputDisplay, buildMorningSummaryReminders, set userPreferences(v) { userPreferences = v; },
   get userPreferences() { return userPreferences; }, exportAllData, listsAddItem, listsToggle, listsToTask, listsRemindersDue, buildListsPushReminders, renderLists, save, saveFinance, saveLists, LISTS_ROW_ID,
   render, renderFinance, isMonthEditable, financeActiveMonth, latestFinanceMonthKey, fifthBusinessDay, financeCycleKeyOf, financeCycleBounds,

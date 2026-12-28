@@ -136,6 +136,35 @@ test("finanças: ciclo de dezembro, saldos por entrada e vencimentos", () => {
   assert.ok(!t.includes("Antiga"), "dívida quitada não aparece");
 });
 
+test("finanças: desafio dos depósitos, mês sem 2ª entrada e começo em janeiro", () => {
+  const dados = dadosDeExemplo();
+  dados.financas.challenges = [{
+    id: "deposito5000", nome: "Desafio dos depósitos", meta: 5000,
+    faixas: [{ valor: 10, quantidade: 10 }, { valor: 200, quantidade: 5 }, { valor: 150, quantidade: 10 }],
+    depositos: [
+      { id: "10-1", valor: 10, data: "2026-12-20" },
+      { id: "10-2", valor: 10, data: "2026-12-27" },
+      { id: "200-1", valor: 200, data: "2026-12-22" },
+      { id: "200-2", valor: 200, data: "2026-12-23" },
+      { id: "200-3", valor: 200, data: "2026-12-24" },
+      { id: "200-4", valor: 200, data: "2026-12-25" },
+      { id: "200-5", valor: 200, data: "2026-12-26" }
+    ]
+  }];
+  const t = R.financas(dados, AGORA);
+  assert.match(t, /### Desafio dos depósitos\n- Meta: R\$ 5\.000,00 · guardado R\$ 1\.020,00 \(20%\) · falta R\$ 3\.980,00/);
+  assert.match(t, /Depósitos feitos: 7 de 25 · último em 27\/12/);
+  assert.match(t, /Faixas com quadradinhos livres: R\$ 10,00: 8 de 10 livres; R\$ 150,00: 10 de 10 livres/);
+  assert.ok(!/R\$ 200,00: \d+ de 5 livres/.test(t), "faixa completa não aparece como livre");
+
+  // Janeiro/2027: começa em janeiro (startKey), 1ª anotada em 20/01, sem 2ª.
+  dados.financas.startKey = "2027-01";
+  dados.financas.months.push({ key: "2027-01", income: 3690, incomeDate: "2027-01-20", fixed: [], variable: [] });
+  const j = R.financas(dados, AGORA);
+  assert.match(j, /\*\*Janeiro de 2027\*\* · 1ª entrada de 20\/01 a 04\/02 · sem 2ª entrada neste mês/);
+  assert.ok(!j.includes("Dezembro de 2026: entrou"), "meses antes do começo não aparecem");
+});
+
 test("finanças: outro mês pelo parâmetro", () => {
   const t = R.financas(dadosDeExemplo(), AGORA, "2026-11");
   assert.match(t, /\*\*Novembro de 2026\*\*/);

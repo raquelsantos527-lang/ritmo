@@ -2437,3 +2437,32 @@ body.studies-body .topbar .eyebrow { color: var(--es-pink); }
   .rd-add button { grid-column: 1 / -1; }
   .rd-update input { width: 84px; }
 }
+
+/* ---- Finanças · Desafio dos depósitos (aba Guardar) ---- */
+.fin-challenges .sheet-head small { color: var(--muted); font-size: 12.5px; }
+.challenge-empty { padding: 14px 17px 18px; display: grid; gap: 12px; justify-items: start; font-size: 14px; color: var(--muted); }
+.challenge-empty p { margin: 0; }
+.challenge-top { padding: 14px 17px 6px; display: grid; gap: 10px; }
+.challenge-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.challenge-stats div { background: var(--fin-paper); border-radius: 12px; padding: 10px; display: grid; gap: 2px; min-width: 0; }
+.challenge-stats span { font-size: 11.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.challenge-stats strong { font-size: 15px; color: var(--fin-dark); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.challenge-bar { height: 10px; border-radius: 999px; background: var(--fin-paper); overflow: hidden; }
+.challenge-bar span { display: block; height: 100%; border-radius: inherit; background: var(--fin-green-light); transition: width .3s ease; }
+.challenge-pct { font-size: 12.5px; color: var(--muted); }
+.challenge-bands { padding: 6px 17px 4px; display: grid; gap: 14px; }
+.challenge-band-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; font-size: 14px; color: var(--fin-dark); }
+.challenge-band-head small { color: var(--muted); font-size: 12.5px; }
+.challenge-squares { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 6px; }
+.challenge-square { aspect-ratio: 1; min-height: 44px; border: 1px solid var(--fin-line); border-radius: 10px; background: #fff; color: var(--fin-dark); font: 600 14px "Figtree", sans-serif; cursor: pointer; transition: background .15s ease, transform .1s ease; }
+.challenge-square:active { transform: scale(.94); }
+.challenge-square.done { background: var(--fin-dark); border-color: transparent; color: #fff; font-size: 18px; }
+.challenge-square:focus-visible { outline: 2px solid var(--fin-dark); outline-offset: 2px; }
+.challenge-history { padding: 12px 17px 16px; border-top: 1px solid var(--fin-line); margin-top: 12px; }
+.challenge-history h4 { margin: 0 0 8px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+.challenge-history ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.challenge-history li { display: flex; justify-content: space-between; font-size: 14px; padding: 6px 0; border-bottom: 1px dashed var(--fin-line); }
+.challenge-history li span { color: var(--muted); }
+.challenge-history details { margin-top: 6px; font-size: 13.5px; }
+.challenge-history summary { cursor: pointer; color: var(--fin-dark); padding: 4px 0; }
+@media (min-width: 720px) { .challenge-squares { grid-template-columns: repeat(10, minmax(0, 52px)); } }

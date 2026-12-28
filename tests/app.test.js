@@ -1274,6 +1274,85 @@ test("Finanças (duas entradas): começa em janeiro/2027 e os meses anteriores s
   }
 });
 
+test("Finanças · Desafio dos depósitos: marcar, desmarcar com confirmação, totais e sincronizar", async () => {
+  const cloud = new Map();
+  const path = "users/A/ritmo_state/2";
+  const a = await loadApp({ cloud, now: "2026-12-28T10:00" });
+  let b;
+  try {
+    await a.login("A");
+    await wait(400);
+    const s = a.state;
+    const doc = a.document;
+    doc.querySelector('.nav-item[data-view="finance"]').click();
+    await wait(50);
+    doc.querySelector('[data-fin-tab="save"]').click();
+    const box = doc.querySelector("#finChallenges");
+    assert.equal(box.dataset.finPanel, "save", "fica na aba Guardar");
+    // Sem desafio: botão para começar.
+    box.querySelector("[data-challenge-start]").click();
+    const c = s.findChallenge("deposito5000");
+    assert.ok(c);
+    assert.equal(c.meta, 5000);
+    assert.equal(c.faixas.reduce((n, f) => n + f.valor * f.quantidade, 0), 5000, "as faixas somam a meta");
+    assert.equal(box.querySelectorAll(".challenge-square").length, 75);
+    assert.equal(box.querySelectorAll(".challenge-band").length, 8);
+
+    // Marcar: registra a data de hoje.
+    box.querySelector('[data-square="200-1"]').click();
+    box.querySelector('[data-square="10-1"]').click();
+    assert.deepEqual(Array.from(c.depositos, (d) => [d.id, d.valor, d.data]), [["200-1", 200, "2026-12-28"], ["10-1", 10, "2026-12-28"]]);
+    let st = s.challengeStats(c);
+    assert.equal(st.guardado, 210);
+    assert.equal(st.falta, 4790);
+    assert.equal(st.feitos, 2);
+    assert.match(box.querySelector(".challenge-stats").textContent, /Guardado\s*R\$\s*210,00[\s\S]*Falta\s*R\$\s*4\.790,00[\s\S]*2 de 75/);
+    assert.equal(box.querySelector('[data-square="200-1"]').getAttribute("aria-pressed"), "true");
+    // Histórico: o mais recente primeiro.
+    assert.match(box.querySelector(".challenge-history li").textContent, /28\/12\/2026\s*R\$ 10/);
+
+    // Desmarcar pede confirmação: "não" mantém, "sim" tira.
+    let asked = "";
+    a.window.confirm = (msg) => { asked = msg; return false; };
+    box.querySelector('[data-square="200-1"]').click();
+    assert.match(asked, /Desmarcar o depósito de R\$ 200 feito em 28\/12\/2026\?/);
+    assert.equal(c.depositos.length, 2);
+    a.window.confirm = () => true;
+    box.querySelector('[data-square="200-1"]').click();
+    assert.deepEqual(Array.from(c.depositos, (d) => d.id), ["10-1"]);
+    await wait(300);
+
+    // Vai para a nuvem no documento de Finanças, com as faixas nos dados.
+    const cloudChallenge = cloud.get(path).data.challenges[0];
+    assert.equal(cloudChallenge.id, "deposito5000");
+    assert.equal(cloudChallenge.faixas.length, 8);
+    assert.deepEqual(cloudChallenge.depositos.map((d) => d.id), ["10-1"]);
+
+    // Outro aparelho recebe e marca outro; os dois se juntam.
+    b = await loadApp({ cloud, now: "2026-12-28T10:00" });
+    await b.login("A");
+    await wait(400);
+    assert.deepEqual(Array.from(b.state.findChallenge("deposito5000").depositos, (d) => d.id), ["10-1"]);
+    b.state.toggleChallengeSquare("deposito5000", "50-3");
+    await wait(400);
+    a.fb._notify(path);
+    await wait(300);
+    assert.deepEqual(Array.from(s.findChallenge("deposito5000").depositos, (d) => d.id).sort(), ["10-1", "50-3"]);
+
+    // Dados estranhos são limpos: quadradinho que não existe e repetido saem.
+    const clean = s.normalizeChallenges([{ id: "x", meta: 0, faixas: [{ valor: 5, quantidade: 2 }, { valor: 5, quantidade: 1 }, { valor: -1, quantidade: 3 }],
+      depositos: [{ id: "5-1", data: "2026-12-01" }, { id: "5-1" }, { id: "5-9" }, { id: "7-1" }] }]).map((x) => JSON.parse(JSON.stringify(x)))[0];
+    assert.deepEqual(clean.faixas, [{ valor: 5, quantidade: 3 }]);
+    assert.equal(clean.meta, 15, "sem meta, vale a soma das faixas");
+    assert.deepEqual(clean.depositos, [{ id: "5-1", valor: 5, data: "2026-12-01" }]);
+    assert.deepEqual(a.errors, []);
+    assert.deepEqual(b.errors, []);
+  } finally {
+    a.close();
+    if (b) b.close();
+  }
+});
+
 test("conta dona do app: reconhecida sem o e-mail aparecer no código público", async () => {
   const code = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "public", "app.js"), "utf8");
   assert.doesNotMatch(code, /[\w.+-]+@(gmail|hotmail|outlook|yahoo|icloud)\.\w+/i);
