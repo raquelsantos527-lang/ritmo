@@ -4411,16 +4411,18 @@ function financeNowMainHtml(m, P) {
     ${P.debts > 0 ? `<p class="fin-now-sub">Já desconta ${money(P.debts)} de parcelas que ainda vão sair.</p>` : ""}`;
 }
 function financeNowAlertsHtml(m, P) {
-  // Nada anotado como entrada no mês: pede o valor (já vem com o do mês anterior).
+  // Nada anotado como entrada no mês: espaços em branco para preencher (sem
+  // chutar pelo mês anterior). Nas duas entradas, pagamento e adiantamento.
   if (P.income > 0) return "";
-  const prev = financePreviousMonthOf(m);
-  const guess = monthIncome(prev);
+  const fields = financeSplitOn()
+    ? [["income", "Pagamento"], ...(financeHasSecond(m.key) ? [["income2", "Adiantamento"]] : [])]
+    : [["income", "Quanto entra"]];
   const missing = financePayees("conta").filter((p) => p.active !== false && !payeeEntryIn(m, p)).length;
   return `
-    <form class="fin-now-alert income" data-now-income="income">
+    <form class="fin-now-alert income" data-now-income="1">
       <b>Quanto entra este mês?</b>
-      <div class="fin-now-row"><input name="value" inputmode="decimal" placeholder="R$ 0,00" value="${guess ? escapeHtml(moneyInputDisplay(guess)) : ""}" aria-label="Valor que entra no mês" />
-      <button type="submit" class="primary-button">Confirmar</button></div>
+      ${fields.map(([name, label]) => `<label class="fin-now-row"><span>${label}</span><input name="${name}" inputmode="decimal" placeholder="R$ 0,00" aria-label="${label}" /></label>`).join("")}
+      <div class="fin-now-row"><button type="submit" class="primary-button">Confirmar</button></div>
       ${missing ? `<small>${missing} ${missing === 1 ? "conta fixa entra" : "contas fixas entram"} no mês junto.</small>` : ""}
     </form>`;
 }
@@ -4488,10 +4490,11 @@ function onFinanceNowSubmit(event) {
   if (!f || f.id === "finQuick") return;
   event.preventDefault();
   if (f.dataset.nowIncome) {
-    const value = parseMoney(f.elements.value.value);
-    if (!(value > 0)) { showToast("Informe o valor que entra no mês."); return; }
     const m = financeCurrentMonth();
-    m[f.dataset.nowIncome] = value;
+    const values = ["income", "income2"].filter((n) => f.elements[n]).map((n) => [n, parseMoney(f.elements[n].value)]).filter(([, v]) => v > 0);
+    if (!values.length) { showToast("Informe o valor que entra no mês."); return; }
+    values.forEach(([n, v]) => { m[n] = v; });
+    const value = values.reduce((sum, [, v]) => sum + v, 0);
     const added = materializePayees(m);
     saveFinance();
     renderFinance();

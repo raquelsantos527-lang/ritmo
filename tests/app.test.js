@@ -1191,9 +1191,14 @@ test("Finanças · Agora: mostra o mês inteiro, sem separar por entrada", async
     s.renderFinance();
     const form = now.querySelector("form[data-now-income]");
     assert.ok(form);
-    form.elements.value.value = "4000";
+    assert.equal(form.elements.income.value, "", "sem chute: o espaço vem vazio");
+    assert.equal(form.elements.income2.value, "");
+    form.elements.income.value = "1800";
+    form.elements.income2.value = "3690";
     form.requestSubmit();
-    assert.equal(s.financeNowPeriod(m).income, 4000);
+    assert.equal(m.income, 1800);
+    assert.equal(m.income2, 3690);
+    assert.equal(s.financeNowPeriod(m).income, 5490);
     // As outras abas escondem a Agora e mostram os blocos delas.
     doc.querySelector('[data-fin-tab="save"]').click();
     assert.equal(doc.querySelector("#financeSection").dataset.finTab, "save");
