@@ -182,3 +182,27 @@ test("Leituras: dados estranhos da nuvem são limpos sem quebrar", async () => {
     app.close();
   }
 });
+
+test("Leituras: a partir de 28/12/2026 o resumo e a meta já são de 2027", async () => {
+  const app = await loadApp({ now: "2026-12-28T09:00" });
+  try {
+    await app.login("A");
+    const s = app.state;
+    const doc = app.document;
+    doc.querySelector('.nav-item[data-view="reading"]').click();
+    // Livro terminado em 2026 continua em 2026, fora da meta de 2027.
+    const old = s.readingAdd({ title: "Torto Arado", pages: 264, status: "lendo" });
+    s.readingFinish(old.id, { date: "2026-12-20" });
+    s.render();
+    const goalBtn = doc.querySelector("[data-rd-goal]");
+    assert.equal(goalBtn.dataset.rdGoal, "2027");
+    assert.match(doc.querySelector(".rd-summary").textContent, /2027: 0 livros lidos/);
+    s.readingSetGoal("2027", 20);
+    s.render();
+    assert.match(doc.querySelector(".rd-summary").textContent, /2027: 0 livros lidos de 20/);
+    assert.equal(s.readingYearStats("2026").done, 1);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    app.close();
+  }
+});

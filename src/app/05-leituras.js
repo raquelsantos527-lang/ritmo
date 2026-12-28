@@ -272,8 +272,15 @@ function readingEstimate(book, iso) {
   const daysLeft = Math.ceil((book.pages - book.page) / pace);
   return { pace, daysLeft, date: addDaysIso(now, daysLeft) };
 }
+// Ano do resumo e da meta: o do calendário. Pedido da Raquel em 28/12/2026:
+// a partir desse dia a tela já mostra 2027 (para definir a meta nova); o que
+// for terminado até 31/12 continua contando em 2026.
+function readingSummaryYear() {
+  const t = today();
+  return t >= "2026-12-28" && t.slice(0, 4) < "2027" ? "2027" : t.slice(0, 4);
+}
 function readingYearStats(year, iso) {
-  const y = String(year || (iso || today()).slice(0, 4));
+  const y = String(year || (iso ? iso.slice(0, 4) : readingSummaryYear()));
   const done = readingState.books.filter((b) => b.status === "lido" && b.finishedOn.startsWith(y));
   const goal = readingState.goals[y] || 0;
   return {
