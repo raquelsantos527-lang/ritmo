@@ -2371,6 +2371,10 @@ function financeIncome2DateValid(monthKey, iso) {
   const date = new Date(yy, mm - 1, dd);
   return date.getMonth() === mm - 1 && date >= new Date(y, m - 1, 2) && date <= new Date(y, m, 20);
 }
+// Dia da 2ª entrada como texto AAAA-MM-DD (o anotado, se válido, ou o dia 20).
+function financeSecondIsoOf(m) {
+  return financeIncome2DateValid(m.key, m.income2Date) ? String(m.income2Date) : m.key + "-20";
+}
 function financeIso2Date(iso) {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d);
@@ -2630,7 +2634,9 @@ function normalizeFinance(raw) {
         // iguais aos já sincronizados (senão todo aparelho acharia que mudou).
         ...(Number(m.income3) > 0 ? { income3: Number(m.income3) } : {}),
         // Dia em que a receita entrou (começo do mês financeiro); só gravado quando anotado.
-        ...(financeIncomeDateValid(m.key, m.incomeDate) ? { incomeDate: String(m.incomeDate) } : {}),
+        // A 1ª (pagamento) vem antes da 2ª (adiantamento, dia 20 ou o anotado):
+        // anotada no dia da 2ª ou depois é engano e vale o 5º dia útil.
+        ...(financeIncomeDateValid(m.key, m.incomeDate) && String(m.incomeDate) < financeSecondIsoOf(m) ? { incomeDate: String(m.incomeDate) } : {}),
         // Dia em que a 2ª entrada caiu; só gravado quando anotado (sem ele, dia 20).
         ...(financeIncome2DateValid(m.key, m.income2Date) ? { income2Date: String(m.income2Date) } : {}),
         // Aba Agora: valor separado da 1ª para a 2ª e "não guardar a sobra"
@@ -5468,7 +5474,7 @@ function financeShortDate(d) {
 function financeWeekdayDate(d) {
   return d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "") + " " + financeShortDate(d);
 }
-// As três colunas: 1ª entrada (5º dia útil), 2ª entrada (dia 20, ajustável) e renda
+// As três colunas: 1ª entrada = pagamento (5º dia útil), 2ª = adiantamento (dia 20, ajustável) e renda
 // extra (sem data). Cada uma tem a sua sobra; nada passa de uma para outra.
 const FINANCE_POTS = [1, 2, 3];
 const FINANCE_POT_INCOME_FIELD = { 1: "income", 2: "income2", 3: "income3" };
@@ -5482,7 +5488,7 @@ function ensureSplitCards() {
     <div class="fin-period p${n}" data-period="${n}">
       <div class="fin-period-top"><span class="fin-label" data-f="title"></span><span class="fin-period-pill" data-f="pill"></span></div>
       <input type="text" class="fin-money-input" id="finIncome${n}Input" inputmode="decimal" placeholder="0,00" aria-label="Valor da ${financePotName(n).toLowerCase()}" />
-      ${n === 3 ? "" : `<label class="fin-income-date">A receita entrou em <input type="date" id="finIncomeDate${n === 1 ? "" : "2"}Input" /></label>`}
+      ${n === 3 ? "" : `<label class="fin-income-date">${n === 1 ? "Pagamento (5º dia útil)" : "Adiantamento (dia 20)"} em <input type="date" id="finIncomeDate${n === 1 ? "" : "2"}Input" /></label>`}
       <div class="fin-period-lines">
         <div><span data-f="fixedLabel"></span><span data-f="fixed"></span></div>
         <div class="fin-period-sub" data-f="fixedNote"></div>
@@ -5513,6 +5519,11 @@ function ensureSplitCards() {
     const value = event.target.value;
     if (value && !financeIncomeDateValid(m.key, value)) {
       showToast("Essa data fica longe do mês. Use um dia entre o fim do mês anterior e o dia 25.");
+      event.target.value = m.incomeDate || "";
+      return;
+    }
+    if (value && value >= toIsoDate(financeSecondStart(m.key))) {
+      showToast(`O pagamento (1ª entrada) vem antes do adiantamento (${financeShortDate(financeSecondStart(m.key))}). Use o dia em que o salário caiu.`);
       event.target.value = m.incomeDate || "";
       return;
     }
@@ -5565,6 +5576,7 @@ function renderFinanceSplit(m) {
       const dateInput = document.getElementById(n === 1 ? "finIncomeDateInput" : "finIncomeDate2Input");
       if (dateInput && document.activeElement !== dateInput) dateInput.value = m[field] || toIsoDate(start);
       dateInput?.classList.toggle("is-default", !m[field]);
+      if (dateInput && n === 1) dateInput.max = toIsoDate(new Date(b.start2.getFullYear(), b.start2.getMonth(), b.start2.getDate() - 1));
       if (dateInput && n === 2) {
         const next = financeMonthStart(nextMonthKeyOf(m.key));
         dateInput.min = toIsoDate(new Date(b.start1.getFullYear(), b.start1.getMonth(), b.start1.getDate() + 1));
