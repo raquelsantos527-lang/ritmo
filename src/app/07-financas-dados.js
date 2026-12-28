@@ -194,6 +194,18 @@ function financeStartKey() {
   const k = typeof financeState !== "undefined" && financeState ? financeState.startKey : "";
   return /^\d{4}-\d{2}$/.test(String(k || "")) ? k : "";
 }
+// Pedido da Raquel (28/12/2026): nas duas entradas, Finanças começa em
+// janeiro/2027 e os meses anteriores saem. Vale a partir de 28/12/2026 (antes
+// disso, nos testes com datas passadas, nada muda). Só anda para frente.
+const FINANCE_SPLIT_START = { key: "2027-01", from: new Date(2026, 11, 28) };
+function applyFinanceSplitStart() {
+  if (!financeSplitOn() || new Date() < FINANCE_SPLIT_START.from) return false;
+  if ((financeStartKey() || "") >= FINANCE_SPLIT_START.key) return false;
+  financeState.startKey = FINANCE_SPLIT_START.key;
+  financeState.months = financeState.months.filter((m) => m.key >= FINANCE_SPLIT_START.key);
+  financeActiveMonthIndex = 0;
+  return true;
+}
 function financeAtLeastStart(key) {
   const start = financeStartKey();
   return start && start > key ? start : key;
@@ -386,8 +398,10 @@ function buildFinancePushReminders(now) {
 }
 
 function normalizeFinance(raw) {
+  const startKey = /^\d{4}-\d{2}$/.test(String(raw.startKey || "")) ? String(raw.startKey) : "";
   const months = Array.isArray(raw.months)
-    ? raw.months.map((m) => ({
+    // Meses antes do "começar em" foram excluídos: não voltam (nem da nuvem).
+    ? raw.months.filter((m) => m && (!startKey || String(m.key) >= startKey)).map((m) => ({
         key: m.key,
         label: m.label || monthLabelFor(m.key),
         income: Number(m.income) || 0,
@@ -426,7 +440,7 @@ function normalizeFinance(raw) {
     recurring: normalizeRecurring(raw.recurring),
     payees: normalizePayees(raw.payees),
     // Só gravado quando a pessoa excluiu o mês atual (ver financeStartKey).
-    ...(/^\d{4}-\d{2}$/.test(String(raw.startKey || "")) ? { startKey: String(raw.startKey) } : {})
+    ...(startKey ? { startKey } : {})
   };
 }
 function defaultFinanceState() {
@@ -549,7 +563,13 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function ensureCurrentMonth() {
+  const moved = applyFinanceSplitStart();
   const key = financeMonthKeyNow();
+  if (moved && financeState.months.some((m) => m.key === key)) {
+    financeActiveMonthIndex = financeState.months.findIndex((m) => m.key === key);
+    saveFinance();
+    return;
+  }
   // Nas duas entradas o mês é o ciclo: do dia 1 ao 5º dia útil ainda vale o
   // mês anterior. O mês do calendário criado vazio nesses dias (estado novo,
   // antes de saber da conta) ficava como o mais recente e travava o do ciclo.

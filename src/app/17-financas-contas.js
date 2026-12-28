@@ -100,7 +100,7 @@ function ensureQuickExpense(anchor = $("#finNow [data-now='quick']")) {
     f.elements.value.value = "";
     f.elements.name.value = "";
     renderFinance();
-    showToast(`${formatMoney(entry.value)} em ${entry.category || "variáveis"} lançado${entry.entrada ? " na " + entry.entrada + "ª entrada" : " em " + month.label}.`);
+    showToast(`${formatMoney(entry.value)} em ${entry.category || "variáveis"} lançado em ${month.label}.`);
   });
 }
 function payeeCardHtml(p, month) {

@@ -1141,8 +1141,8 @@ test("todas as telas e abas de Estudos abrem sem erro (depois da saída dos Estu
   }
 });
 
-test("Finanças · Agora: abre na entrada de agora, guarda a sobra da 1ª e avisa quando a 2ª não cobre as contas", async () => {
-  // 23/12/2026: dezembro já está na 2ª entrada (do dia 20 até 07/01).
+test("Finanças · Agora: mostra o mês inteiro, sem separar por entrada", async () => {
+  // 23/12/2026: dezembro já está na 2ª entrada, mas a Agora mostra o mês todo.
   const app = await loadApp({ now: "2026-12-23T10:00" });
   try {
     await app.login("R", 300, "raquelsantos527@gmail.com");
@@ -1166,83 +1166,82 @@ test("Finanças · Agora: abre na entrada de agora, guarda a sobra da 1ª e avis
     s.saveFinance();
     s.renderFinance();
     const now = doc.querySelector("#finNow");
-    // Só a 2ª entrada: 2000 − 1000 de contas = 1000.
-    assert.match(now.querySelector('[data-now="main"]').textContent, /2ª entrada · 20\/12 a 07\/01/);
-    assert.match(now.querySelector('[data-now="main"]').textContent, /Ainda pode gastar\s*R\$\s*1\.000,00/);
-    assert.match(now.querySelector('[data-now="next"]').textContent, /1ª entrada em 08\/01/);
-    // Marcar a conta como paga pela lista.
+    const main = now.querySelector('[data-now="main"]').textContent;
+    // Mês inteiro: 5000 − 3000 = 2000, do 5º dia útil (07/12) até 07/01.
+    assert.match(main, /Dezembro de 2026 · 07\/12 a 07\/01/);
+    assert.match(main, /Ainda pode gastar\s*R\$\s*2\.000,00/);
+    assert.match(main, /Entrou R\$\s*5\.000,00/);
+    assert.doesNotMatch(now.textContent, /ª entrada/, "a Agora não fala de entradas");
+    assert.equal(now.querySelectorAll("[data-now-paid]").length, 3, "todas as contas do mês");
+    assert.match(now.querySelector('[data-now="next"]').textContent, /Próximo mês: Janeiro a partir de 08\/01/);
     now.querySelector('[data-now-paid="c"]').click();
     assert.equal(m.fixed.find((e) => e.id === "c").paid, true);
 
-    // A 2ª já caiu: a sobra da 1ª (3000 − 2000 = 1000) pede para ser guardada.
-    const save = now.querySelector('form[data-now-save="1"]');
-    assert.ok(save, "cartão para guardar a sobra da 1ª");
-    assert.equal(s.parseMoney(save.elements.value.value), 1000);
-    save.elements.value.value = "600";
-    save.elements.dest.value = "emergency";
-    save.requestSubmit();
-    const reserve = s.findInvestment("emergency");
-    assert.equal(reserve.saved, 600);
-    assert.equal(reserve.contributions.at(-1).kind, "in");
-    assert.ok(m.fixed.some((e) => e.name.startsWith("Guardado · ") && e.value === 600 && e.entrada === 1 && e.paid));
-    assert.equal(s.financeSplitTotals(m).p1.remain, 400);
-    // Ainda sobram 400: o cartão continua até guardar ou dispensar.
-    now.querySelector('[data-now-keep="1"]').click();
-    assert.equal(m.keep1, true);
-    assert.equal(now.querySelector('form[data-now-save="1"]'), null);
-
-    // Gasto rápido entra na 2ª entrada do mês de agora.
+    // Gasto rápido entra no mês de agora.
     const quick = doc.querySelector("#finNow #finQuick");
     quick.elements.value.value = "35";
     quick.elements.name.value = "Padaria";
     quick.requestSubmit();
-    assert.ok(m.variable.some((e) => e.name === "Padaria" && e.entrada === 2));
+    assert.ok(m.variable.some((e) => e.name === "Padaria"));
+    assert.match(now.querySelector('[data-now="main"]').textContent, /Ainda pode gastar\s*R\$\s*1\.965,00/);
 
-    // Campos novos sobrevivem à normalização e somem quando vazios.
-    const again = s.normalizeFinance(JSON.parse(JSON.stringify(s.financeState))).months.find((x) => x.key === "2026-12");
-    assert.equal(again.keep1, true);
-    assert.equal(again.move12, undefined);
+    // Sem nada anotado como entrada, pede o valor do mês.
+    m.income = 0;
+    m.income2 = 0;
+    s.renderFinance();
+    const form = now.querySelector("form[data-now-income]");
+    assert.ok(form);
+    form.elements.value.value = "4000";
+    form.requestSubmit();
+    assert.equal(s.financeNowPeriod(m).income, 4000);
+    // As outras abas escondem a Agora e mostram os blocos delas.
+    doc.querySelector('[data-fin-tab="save"]').click();
+    assert.equal(doc.querySelector("#financeSection").dataset.finTab, "save");
     assert.deepEqual(app.errors, []);
   } finally {
     app.close();
   }
+});
 
-  // 10/12/2026: ainda na 1ª entrada. As contas da 2ª passam do que ela trouxe
-  // no mês anterior: o aviso oferece separar a diferença da 1ª.
-  const early = await loadApp({ now: "2026-12-10T10:00" });
+test("Finanças (duas entradas): começa em janeiro/2027 e os meses anteriores saem", async () => {
+  const cloud = new Map();
+  const path = "users/R/ritmo_state/2";
+  const old = (key, extra = {}) => ({ key, label: "", income: 100, income2: 0, fixed: [{ id: "f" + key, name: "Conta", value: 10, paid: false, dueDay: 0, seriesId: "", entrada: 0 }], variable: [], goals: [], checklist: [], description: "", ...extra });
+  cloud.set(path, { data: { months: [old("2026-11"), old("2026-12"), old("2027-01", { income: 3690, income2: 1800 })] } });
+  let app = await loadApp({ now: "2026-12-28T10:00", cloud });
   try {
-    await early.login("R", 300, "raquelsantos527@gmail.com");
-    const s = early.state;
-    const doc = early.document;
-    doc.querySelector('.nav-item[data-view="finance"]').click();
-    await wait(50);
-    const m = s.financeCurrentMonth();
-    s.financeState.months.push({ key: "2026-11", label: "Novembro 2026", income: 3000, income2: 1500, fixed: [], variable: [], goals: [], checklist: [], description: "" });
-    m.income = 3000;
-    m.income2 = 0;
-    m.fixed = [{ id: "c", name: "Cartão", value: 1700, paid: false, dueDay: 26, entrada: 2 }];
-    m.variable = [];
-    s.financeState.debts = [];
-    s.saveFinance();
-    s.renderFinance();
-    assert.equal(s.financeSecondShortfall(m), 200);
-    const now = doc.querySelector("#finNow");
-    assert.match(now.textContent, /passam R\$\s*200,00 do que ela traz/);
-    assert.match(now.textContent, /Próxima: 2ª entrada em 20\/12/);
-    now.querySelector("[data-now-move]").click();
-    assert.equal(m.move12, 200);
-    const t = s.financeSplitTotals(m);
-    assert.equal(t.p1.remain, 2800);
-    assert.equal(s.financeSecondShortfall(m), 0);
-    assert.equal(now.querySelector("[data-now-move]"), null);
-    now.querySelector("[data-now-unmove]").click();
-    assert.equal(m.move12, undefined);
-    // As outras abas escondem a Agora e mostram os blocos delas.
-    doc.querySelector('[data-fin-tab="save"]').click();
-    assert.equal(doc.querySelector("#financeSection").dataset.finTab, "save");
-    assert.deepEqual(early.errors, []);
+    await app.login("R", 400, "raquelsantos527@gmail.com");
+    const s = app.state;
+    app.document.querySelector('.nav-item[data-view="finance"]').click();
+    await wait(300);
+    assert.equal(s.financeMonthKeyNow(), "2027-01");
+    assert.deepEqual(Array.from(s.financeState.months, (m) => m.key), ["2027-01"], "novembro e dezembro saíram");
+    assert.equal(s.financeState.startKey, "2027-01");
+    const now = app.document.querySelector("#finNow");
+    const main = now.querySelector('[data-now="main"]').textContent;
+    assert.match(main, /Janeiro de 2027 · 01\/01 a 04\/02/, "o primeiro mês começa no dia 1");
+    assert.match(main, /começa em 01\/01/);
+    assert.match(main, /Ainda pode gastar\s*R\$\s*5\.480,00/);
+    // Gasto de hoje (28/12) vai para janeiro.
+    assert.equal(s.financeMonthKeyOfIso("2026-12-28"), "2027-01");
+    await wait(300);
+    assert.deepEqual(cloud.get(path).data.months.map((m) => m.key), ["2027-01"], "a nuvem também fica só com janeiro");
+    assert.equal(cloud.get(path).data.startKey, "2027-01");
+    // Um aparelho antigo que mande dezembro de volta não o recria.
+    s.applyFinanceRemote({ months: [old("2026-12"), old("2027-01")] }, { merged: true });
+    assert.deepEqual(Array.from(s.financeState.months, (m) => m.key), ["2027-01"]);
+    assert.deepEqual(app.errors, []);
   } finally {
-    early.close();
+    app.close();
+  }
+  // Antes de 28/12 (datas antigas) nada muda.
+  app = await loadApp({ now: "2026-12-20T10:00" });
+  try {
+    await app.login("R", 300, "raquelsantos527@gmail.com");
+    app.state.ensureCurrentMonth();
+    assert.equal(app.state.financeMonthKeyNow(), "2026-12");
+  } finally {
+    app.close();
   }
 });
 
