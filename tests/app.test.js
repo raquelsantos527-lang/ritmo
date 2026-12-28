@@ -1227,18 +1227,6 @@ test("Finanças (duas entradas): começa em janeiro/2027 e os meses anteriores s
     await wait(300);
     assert.deepEqual(cloud.get(path).data.months.map((m) => m.key), ["2027-01"], "a nuvem também fica só com janeiro");
     assert.equal(cloud.get(path).data.startKey, "2027-01");
-    // Pagamento anotado no dia do adiantamento (20/01) é engano: vale o 5º dia útil.
-    const norm = (extra) => s.normalizeFinance({ months: [{ key: "2027-01", ...extra }] }).months[0].incomeDate;
-    assert.equal(norm({ incomeDate: "2027-01-20" }), undefined);
-    assert.equal(norm({ incomeDate: "2027-01-22", income2Date: "2027-01-21" }), undefined);
-    assert.equal(norm({ incomeDate: "2027-01-08" }), "2027-01-08");
-    const jan = s.financeState.months[0];
-    jan.incomeDate = "2027-01-20";
-    s.financeState.months[0] = s.normalizeFinance({ months: [JSON.parse(JSON.stringify(jan))] }).months[0];
-    const b = s.financeCycleBounds("2027-01");
-    assert.equal(s.toIsoDate(b.start1), "2027-01-08", "pagamento no 5º dia útil");
-    assert.equal(s.toIsoDate(b.start2), "2027-01-20", "adiantamento no dia 20");
-    assert.equal(s.toIsoDate(b.end1), "2027-01-19");
     // Um aparelho antigo que mande dezembro de volta não o recria.
     s.applyFinanceRemote({ months: [old("2026-12"), old("2027-01")] }, { merged: true });
     assert.deepEqual(Array.from(s.financeState.months, (m) => m.key), ["2027-01"]);

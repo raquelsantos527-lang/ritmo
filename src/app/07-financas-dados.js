@@ -151,10 +151,6 @@ function financeIncome2DateValid(monthKey, iso) {
   const date = new Date(yy, mm - 1, dd);
   return date.getMonth() === mm - 1 && date >= new Date(y, m - 1, 2) && date <= new Date(y, m, 20);
 }
-// Dia da 2ª entrada como texto AAAA-MM-DD (o anotado, se válido, ou o dia 20).
-function financeSecondIsoOf(m) {
-  return financeIncome2DateValid(m.key, m.income2Date) ? String(m.income2Date) : m.key + "-20";
-}
 function financeIso2Date(iso) {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d);
@@ -414,9 +410,7 @@ function normalizeFinance(raw) {
         // iguais aos já sincronizados (senão todo aparelho acharia que mudou).
         ...(Number(m.income3) > 0 ? { income3: Number(m.income3) } : {}),
         // Dia em que a receita entrou (começo do mês financeiro); só gravado quando anotado.
-        // A 1ª (pagamento) vem antes da 2ª (adiantamento, dia 20 ou o anotado):
-        // anotada no dia da 2ª ou depois é engano e vale o 5º dia útil.
-        ...(financeIncomeDateValid(m.key, m.incomeDate) && String(m.incomeDate) < financeSecondIsoOf(m) ? { incomeDate: String(m.incomeDate) } : {}),
+        ...(financeIncomeDateValid(m.key, m.incomeDate) ? { incomeDate: String(m.incomeDate) } : {}),
         // Dia em que a 2ª entrada caiu; só gravado quando anotado (sem ele, dia 20).
         ...(financeIncome2DateValid(m.key, m.income2Date) ? { income2Date: String(m.income2Date) } : {}),
         // Aba Agora: valor separado da 1ª para a 2ª e "não guardar a sobra"
